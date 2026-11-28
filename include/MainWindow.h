@@ -252,6 +252,7 @@ private:
 	QList<PluginView *> m_tools;
 
 	QBasicTimer m_updateTimer;
+	int m_idleUpdateDivider = 0;
 	QTimer m_autoSaveTimer;
 	int m_autoSaveInterval;
 

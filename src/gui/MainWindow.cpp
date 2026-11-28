@@ -1401,7 +1401,20 @@ void MainWindow::timerEvent( QTimerEvent * _te)
 	if( _te->timerId() == m_updateTimer.timerId() )
 	{
 		Controller::updateGuiControllers();
-		emit periodicUpdate();
+		// periodicUpdate drives the 60 fps meter/oscilloscope/time widgets.
+		// With transport stopped there is nothing animating, so skip the emit
+		// entirely instead of waking every subscribed view 60 times a second.
+		// Pattern-editor preview playback also goes through Song::isPlaying().
+		auto* song = Engine::getSong();
+		// While stopped, emit only every ~0.5 s so cheap state checks
+		// (e.g. corrupt-audio indicators) still refresh without the cost
+		// of a full 60 fps widget update storm.
+		const bool emitUpdate = song && ( song->isPlaying() || ++m_idleUpdateDivider >= 30 );
+		if( song && song->isPlaying() ) { m_idleUpdateDivider = 0; }
+		if( emitUpdate )
+		{
+			emit periodicUpdate();
+		}
 	}
 	else
 	{
