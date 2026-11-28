@@ -157,12 +157,11 @@ void PluginFactory::discoverPlugins()
 	// Apply any plugin filters from environment LMMS_EXCLUDE_PLUGINS
 	filterPlugins(files);
 
-	// Cheap dependency handling: zynaddsubfx needs ZynAddSubFxCore. By loading
-	// all libraries twice we ensure that libZynAddSubFxCore is found.
-	for (const QFileInfo& file : files)
-	{
-		QLibrary(file.absoluteFilePath()).load();
-	}
+	// Note: there used to be a pre-pass here that loaded every DLL once just to
+	// satisfy the ZynAddSubFxCore dependency. That ran every plugin's DllMain
+	// and static initializers twice at every startup. ZynAddSubFx is excluded
+	// from Orion builds, so the pre-pass is gone - Windows resolves plugin
+	// dependencies from the plugins directory automatically anyway.
 
 	for (const QFileInfo& file : files)
 	{
