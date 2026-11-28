@@ -67,6 +67,7 @@ InstrumentTrack::InstrumentTrack(TrackContainer* tc) :
 	m_audioBusHandle(tr("unnamed_track"), true, &m_volumeModel, &m_panningModel, &m_mutedModel),
 	m_pitchModel(0, MinPitchDefault, MaxPitchDefault, 0.001f, this, tr("Pitch")),
 	m_pitchRangeModel(1, 1, 60, this, tr("Pitch range")),
+	m_swingModel(-1.0f, -1.0f, 100.0f, 0.1f, this, tr("Swing")),
 	m_mixerChannelModel(0, 0, 0, this, tr("Mixer channel")),
 	m_midiGroupModel(0, 0, 16, this, tr("MIDI Group")),
 	m_maxPolyphonyModel(16, 0, 64, this, tr("Max polyphony")),
@@ -802,17 +803,23 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 	// half a 16th step (swing = 100% gives a dotted-8th feel)
 	tick_t swingDelayTicks = 0;
 	tick_t swingSlotTicks = 0;
-	if( auto* song = Engine::getSong() )
+	// Per-track swing override wins over the global song swing; -1 inherits.
+	float swingAmount = m_swingModel.value();
+	if( swingAmount < 0.0f )
 	{
-		const float swing = song->swingModel().value();
-		if( swing > 0.0f )
+		swingAmount = Engine::getSong() ? Engine::getSong()->swingModel().value() : 0.0f;
+	}
+	if( swingAmount > 0.0f )
+	{
+		auto* song = Engine::getSong();
+		if( song )
 		{
 			const TimeSig sig( song->getTimeSigModel() );
 			const tick_t ticksPerBeat = TimePos::ticksPerBar( sig ) / std::max( 1, sig.numerator() );
 			swingSlotTicks = ticksPerBeat / 4;
 			if( swingSlotTicks > 0 )
 			{
-				swingDelayTicks = static_cast<tick_t>( swing * swingSlotTicks * 0.5f + 0.5f );
+				swingDelayTicks = static_cast<tick_t>( swingAmount * swingSlotTicks * 0.5f + 0.5f );
 			}
 		}
 	}
@@ -967,6 +974,7 @@ void InstrumentTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& 
 	m_panningModel.saveSettings( doc, thisElement, "pan" );
 	m_pitchModel.saveSettings( doc, thisElement, "pitch" );
 	m_pitchRangeModel.saveSettings( doc, thisElement, "pitchrange" );
+	m_swingModel.saveSettings( doc, thisElement, "trackswing" );
 
 	m_mixerChannelModel.saveSettings( doc, thisElement, "mixch" );
 	m_midiGroupModel.saveSettings( doc, thisElement, "midigroup" );
@@ -1038,6 +1046,7 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 	m_volumeModel.loadSettings( thisElement, "vol" );
 	m_panningModel.loadSettings( thisElement, "pan" );
 	m_pitchRangeModel.loadSettings( thisElement, "pitchrange" );
+	m_swingModel.loadSettings( thisElement, "trackswing" );
 	m_pitchModel.loadSettings( thisElement, "pitch" );
 	m_mixerChannelModel.setRange( 0, Engine::mixer()->numChannels()-1 );
 	if ( !m_previewMode )

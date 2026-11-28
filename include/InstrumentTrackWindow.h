@@ -51,6 +51,7 @@ class InstrumentTuningView;
 class InstrumentSoundShapingView;
 class InstrumentTrackView;
 class Knob;
+class LcdFloatSpinBox;
 class LcdSpinBox;
 class LeftRightNav;
 class PianoView;
@@ -154,6 +155,7 @@ private:
 	QLabel * m_midiGroupLabel;
 	LcdSpinBox * m_maxPolyphonyNumber;
 	QLabel * m_maxPolyphonyLabel;
+	LcdFloatSpinBox* m_swingSpinBox;
 
 
 

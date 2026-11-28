@@ -39,6 +39,7 @@
 #include "SampleFrame.h"
 #include "LocklessList.h"
 #include "AudioEngineProfiler.h"
+#include "Hardware.h"
 #include "PlayHandle.h"
 
 
@@ -316,6 +317,9 @@ signals:
 private:
 	void renderNextBuffer(AudioBufferView<float> auto dst)
 	{
+		// The device callback thread also runs the final mix; make sure
+		// denormals are flushed there too (worker threads already do this).
+		disableDenormals();
 		for (auto frame = f_cnt_t{0}; frame < dst.frames(); ++frame)
 		{
 			if (m_outputBufferReadIndex == m_framesPerPeriod) { m_outputBufferReadIndex = 0; }

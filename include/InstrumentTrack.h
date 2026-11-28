@@ -232,6 +232,12 @@ public:
 		return &m_pitchRangeModel;
 	}
 
+	// Per-track swing override: -1 = inherit the song swing, 0-100 = percent.
+	FloatModel* swingModel()
+	{
+		return &m_swingModel;
+	}
+
 	IntModel * mixerChannelModel()
 	{
 		return &m_mixerChannelModel;
@@ -346,6 +352,7 @@ private:
 
 	FloatModel m_pitchModel;
 	IntModel m_pitchRangeModel;
+	FloatModel m_swingModel;
 	IntModel m_mixerChannelModel;
 	IntModel m_midiGroupModel;
 	IntModel m_maxPolyphonyModel;

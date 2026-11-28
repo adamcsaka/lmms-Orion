@@ -52,6 +52,7 @@
 #include "InstrumentTrackView.h"
 #include "InstrumentTuningView.h"
 #include "Knob.h"
+#include "LcdFloatSpinBox.h"
 #include "LcdSpinBox.h"
 #include "LedCheckBox.h"
 #include "LeftRightNav.h"
@@ -257,6 +258,18 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 	basicControlsLayout->addWidget(label, 1, 10);
 	basicControlsLayout->setAlignment(label, labelAlignment);
 
+	// Per-track swing override: -1 = inherit song swing, 0-100 = percent.
+	// Scroll wheel / drag / double-click all adjust by 0.1 steps.
+	m_swingSpinBox = new LcdFloatSpinBox(3, 1, tr("Track swing (-1 = song swing)"), this);
+	m_swingSpinBox->setToolTip(tr("Track swing: -1 inherits the song swing, 0-100 sets a per-track percentage. Scroll or drag to adjust in 0.1 steps."));
+	basicControlsLayout->addWidget(m_swingSpinBox, 0, 11);
+	basicControlsLayout->setAlignment(m_swingSpinBox, widgetAlignment);
+
+	label = new QLabel(tr("SWING"), this);
+	label->setStyleSheet(labelStyleSheet);
+	basicControlsLayout->addWidget(label, 1, 11);
+	basicControlsLayout->setAlignment(label, labelAlignment);
+
 	generalSettingsLayout->addLayout(basicControlsLayout);
 
 	m_tabWidget = new TabWidget("", this, true, true);
@@ -377,6 +390,7 @@ void InstrumentTrackWindow::modelChanged()
 	m_mixerChannelNumber->setModel(&m_track->m_mixerChannelModel);
 	m_midiGroupNumber->setModel(m_track->midiGroupModel());
 	m_maxPolyphonyNumber->setModel(m_track->maxPolyphonyModel());
+	m_swingSpinBox->setModel(m_track->swingModel());
 	m_pianoView->setModel(&m_track->m_piano);
 
 	if (m_track->instrument() && m_track->instrument()->isBendable())
