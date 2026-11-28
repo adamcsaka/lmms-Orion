@@ -49,8 +49,8 @@ namespace lmms::gui
 
 EffectSelectDialog::EffectSelectDialog(QWidget* parent) :
 	QDialog(parent),
-	m_effectKeys(),
-	m_currentSelection(),
+	m_effectEntries(),
+	m_currentEntry(),
 	m_sourceModel(),
 	m_model(),
 	m_descriptionWidget(nullptr),
@@ -62,41 +62,53 @@ EffectSelectDialog::EffectSelectDialog(QWidget* parent) :
 	
 	setWindowIcon(embed::getIconPixmap("setup_audio"));
 
-	// Query effects
-	EffectKeyList subPluginEffectKeys;
-	for (const auto desc : getPluginFactory()->descriptors(Plugin::Type::Effect))
+	// Query effects from cached plugin metadata (no DLLs loaded yet)
+	for (const auto& info : getPluginFactory()->pluginInfos())
 	{
-		if (desc->subPluginFeatures)
+		if (info.type != Plugin::Type::Effect)
 		{
-			desc->subPluginFeatures->listSubPluginKeys(desc, subPluginEffectKeys);
+			continue;
+		}
+		if (info.hasSubPluginFeatures)
+		{
+			for (const auto& sub : info.subPlugins)
+			{
+				EffectSelectEntry entry;
+				entry.pluginName = info.name();
+				entry.keyName = sub.name;
+				entry.displayName = sub.displayName;
+				entry.typeName = info.displayName;
+				entry.description = sub.description;
+				entry.author = info.author;
+				entry.logoFile = !sub.logoFile.isEmpty() ? sub.logoFile : info.logoFile;
+				entry.hasSubPluginFeatures = true;
+				entry.attributes = sub.attributes;
+				m_effectEntries << entry;
+			}
 		}
 		else
 		{
-			m_effectKeys << EffectKey(desc, desc->name);
+			EffectSelectEntry entry;
+			entry.pluginName = info.name();
+			entry.keyName = info.internalName;
+			entry.displayName = info.displayName;
+			entry.typeName = "LMMS";
+			entry.description = info.description;
+			entry.author = info.author;
+			entry.logoFile = info.logoFile;
+			entry.hasSubPluginFeatures = false;
+			m_effectEntries << entry;
 		}
 	}
-	m_effectKeys += subPluginEffectKeys;
 
 	// Fill the source model
 	m_sourceModel.setHorizontalHeaderItem(0, new QStandardItem(tr("Name")));
 	m_sourceModel.setHorizontalHeaderItem(1, new QStandardItem(tr("Type")));
 	int row = 0;
-	for (EffectKeyList::ConstIterator it = m_effectKeys.begin(); it != m_effectKeys.end(); ++it)
+	for (const EffectSelectEntry& entry : m_effectEntries)
 	{
-		QString name;
-		QString type;
-		if (it->desc->subPluginFeatures)
-		{
-			name = it->displayName();
-			type = it->desc->displayName;
-		}
-		else
-		{
-			name = it->desc->displayName;
-			type = "LMMS";
-		}
-		m_sourceModel.setItem(row, 0, new QStandardItem(name));
-		m_sourceModel.setItem(row, 1, new QStandardItem(type));
+		m_sourceModel.setItem(row, 0, new QStandardItem(entry.displayName));
+		m_sourceModel.setItem(row, 1, new QStandardItem(entry.typeName));
 		++row;
 	}
 
@@ -196,9 +208,10 @@ EffectSelectDialog::EffectSelectDialog(QWidget* parent) :
 Effect* EffectSelectDialog::instantiateSelectedPlugin(EffectChain* parent)
 {
 	Effect* result = nullptr;
-	if (!m_currentSelection.name.isEmpty() && m_currentSelection.desc)
+	if (!m_currentEntry.pluginName.isEmpty())
 	{
-		result = Effect::instantiate(m_currentSelection.desc->name, parent, &m_currentSelection);
+		EffectKey key(nullptr, m_currentEntry.keyName, m_currentEntry.attributes);
+		result = Effect::instantiate(m_currentEntry.pluginName, parent, &key);
 	}
 	if (!result)
 	{
@@ -209,7 +222,7 @@ Effect* EffectSelectDialog::instantiateSelectedPlugin(EffectChain* parent)
 
 void EffectSelectDialog::acceptSelection()
 {
-	if (m_currentSelection.isValid())
+	if (!m_currentEntry.pluginName.isEmpty())
 	{
 		accept();
 	}
@@ -220,86 +233,106 @@ void EffectSelectDialog::rowChanged(const QModelIndex& idx, const QModelIndex&)
 	delete m_descriptionWidget;
 	m_descriptionWidget = nullptr;
 
-	if (m_model.mapToSource(idx).row() < 0)
+	const int sourceRow = m_model.mapToSource(idx).row();
+	if (sourceRow < 0 || sourceRow >= m_effectEntries.size())
 	{
 		// Invalidate current selection
-		m_currentSelection = Plugin::Descriptor::SubPluginFeatures::Key();
+		m_currentEntry = EffectSelectEntry();
+		return;
+	}
+	m_currentEntry = m_effectEntries[sourceRow];
+
+	m_descriptionWidget = new QWidget;
+
+	auto hbox = new QHBoxLayout(m_descriptionWidget);
+	hbox->setAlignment(Qt::AlignTop);
+
+	// Load the plugin on demand so the description pane can show the real
+	// descriptor (e.g. sub-plugin port info). If loading fails, the cached
+	// metadata is used as a fallback.
+	const PluginFactory::PluginInfo pi =
+		getPluginFactory()->pluginInfo(m_currentEntry.pluginName.toUtf8());
+	const Plugin::Descriptor* desc = pi.descriptor;
+	EffectKey key(desc, m_currentEntry.keyName, m_currentEntry.attributes);
+
+	QPixmap logo;
+	if (desc != nullptr)
+	{
+		if (const PixmapLoader* pixLoa = key.logo())
+		{
+			logo = pixLoa->pixmap();
+		}
+	}
+	if (logo.isNull() && !m_currentEntry.logoFile.isEmpty())
+	{
+		logo = QPixmap(m_currentEntry.logoFile);
+	}
+	if (!logo.isNull())
+	{
+		auto logoLabel = new QLabel(m_descriptionWidget);
+		logoLabel->setPixmap(logo);
+		logoLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
+		logoLabel->setMaximumSize(64, 64);
+
+		hbox->addWidget(logoLabel);
+	}
+
+	auto textualInfoWidget = new QWidget(m_descriptionWidget);
+	textualInfoWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+	hbox->addWidget(textualInfoWidget);
+
+	auto textWidgetLayout = new QVBoxLayout(textualInfoWidget);
+	textWidgetLayout->setContentsMargins(4, 4, 4, 4);
+	textWidgetLayout->setSpacing(8);
+
+	if (desc != nullptr && desc->subPluginFeatures != nullptr)
+	{
+		auto subWidget = new QWidget(textualInfoWidget);
+		auto subLayout = new QVBoxLayout(subWidget);
+		subLayout->setContentsMargins(0, 0, 0, 0);
+		subLayout->setSpacing(8);
+
+		desc->subPluginFeatures->fillDescriptionWidget(subWidget, &key);
+		for (QWidget* w : subWidget->findChildren<QWidget*>())
+		{
+			if (w->parent() == subWidget)
+			{
+				subLayout->addWidget(w);
+				subLayout->setAlignment(w, QFlags<Qt::AlignmentFlag>(Qt::AlignTop | Qt::AlignLeft));
+			}
+		}
+		textWidgetLayout->addWidget(subWidget);
 	}
 	else
 	{
-		m_currentSelection = m_effectKeys[m_model.mapToSource(idx).row()];
+		const QString displayName = desc != nullptr
+			? QString::fromUtf8(desc->displayName) : m_currentEntry.displayName;
+		QString author = desc != nullptr
+			? QString::fromUtf8(desc->author) : m_currentEntry.author;
+		const QString description = desc != nullptr
+			? QString::fromUtf8(desc->description) : m_currentEntry.description;
+
+		// HACK: Markup inside translation strings due to RTL not being handled correctly.
+		// Move the markup out of the translation strings and into the QString template as soon as RTL layout works properly
+		auto labelText = QString{
+			"<p>%1%2</p>"
+			"<p>%3%4</p>"
+			"<p>%5%6</p>"
+		}.arg(
+			tr("<b>Name: </b>"), displayName,
+			tr("<b>Author: </b>"), author
+				.replace("/dot/", ".").replace("/at/", "@").toHtmlEscaped(),
+			tr("<b>Description: </b>"), qApp->translate("PluginBrowser", description.toUtf8().constData())
+				.toHtmlEscaped()
+		);
+
+		auto label = new QLabel(labelText, m_descriptionWidget);
+		label->setWordWrap(true);
+		textWidgetLayout->addWidget(label);
 	}
-	if (m_currentSelection.desc)
-	{
-		m_descriptionWidget = new QWidget;
 
-		auto hbox = new QHBoxLayout(m_descriptionWidget);
-		hbox->setAlignment(Qt::AlignTop);
-
-		Plugin::Descriptor const& descriptor = *(m_currentSelection.desc);
-
-		const PixmapLoader* pixLoa = m_currentSelection.logo();
-		if (pixLoa)
-		{
-			auto logoLabel = new QLabel(m_descriptionWidget);
-			logoLabel->setPixmap(pixLoa->pixmap());
-			logoLabel->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
-			logoLabel->setMaximumSize(64, 64);
-
-			hbox->addWidget(logoLabel);
-		}
-
-		auto textualInfoWidget = new QWidget(m_descriptionWidget);
-		textualInfoWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-		hbox->addWidget(textualInfoWidget);
-
-		auto textWidgetLayout = new QVBoxLayout(textualInfoWidget);
-		textWidgetLayout->setContentsMargins(4, 4, 4, 4);
-		textWidgetLayout->setSpacing(8);
-
-		if (m_currentSelection.desc->subPluginFeatures)
-		{
-			auto subWidget = new QWidget(textualInfoWidget);
-			auto subLayout = new QVBoxLayout(subWidget);
-			subLayout->setContentsMargins(0, 0, 0, 0);
-			subLayout->setSpacing(8);
-
-			m_currentSelection.desc->subPluginFeatures->
-				fillDescriptionWidget(subWidget, &m_currentSelection);
-			for (QWidget* w : subWidget->findChildren<QWidget*>())
-			{
-				if (w->parent() == subWidget)
-				{
-					subLayout->addWidget(w);
-					subLayout->setAlignment(w, QFlags<Qt::AlignmentFlag>(Qt::AlignTop | Qt::AlignLeft));
-				}
-			}
-			textWidgetLayout->addWidget(subWidget);
-		}
-		else
-		{
-			// HACK: Markup inside translation strings due to RTL not being handled correctly.
-			// Move the markup out of the translation strings and into the QString template as soon as RTL layout works properly
-			auto labelText = QString{
-				"<p>%1%2</p>"
-				"<p>%3%4</p>"
-				"<p>%5%6</p>"
-			}.arg(
-				tr("<b>Name: </b>"), descriptor.displayName,
-				tr("<b>Author: </b>"), QString::fromUtf8(descriptor.author)
-					.replace("/dot/", ".").replace("/at/", "@").toHtmlEscaped(),
-				tr("<b>Description: </b>"), qApp->translate("PluginBrowser", descriptor.description)
-					.toHtmlEscaped()
-			);
-		
-			auto label = new QLabel(labelText, m_descriptionWidget);
-			label->setWordWrap(true);
-			textWidgetLayout->addWidget(label);
-		}
-
-		m_scrollArea->setWidget(m_descriptionWidget);
-		m_descriptionWidget->show();
-	}
+	m_scrollArea->setWidget(m_descriptionWidget);
+	m_descriptionWidget->show();
 }
 
 void EffectSelectDialog::updateSelection()

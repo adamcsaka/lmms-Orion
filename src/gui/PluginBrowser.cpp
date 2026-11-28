@@ -167,41 +167,74 @@ void PluginBrowser::addPlugins()
 	// Remove any existing plugins from the tree
 	m_descTree->clear();
 
-	// Fetch and sort all instrument plugin descriptors
-	auto descs = getPluginFactory()->descriptors(Plugin::Type::Instrument);
-	std::sort(descs.begin(), descs.end(),
-		[](auto d1, auto d2)
+	// Fetch and sort all instrument plugin infos
+	auto infos = getPluginFactory()->pluginInfos();
+	QList<PluginFactory::PluginInfo> descs;
+	for (const auto& info : infos)
+	{
+		if (info.type == Plugin::Type::Instrument)
 		{
-			return qstricmp(d1->displayName, d2->displayName) < 0;
+			descs << info;
+		}
+	}
+	std::sort(descs.begin(), descs.end(),
+		[](const auto& d1, const auto& d2)
+		{
+			return d1.displayName.compare(d2.displayName, Qt::CaseInsensitive) < 0;
 		}
 	);
+
+	// Resolve a cached logo file to a pixmap, falling back to the generic logo
+	const auto logoFor = [](const QString& logoFile, const QString& fallbackFile)
+	{
+		const QString& file = !logoFile.isEmpty() ? logoFile : fallbackFile;
+		if (file.isEmpty()) { return QPixmap(); }
+		return QPixmap(file);
+	};
 
 	// Add a root node to the tree for native LMMS plugins
 	const auto lmmsRoot = addRoot("LMMS");
 	lmmsRoot->setExpanded(true);
 
-	// Add all of the descriptors to the tree
-	for (const auto desc : descs)
+	// Add all of the plugins to the tree
+	for (const auto& info : descs)
 	{
-		if (desc->subPluginFeatures)
+		if (info.hasSubPluginFeatures)
 		{
-			// Fetch and sort all subplugins for this plugin descriptor
-			auto subPluginKeys = Plugin::Descriptor::SubPluginFeatures::KeyList{};
-			desc->subPluginFeatures->listSubPluginKeys(desc, subPluginKeys);
-			std::sort(subPluginKeys.begin(), subPluginKeys.end(),
+			// Sort the cached sub plugin entries by display name
+			auto subs = info.subPlugins;
+			std::sort(subs.begin(), subs.end(),
 				[](const auto& l, const auto& r)
 				{
-					return QString::compare(l.displayName(), r.displayName(), Qt::CaseInsensitive) < 0;
+					return QString::compare(l.displayName, r.displayName, Qt::CaseInsensitive) < 0;
 				}
 			);
 
 			// Create a root node for this plugin and add the subplugins under it
-			const auto root = addRoot(desc->displayName);
-			for (const auto& key : subPluginKeys) { addPlugin(key, root); }
+			const auto root = addRoot(info.displayName);
+			for (const auto& sub : subs)
+			{
+				PluginBrowserEntry entry;
+				entry.pluginName = info.name();
+				entry.keyName = sub.name;
+				entry.displayName = sub.displayName;
+				entry.description = sub.description;
+				entry.logo = logoFor(sub.logoFile, info.logoFile);
+				entry.attributes = sub.attributes;
+				entry.hasSubPluginFeatures = true;
+				addPlugin(entry, root);
+			}
 		}
 		else
 		{
-			addPlugin(Plugin::Descriptor::SubPluginFeatures::Key(desc, desc->name), lmmsRoot);
+			PluginBrowserEntry entry;
+			entry.pluginName = info.name();
+			entry.keyName = info.internalName;
+			entry.displayName = info.displayName;
+			entry.description = info.description;
+			entry.logo = logoFor(info.logoFile, QString());
+			entry.hasSubPluginFeatures = false;
+			addPlugin(entry, lmmsRoot);
 		}
 	}
 }
@@ -209,19 +242,20 @@ void PluginBrowser::addPlugins()
 
 
 
-PluginDescWidget::PluginDescWidget(const PluginKey &_pk,
+PluginDescWidget::PluginDescWidget(const PluginBrowserEntry &_entry,
 							QWidget * _parent ) :
 	QWidget( _parent ),
-	m_pluginKey( _pk ),
-	m_logo( _pk.logo()->pixmap() ),
+	m_entry( _entry ),
+	m_pluginKey( nullptr, _entry.keyName, _entry.attributes ),
+	m_logo( _entry.logo.isNull() ? embed::getIconPixmap( "lmms-plugin-logo" ) : _entry.logo ),
 	m_mouseOver( false )
 {
 	setFixedHeight( DEFAULT_HEIGHT );
 	setMouseTracking( true );
 	setCursor( Qt::PointingHandCursor );
-	setToolTip(_pk.desc->subPluginFeatures
-		? _pk.description()
-		: tr(_pk.desc->description));
+	setToolTip(m_entry.hasSubPluginFeatures
+		? m_entry.description
+		: tr(m_entry.description.toUtf8().constData()));
 }
 
 
@@ -229,7 +263,7 @@ PluginDescWidget::PluginDescWidget(const PluginKey &_pk,
 
 QString PluginDescWidget::name() const
 {
-	return m_pluginKey.displayName();
+	return m_entry.displayName;
 }
 
 
@@ -260,7 +294,7 @@ void PluginDescWidget::paintEvent( QPaintEvent * )
 	}
 
 	p.setFont( f );
-	p.drawText( 10 + logo_size.width(), 15, m_pluginKey.displayName());
+	p.drawText( 10 + logo_size.width(), 15, m_entry.displayName);
 }
 
 
@@ -294,7 +328,7 @@ void PluginDescWidget::mousePressEvent( QMouseEvent * _me )
 	if ( _me->button() == Qt::LeftButton )
 	{
 		new StringPairDrag("instrument",
-			QString::fromUtf8(m_pluginKey.desc->name), m_logo, this);
+			m_entry.pluginName, m_logo, this);
 		leaveEvent( _me );
 	}
 }
@@ -309,7 +343,7 @@ void PluginDescWidget::mouseDoubleClickEvent( QMouseEvent * _me )
 		{
 			targetContainer = Engine::patternStore();
 		}
-		openInTrackContainer( targetContainer, QString::fromUtf8(m_pluginKey.desc->name) );
+		openInTrackContainer( targetContainer, m_entry.pluginName );
 	}
 }
 
@@ -319,11 +353,11 @@ void PluginDescWidget::contextMenuEvent(QContextMenuEvent* e)
 	QMenu contextMenu(this);
 	contextMenu.addAction(
 		tr("Send to Song Editor (new track)"),
-		[=, this]{ openInTrackContainer(Engine::getSong(), QString::fromUtf8(m_pluginKey.desc->name)); }
+		[=, this]{ openInTrackContainer(Engine::getSong(), m_entry.pluginName); }
 	);
 	contextMenu.addAction(
 		tr("Send to Pattern Editor (new track)"),
-		[=, this]{ openInTrackContainer(Engine::patternStore(), QString::fromUtf8(m_pluginKey.desc->name)); }
+		[=, this]{ openInTrackContainer(Engine::patternStore(), m_entry.pluginName); }
 	);
 	contextMenu.exec(e->globalPos());
 }

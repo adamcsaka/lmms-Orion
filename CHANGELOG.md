@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > Continuation of the v9 development line. Focus: comprehensive undo coverage, gesture-based automation recording, global swing, and new piano-roll note transforms.
 
+### Added
+- **Plugin lazy-loading with on-disk metadata cache:** `PluginFactory::discoverPlugins()` no longer loads every plugin DLL at startup. On the first run it performs a full discovery, harvests each plugin's descriptor metadata (name, display name, description, author, type, supported file types, and every sub-plugin key with its attributes) into `plugin-cache.json` under the LMMS working directory, and extracts each plugin's logo pixmap to `plugin-logos/*.png` (plugin artwork lives inside the DLL's Qt resources and is unavailable while the library is unloaded). On subsequent starts the cached metadata populates the plugin browser, effect picker, file-association map and tool menu with **zero DLL loads** — a plugin library is only `QLibrary::load()`ed on demand when `pluginInfo()` is asked for it (instrument/effect instantiation, project load, file import, or previewing an effect in the "Add effect" dialog). Measured on Windows: idle startup dropped from ~75 plugin DLLs to ~5 (only Tool-type plugins that are instantiated at startup anyway, plus whatever the restored project uses). `PluginInfo::isNull()` now means "no such plugin" rather than "library not loaded"; `hasPlugin()` added for existence checks that must not trigger a load.
+
 ### Fixed
 - **Swing ate short notes:** swung notes kept their absolute unswung `endPos`, so the playable duration became `length - swingDelay` — notes shorter than the delay (e.g. 32nd notes at high swing) got a negative frame count and went silent. Grid triggers now preserve the note's written length from the delayed onset; only mid-note catch-up triggers use the remaining tail.
 

@@ -78,6 +78,22 @@ private:
 };
 
 
+// Lightweight description of an effect (or sub effect) that can be listed
+// without loading the plugin's library. Populated from the PluginFactory's
+// cached metadata.
+struct EffectSelectEntry
+{
+	QString pluginName;   //!< internal plugin name used for instantiation
+	QString keyName;      //!< descriptive sub-plugin key name
+	QString displayName;
+	QString typeName;     //!< value shown in the "Type" column
+	QString description;
+	QString author;
+	QString logoFile;     //!< path to cached logo pixmap (may be empty)
+	bool hasSubPluginFeatures = false;
+	Plugin::Descriptor::SubPluginFeatures::Key::AttributeMap attributes;
+};
+
 class EffectSelectDialog : public QDialog
 {
 	Q_OBJECT
@@ -94,8 +110,8 @@ protected slots:
 	bool eventFilter(QObject* obj, QEvent* event) override;
 
 private:
-	EffectKeyList m_effectKeys;
-	EffectKey m_currentSelection;
+	QList<EffectSelectEntry> m_effectEntries;
+	EffectSelectEntry m_currentEntry;
 
 	QStandardItemModel m_sourceModel;
 	DualColumnFilterProxyModel m_model;

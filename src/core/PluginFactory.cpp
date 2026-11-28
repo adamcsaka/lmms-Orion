@@ -27,13 +27,20 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLibrary>
+#include <QMutexLocker>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <memory>
 #include "lmmsconfig.h"
 
 #include "ConfigManager.h"
 #include "Plugin.h"
+#include "embed.h"
 
 // QT qHash specialization, needs to be in global namespace
 qint64 qHash(const QFileInfo& fi)
@@ -107,16 +114,19 @@ PluginFactory* getPluginFactory()
 
 Plugin::DescriptorList PluginFactory::descriptors() const
 {
+	QMutexLocker lock(&m_pluginMutex);
 	return m_descriptors.values();
 }
 
 Plugin::DescriptorList PluginFactory::descriptors(Plugin::Type type) const
 {
+	QMutexLocker lock(&m_pluginMutex);
 	return m_descriptors.values(type);
 }
 
-const PluginFactory::PluginInfoList& PluginFactory::pluginInfos() const
+PluginFactory::PluginInfoList PluginFactory::pluginInfos()
 {
+	QMutexLocker lock(&m_pluginMutex);
 	return m_pluginInfos;
 }
 
@@ -125,14 +135,31 @@ PluginFactory::PluginInfoAndKey PluginFactory::pluginSupportingExtension(const Q
 	return m_pluginByExt.value(ext, PluginInfoAndKey());
 }
 
-PluginFactory::PluginInfo PluginFactory::pluginInfo(const char* name) const
+PluginFactory::PluginInfo PluginFactory::pluginInfo(const char* name)
 {
-	for (const PluginInfo& info : m_pluginInfos)
+	QMutexLocker lock(&m_pluginMutex);
+	for (PluginInfo& info : m_pluginInfos)
 	{
-		if (qstrcmp(info.descriptor->name, name) == 0)
+		if (info.internalName == QLatin1String(name))
+		{
+			ensureLoaded(info);
 			return info;
+		}
 	}
 	return PluginInfo();
+}
+
+bool PluginFactory::hasPlugin(const char* name) const
+{
+	QMutexLocker lock(&m_pluginMutex);
+	for (const PluginInfo& info : m_pluginInfos)
+	{
+		if (info.internalName == QLatin1String(name))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 QString PluginFactory::errorString(QString pluginName) const
@@ -143,9 +170,9 @@ QString PluginFactory::errorString(QString pluginName) const
 
 void PluginFactory::discoverPlugins()
 {
-	DescriptorMap descriptors;
 	PluginInfoList pluginInfos;
 	m_pluginByExt.clear();
+	m_cacheDirty = false;
 
 	QSet<QFileInfo> files;
 	for (const QString& searchPath : QDir::searchPaths("plugins"))
@@ -157,91 +184,167 @@ void PluginFactory::discoverPlugins()
 	// Apply any plugin filters from environment LMMS_EXCLUDE_PLUGINS
 	filterPlugins(files);
 
-	// Note: there used to be a pre-pass here that loaded every DLL once just to
-	// satisfy the ZynAddSubFxCore dependency. That ran every plugin's DllMain
-	// and static initializers twice at every startup. ZynAddSubFx is excluded
-	// from Orion builds, so the pre-pass is gone - Windows resolves plugin
-	// dependencies from the plugins directory automatically anyway.
+	loadPluginCache();
 
 	for (const QFileInfo& file : files)
 	{
-		auto library = std::make_shared<QLibrary>(file.absoluteFilePath());
-		if (! library->load()) {
-			m_errors[file.baseName()] = library->errorString();
-			qWarning("%s", library->errorString().toLocal8Bit().data());
+		PluginInfo info;
+		info.file = file;
+
+		// Fast path: reuse cached descriptor metadata and skip loading the DLL
+		if (fillFromCache(info))
+		{
+			pluginInfos << info;
 			continue;
 		}
 
-		Plugin::Descriptor* pluginDescriptor = nullptr;
-		if (library->resolve("lmms_plugin_main"))
+		loadLibrary(info);
+		if (info.descriptor == nullptr)
 		{
-			QString descriptorName = file.baseName() + "_plugin_descriptor";
-			if( descriptorName.left(3) == "lib" )
-			{
-				descriptorName = descriptorName.mid(3);
-			}
-
-			pluginDescriptor = reinterpret_cast<Plugin::Descriptor*>(library->resolve(descriptorName.toUtf8().constData()));
-			if(pluginDescriptor == nullptr)
-			{
-				qWarning() << qApp->translate("PluginFactory", "LMMS plugin %1 does not have a plugin descriptor named %2!").
-							  arg(file.absoluteFilePath()).arg(descriptorName);
-				continue;
-			}
+			continue;
 		}
 
-		if(pluginDescriptor)
-		{
-			PluginInfo info;
-			info.file = file;
-			info.library = library;
-			info.descriptor = pluginDescriptor;
-			pluginInfos << info;
-
-			auto addSupportedFileTypes =
-				[this](QString supportedFileTypes,
-					const PluginInfo& info,
-					const Plugin::Descriptor::SubPluginFeatures::Key* key = nullptr)
-			{
-				if(!supportedFileTypes.isNull())
-				{
-					for (const QString& ext : supportedFileTypes.split(','))
-					{
-						//qDebug() << "Plugin " << info.name()
-						//	<< "supports" << ext;
-						PluginInfoAndKey infoAndKey;
-						infoAndKey.info = info;
-						infoAndKey.key = key
-							? *key
-							: Plugin::Descriptor::SubPluginFeatures::Key();
-						m_pluginByExt.insert(ext, infoAndKey);
-					}
-				}
-			};
-
-			if (info.descriptor->supportedFileTypes)
-				addSupportedFileTypes(QString(info.descriptor->supportedFileTypes), info);
-
-			if (info.descriptor->subPluginFeatures)
-			{
-				Plugin::Descriptor::SubPluginFeatures::KeyList
-					subPluginKeys;
-				info.descriptor->subPluginFeatures->listSubPluginKeys(
-					info.descriptor,
-					subPluginKeys);
-				for(const Plugin::Descriptor::SubPluginFeatures::Key& key
-					: subPluginKeys)
-				{
-					addSupportedFileTypes(key.additionalFileExtensions(), info, &key);
-				}
-			}
-
-			descriptors.insert(info.descriptor->type, info.descriptor);
-		}
+		harvestMeta(info);
+		pluginInfos << info;
+		m_cacheDirty = true;
 	}
 
 	m_pluginInfos = pluginInfos;
-	m_descriptors = descriptors;
+	rebuildExtensionMap();
+
+	if (m_cacheDirty)
+	{
+		savePluginCache();
+	}
+}
+
+// Loads the plugin library and resolves its descriptor. On failure the
+// error is recorded in m_errors and info.library stays null.
+void PluginFactory::loadLibrary(PluginInfo& info)
+{
+	auto library = std::make_shared<QLibrary>(info.file.absoluteFilePath());
+	if (! library->load()) {
+		m_errors[info.file.baseName()] = library->errorString();
+		if (!info.internalName.isEmpty())
+		{
+			m_errors[info.internalName] = library->errorString();
+		}
+		qWarning("%s", library->errorString().toLocal8Bit().data());
+		return;
+	}
+
+	Plugin::Descriptor* pluginDescriptor = nullptr;
+	if (library->resolve("lmms_plugin_main"))
+	{
+		QString descriptorName = info.file.baseName() + "_plugin_descriptor";
+		if( descriptorName.left(3) == "lib" )
+		{
+			descriptorName = descriptorName.mid(3);
+		}
+
+		pluginDescriptor = reinterpret_cast<Plugin::Descriptor*>(library->resolve(descriptorName.toUtf8().constData()));
+		if(pluginDescriptor == nullptr)
+		{
+			qWarning() << qApp->translate("PluginFactory", "LMMS plugin %1 does not have a plugin descriptor named %2!").
+						  arg(info.file.absoluteFilePath()).arg(descriptorName);
+			return;
+		}
+	}
+
+	if(pluginDescriptor)
+	{
+		info.library = library;
+		info.descriptor = pluginDescriptor;
+		m_descriptors.insert(pluginDescriptor->type, pluginDescriptor);
+	}
+}
+
+// Extracts all GUI-relevant metadata from a loaded descriptor and stores
+// it in the PluginInfo so it survives in the on-disk cache. Also extracts
+// each plugin's logo pixmap into a PNG file because plugin artwork lives
+// in the plugin DLL's Qt resources and is unavailable while unloaded.
+void PluginFactory::harvestMeta(PluginInfo& info)
+{
+	const Plugin::Descriptor* d = info.descriptor;
+	info.internalName = QString::fromUtf8(d->name);
+	info.displayName = QString::fromUtf8(d->displayName);
+	info.description = QString::fromUtf8(d->description);
+	info.author = QString::fromUtf8(d->author);
+	info.version = d->version;
+	info.type = d->type;
+	info.supportedFileTypes = d->supportedFileTypes
+		? QString::fromUtf8(d->supportedFileTypes) : QString();
+	info.hasSubPluginFeatures = d->subPluginFeatures != nullptr;
+	info.logoFile = saveLogoPixmap(d->logo, info.file);
+
+	if (d->subPluginFeatures)
+	{
+		Plugin::Descriptor::SubPluginFeatures::KeyList keys;
+		d->subPluginFeatures->listSubPluginKeys(d, keys);
+		for (const auto& key : keys)
+		{
+			PluginInfo::SubPluginMeta sm;
+			sm.name = key.name;
+			sm.attributes = key.attributes;
+			sm.displayName = key.displayName();
+			sm.description = key.description();
+			sm.fileExtensions = key.additionalFileExtensions();
+			QString discriminator = key.name;
+			for (auto it = key.attributes.constBegin(); it != key.attributes.constEnd(); ++it)
+			{
+				discriminator += QLatin1Char('|') + it.key() + QLatin1Char('=') + it.value();
+			}
+			sm.logoFile = saveLogoPixmap(key.logo(), info.file, discriminator);
+			info.subPlugins << sm;
+		}
+	}
+}
+
+// Lazily loads the plugin library for a cache-hit PluginInfo. Caller must
+// hold m_pluginMutex.
+void PluginFactory::ensureLoaded(PluginInfo& info)
+{
+	if (info.library != nullptr)
+	{
+		return;
+	}
+	loadLibrary(info);
+}
+
+void PluginFactory::rebuildExtensionMap()
+{
+	m_pluginByExt.clear();
+
+	auto addSupportedFileTypes =
+		[this](const QString& supportedFileTypes,
+			const PluginInfo& info,
+			const Plugin::Descriptor::SubPluginFeatures::Key* key = nullptr)
+	{
+		if(!supportedFileTypes.isNull())
+		{
+			for (const QString& ext : supportedFileTypes.split(','))
+			{
+				PluginInfoAndKey infoAndKey;
+				infoAndKey.info = info;
+				infoAndKey.key = key
+					? *key
+					: Plugin::Descriptor::SubPluginFeatures::Key();
+				m_pluginByExt.insert(ext, infoAndKey);
+			}
+		}
+	};
+
+	for (const PluginInfo& info : m_pluginInfos)
+	{
+		addSupportedFileTypes(info.supportedFileTypes, info);
+
+		for (const auto& sub : info.subPlugins)
+		{
+			Plugin::Descriptor::SubPluginFeatures::Key key(
+				nullptr, sub.name, sub.attributes);
+			addSupportedFileTypes(sub.fileExtensions, info, &key);
+		}
+	}
 }
 
 // Builds QList<QRegularExpression> based on environment variable envVar
@@ -300,7 +403,190 @@ void PluginFactory::filterPlugins(QSet<QFileInfo>& files) {
 
 QString PluginFactory::PluginInfo::name() const
 {
-	return descriptor ? descriptor->name : QString();
+	return internalName;
+}
+
+namespace
+{
+
+QString pluginCachePath()
+{
+	return ConfigManager::inst()->workingDir() + "plugin-cache.json";
+}
+
+QString pluginLogoDir()
+{
+	return ConfigManager::inst()->workingDir() + "plugin-logos/";
+}
+
+QJsonObject subPluginMetaToJson(const PluginFactory::PluginInfo::SubPluginMeta& sm)
+{
+	QJsonObject o;
+	o["name"] = sm.name;
+	o["displayName"] = sm.displayName;
+	o["description"] = sm.description;
+	o["fileExtensions"] = sm.fileExtensions;
+	o["logoFile"] = sm.logoFile;
+	QJsonObject attrs;
+	for (auto it = sm.attributes.constBegin(); it != sm.attributes.constEnd(); ++it)
+	{
+		attrs[it.key()] = it.value();
+	}
+	o["attributes"] = attrs;
+	return o;
+}
+
+} // namespace
+
+void PluginFactory::loadPluginCache()
+{
+	QFile f(pluginCachePath());
+	if (!f.open(QIODevice::ReadOnly))
+	{
+		return;
+	}
+	const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+	if (root["version"].toInt() != 1)
+	{
+		return;
+	}
+	const QJsonObject plugins = root["plugins"].toObject();
+	for (auto it = plugins.constBegin(); it != plugins.constEnd(); ++it)
+	{
+		PluginInfo info;
+		info.file = QFileInfo(it.key());
+		const QJsonObject o = it.value().toObject();
+		info.internalName = o["name"].toString();
+		info.displayName = o["displayName"].toString();
+		info.description = o["description"].toString();
+		info.author = o["author"].toString();
+		info.version = o["version"].toInt();
+		info.type = static_cast<Plugin::Type>(o["type"].toInt());
+		info.supportedFileTypes = o["supportedFileTypes"].toString();
+		info.logoFile = o["logoFile"].toString();
+		info.hasSubPluginFeatures = o["hasSubPluginFeatures"].toBool();
+		if (!info.logoFile.isEmpty() && !QFile::exists(info.logoFile))
+		{
+			info.logoFile.clear();
+		}
+		const QJsonArray subs = o["subPlugins"].toArray();
+		for (const QJsonValue& v : subs)
+		{
+			const QJsonObject so = v.toObject();
+			PluginInfo::SubPluginMeta sm;
+			sm.name = so["name"].toString();
+			sm.displayName = so["displayName"].toString();
+			sm.description = so["description"].toString();
+			sm.fileExtensions = so["fileExtensions"].toString();
+			sm.logoFile = so["logoFile"].toString();
+			if (!sm.logoFile.isEmpty() && !QFile::exists(sm.logoFile))
+			{
+				sm.logoFile.clear();
+			}
+			const QJsonObject attrs = so["attributes"].toObject();
+			for (auto ait = attrs.constBegin(); ait != attrs.constEnd(); ++ait)
+			{
+				sm.attributes[ait.key()] = ait.value().toString();
+			}
+			info.subPlugins << sm;
+		}
+		m_pluginCache.insert(it.key(), CachedPlugin{info, o["mtime"].toVariant().toLongLong(), o["size"].toVariant().toLongLong()});
+	}
+}
+
+bool PluginFactory::fillFromCache(PluginInfo& info)
+{
+	auto it = m_pluginCache.constFind(info.file.absoluteFilePath());
+	if (it == m_pluginCache.constEnd())
+	{
+		return false;
+	}
+	const CachedPlugin& cp = it.value();
+	if (cp.mtime != info.file.lastModified().toMSecsSinceEpoch()
+		|| cp.size != info.file.size())
+	{
+		return false;
+	}
+	info.internalName = cp.info.internalName;
+	info.displayName = cp.info.displayName;
+	info.description = cp.info.description;
+	info.author = cp.info.author;
+	info.version = cp.info.version;
+	info.type = cp.info.type;
+	info.supportedFileTypes = cp.info.supportedFileTypes;
+	info.logoFile = cp.info.logoFile;
+	info.hasSubPluginFeatures = cp.info.hasSubPluginFeatures;
+	info.subPlugins = cp.info.subPlugins;
+	return true;
+}
+
+void PluginFactory::savePluginCache()
+{
+	QJsonObject plugins;
+	for (const PluginInfo& info : m_pluginInfos)
+	{
+		if (info.internalName.isEmpty())
+		{
+			continue;
+		}
+		QJsonObject o;
+		o["name"] = info.internalName;
+		o["displayName"] = info.displayName;
+		o["description"] = info.description;
+		o["author"] = info.author;
+		o["version"] = info.version;
+		o["type"] = static_cast<int>(info.type);
+		o["supportedFileTypes"] = info.supportedFileTypes;
+		o["logoFile"] = info.logoFile;
+		o["hasSubPluginFeatures"] = info.hasSubPluginFeatures;
+		o["mtime"] = info.file.lastModified().toMSecsSinceEpoch();
+		o["size"] = info.file.size();
+		QJsonArray subs;
+		for (const auto& sm : info.subPlugins)
+		{
+			subs << subPluginMetaToJson(sm);
+		}
+		o["subPlugins"] = subs;
+		plugins[info.file.absoluteFilePath()] = o;
+	}
+
+	QJsonObject root;
+	root["version"] = 1;
+	root["plugins"] = plugins;
+
+	QSaveFile f(pluginCachePath());
+	if (f.open(QIODevice::WriteOnly)
+		&& f.write(QJsonDocument(root).toJson(QJsonDocument::Compact)) >= 0)
+	{
+		f.commit();
+	}
+}
+
+QString PluginFactory::saveLogoPixmap(const PixmapLoader* loader, const QFileInfo& file,
+									  const QString& discriminator)
+{
+	if (loader == nullptr)
+	{
+		return QString();
+	}
+	const QPixmap pm = loader->pixmap();
+	if (pm.isNull())
+	{
+		return QString();
+	}
+	QString base = file.completeBaseName();
+	if (!discriminator.isEmpty())
+	{
+		base += QLatin1Char('_') + QString::number(qHash(discriminator));
+	}
+	const QString dir = pluginLogoDir();
+	QDir().mkpath(dir);
+	const QString path = dir + base + ".png";
+	if (pm.save(path, "PNG"))
+	{
+		return path;
+	}
+	return QString();
 }
 
 

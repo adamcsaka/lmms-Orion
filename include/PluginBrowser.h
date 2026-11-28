@@ -60,12 +60,25 @@ private:
 };
 
 
+// Lightweight description of a plugin (or sub plugin) that can be shown in
+// the browser without loading the plugin's library. Populated from the
+// PluginFactory's cached metadata.
+struct PluginBrowserEntry
+{
+	QString pluginName;   //!< internal plugin name used for instantiation
+	QString keyName;      //!< descriptive sub-plugin key name
+	QString displayName;
+	QString description;
+	QPixmap logo;
+	Plugin::Descriptor::SubPluginFeatures::Key::AttributeMap attributes;
+	bool hasSubPluginFeatures = false;
+};
+
 class PluginDescWidget : public QWidget
 {
 	Q_OBJECT
 public:
-	using PluginKey = Plugin::Descriptor::SubPluginFeatures::Key;
-	PluginDescWidget( const PluginKey & _pk, QWidget * _parent );
+	PluginDescWidget( const PluginBrowserEntry & _entry, QWidget * _parent );
 	QString name() const;
 	void openInNewInstrumentTrack(QString value);
 	void openInTrackContainer(lmms::TrackContainer* tc, QString value);
@@ -85,7 +98,8 @@ protected:
 private:
 	constexpr static int DEFAULT_HEIGHT{24};
 
-	PluginKey m_pluginKey;
+	PluginBrowserEntry m_entry;
+	Plugin::Descriptor::SubPluginFeatures::Key m_pluginKey;
 	QPixmap m_logo;
 
 	bool m_mouseOver;

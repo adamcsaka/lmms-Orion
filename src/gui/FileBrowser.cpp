@@ -750,7 +750,7 @@ QList<QAction*> FileBrowserTreeWidget::getContextActions(FileItem* file, bool so
 		result.append(toSampleTrack);
 	}
 
-	if (fileIsSample && !PluginFactory::instance()->pluginInfo("slicert").isNull())
+	if (fileIsSample && PluginFactory::instance()->hasPlugin("slicert"))
 	{
 		auto openInSlicer = new QAction(tr("Send to new SlicerT instance"));
 		connect(openInSlicer, &QAction::triggered,

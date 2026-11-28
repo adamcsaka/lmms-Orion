@@ -362,10 +362,17 @@ void MainWindow::finalize()
 
 
 	m_toolsMenu = new QMenu( this );
-	for( const Plugin::Descriptor* desc : getPluginFactory()->descriptors(Plugin::Type::Tool) )
+	for( const PluginFactory::PluginInfo& info : getPluginFactory()->pluginInfos() )
 	{
-		m_toolsMenu->addAction( desc->logo->pixmap(), desc->displayName );
-		m_tools.push_back( ToolPlugin::instantiate( desc->name, /*this*/nullptr )
+		if( info.type != Plugin::Type::Tool )
+		{
+			continue;
+		}
+		const QPixmap logo = info.logoFile.isEmpty()
+			? embed::getIconPixmap( "lmms-plugin-logo" )
+			: QPixmap( info.logoFile );
+		m_toolsMenu->addAction( logo, info.displayName );
+		m_tools.push_back( ToolPlugin::instantiate( info.name(), /*this*/nullptr )
 						   ->createView(this) );
 	}
 	if( !m_toolsMenu->isEmpty() )

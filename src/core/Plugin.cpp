@@ -203,7 +203,7 @@ Plugin * Plugin::instantiate(const QString& pluginName, Model * parent,
 	const PluginFactory::PluginInfo& pi = getPluginFactory()->pluginInfo(pluginName.toUtf8());
 
 	Plugin* inst;
-	if( pi.isNull() )
+	if( pi.isNull() || pi.descriptor == nullptr )
 	{
 		if (gui::getGUI() != nullptr)
 		{

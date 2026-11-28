@@ -31,6 +31,7 @@
 
 #include <QFileInfo>
 #include <QList>
+#include <QMutex>
 #include <QString>
 
 #include "lmms_export.h"
@@ -47,11 +48,39 @@ public:
 	struct PluginInfo
 	{
 		QString name() const;
+
 		QFileInfo file;
 		std::shared_ptr<QLibrary> library = nullptr;
 		Plugin::Descriptor* descriptor = nullptr;
 
-		bool isNull() const {return ! library;}
+		// Cached descriptor metadata. Populated during discovery even when
+		// the plugin library has not been loaded yet (lazy loading), so
+		// plugin browsers can list plugins without loading their DLLs.
+		QString internalName;   //!< Plugin::Descriptor::name
+		QString displayName;
+		QString description;
+		QString author;
+		int version = 0;
+		Plugin::Type type = Plugin::Type::Undefined;
+		QString supportedFileTypes; //!< csv list of extensions
+		QString logoFile;           //!< path to cached logo pixmap (may be empty)
+		bool hasSubPluginFeatures = false;
+
+		struct SubPluginMeta
+		{
+			QString name;        //!< descriptive key name
+			QString displayName;
+			QString description;
+			QString fileExtensions; //!< csv list of extensions
+			QString logoFile;
+			Plugin::Descriptor::SubPluginFeatures::Key::AttributeMap attributes;
+		};
+		QList<SubPluginMeta> subPlugins;
+
+		bool isLoaded() const { return descriptor != nullptr; }
+		//! Whether this entry refers to a discovered plugin at all.
+		//! Note: unlike isLoaded(), this does not require the DLL to be loaded.
+		bool isNull() const { return file.filePath().isEmpty(); }
 	};
 	using PluginInfoList = QList<PluginInfo>;
 	using DescriptorMap = QMultiMap<Plugin::Type, Plugin::Descriptor*>;
@@ -78,14 +107,19 @@ public:
 	};
 
 	/// Returns a list of all found plugins' PluginFactory::PluginInfo objects.
-	const PluginInfoList& pluginInfos() const;
+	PluginInfoList pluginInfos();
 	/// Returns a plugin that support the given file extension
 	PluginInfoAndKey pluginSupportingExtension(const QString& ext);
 
 	/// Returns the PluginInfo object of the plugin with the given name.
 	/// If the plugin is not found, an empty PluginInfo is returned (use
 	/// PluginInfo::isNull() to check this).
-	PluginInfo pluginInfo(const char* name) const;
+	/// The plugin's library is loaded on demand if it is not loaded yet.
+	PluginInfo pluginInfo(const char* name);
+
+	/// Returns true if a plugin with the given internal name was discovered.
+	/// Does not load the plugin's library.
+	bool hasPlugin(const char* name) const;
 
 	/// When loading a library fails during discovery, the error string is saved.
 	/// It can be retrieved by calling this function.
@@ -103,9 +137,30 @@ private:
 
 	QHash<QString, QString> m_errors;
 
+	mutable QMutex m_pluginMutex;   //!< guards lazy library loading
+	bool m_cacheDirty = false;
+
+	struct CachedPlugin
+	{
+		PluginInfo info;
+		qint64 mtime = 0;
+		qint64 size = 0;
+	};
+	QHash<QString, CachedPlugin> m_pluginCache;
+
 	static std::unique_ptr<PluginFactory> s_instance;
 
 	static void filterPlugins(QSet<QFileInfo>& files);
+
+	void loadLibrary(PluginInfo& info);
+	void harvestMeta(PluginInfo& info);
+	void ensureLoaded(PluginInfo& info);
+	bool fillFromCache(PluginInfo& info);
+	void rebuildExtensionMap();
+	void loadPluginCache();
+	void savePluginCache();
+	QString saveLogoPixmap(const class PixmapLoader* loader, const QFileInfo& file,
+						const QString& discriminator = QString());
 };
 
 //Short-hand function
