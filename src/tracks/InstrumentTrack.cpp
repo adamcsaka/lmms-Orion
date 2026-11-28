@@ -880,8 +880,9 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 					swungPosTicks += swingDelayTicks;
 				}
 			}
-			const bool shouldTrigger = (swungPosTicks == cur_start.getTicks()
-				|| (cur_start == -c->startTimeOffset() && (*nit)->pos() < cur_start && (*nit)->endPos() > cur_start));
+			const bool midNoteTrigger = (cur_start == -c->startTimeOffset()
+				&& (*nit)->pos() < cur_start && (*nit)->endPos() > cur_start);
+			const bool shouldTrigger = (swungPosTicks == cur_start.getTicks() || midNoteTrigger);
 
 			if (!shouldTrigger)
 			{
@@ -893,9 +894,16 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			const auto noteOverlap = std::max(0, currentNote->endPos() - (c->length() - c->startTimeOffset()));
 			// If the note is a Step Note, frames will be 0 so the NotePlayHandle
 			// plays for the whole length of the sample
+			// Grid triggers keep the note's full written length even when swing
+			// delayed the onset (otherwise notes shorter than the swing delay
+			// would get a negative duration and go silent). Mid-note catch-up
+			// triggers keep the remaining tail only.
+			const auto durationTicks = midNoteTrigger && swungPosTicks != cur_start.getTicks()
+				? currentNote->endPos().getTicks() - cur_start.getTicks()
+				: currentNote->endPos().getTicks() - currentNote->pos().getTicks();
 			const auto noteFrames = currentNote->type() == Note::Type::Step
 				? 0
-				: (currentNote->endPos().getTicks() - cur_start.getTicks() - noteOverlap) * frames_per_tick;
+				: (durationTicks - noteOverlap) * frames_per_tick;
 
 			NotePlayHandle* notePlayHandle = NotePlayHandleManager::acquire(this, _offset, noteFrames, *currentNote);
 			notePlayHandle->setPatternTrack(pattern_track);
