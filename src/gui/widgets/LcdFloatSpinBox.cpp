@@ -40,6 +40,7 @@
 #include <QScreen>
 
 #include "CaptionMenu.h"
+#include "ConfigManager.h"
 #include "DeprecationHelper.h"
 #include "embed.h"
 #include "GuiApplication.h"
@@ -171,9 +172,11 @@ void LcdFloatSpinBox::mouseMoveEvent(QMouseEvent* event)
 		const auto globalPos = globalPosition(event);
 		int dy = globalPos.y() - m_origMousePos.y();
 		if (getGUI()->mainWindow()->isShiftPressed()) { dy = qBound(-4, dy/4, 4); }
+		const float sens = ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat();
+		const float fineDiv = m_intStep ? 1.f : sens;
 		if (dy > 1 || dy < -1)
 		{
-			model()->setValue(model()->value() - dy / 2 * getStep());
+			model()->setValue(model()->value() - dy / 2 * getStep() / fineDiv);
 			emit manualChange();
 			m_origMousePos = globalPos;
 		}
@@ -218,7 +221,9 @@ void LcdFloatSpinBox::wheelEvent(QWheelEvent *event)
 	else { m_intStep = false; }
 
 	event->accept();
-	model()->setValue(model()->value() + ((event->angleDelta().y() > 0) ? 1 : -1) * getStep());
+	const float sens = ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat();
+	const float fineDiv = m_intStep ? 1.f : sens;
+	model()->setValue(model()->value() + ((event->angleDelta().y() > 0) ? 1 : -1) * getStep() / fineDiv);
 	emit manualChange();
 }
 

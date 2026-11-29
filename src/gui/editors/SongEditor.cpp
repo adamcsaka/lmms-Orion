@@ -24,10 +24,12 @@
 
 #include "SongEditor.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QAction>
 #include <QKeyEvent>
+#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMdiArea>
@@ -40,6 +42,7 @@
 #include "ActionGroup.h"
 #include "AudioDevice.h"
 #include "AudioEngine.h"
+#include "AutomatableModel.h"
 #include "AutomatableSlider.h"
 #include "ClipView.h"
 #include "ComboBox.h"
@@ -90,6 +93,9 @@ SongEditor::SongEditor( Song * song ) :
 	m_song( song ),
 	m_zoomingModel(new IntModel(calculateZoomSliderValue(DEFAULT_PIXELS_PER_BAR), 0, ZOOM_STEPS, nullptr, tr("Zoom"))),
 	m_snappingModel(new ComboBoxModel()),
+	m_scrollSensModel(new FloatModel(
+		ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat(),
+		0.05f, 20.f, 0.01f, nullptr, tr("Scroll sensitivity"))),
 	m_proportionalSnap( false ),
 	m_scrollBack( false ),
 	m_smoothScroll( ConfigManager::inst()->value( "ui", "smoothscroll" ).toInt() ),
@@ -167,6 +173,53 @@ SongEditor::SongEditor( Song * song ) :
 	swingSpinBox->setLabel( tr( "SWING" ) );
 	swingSpinBox->setToolTip(tr("Swing amount in percent (0 = straight, ~67 = triplet feel)"));
 	getGUI()->mainWindow()->addWidgetToToolBar( swingSpinBox );
+
+	getGUI()->mainWindow()->addSpacingToToolBar( 10 );
+
+	// Global knob scroll/drag sensitivity control (persists in the config)
+	m_scrollSensModel->setParent(this);
+	m_scrollSensModel->setJournalling(false);
+	connect(m_scrollSensModel, &FloatModel::dataChanged, this, [this]()
+	{
+		ConfigManager::inst()->setValue("ui", "knobscrollsensitivity",
+			QString::number(m_scrollSensModel->value()));
+	});
+
+	auto sensContainer = new QWidget(tb);
+	auto sensLayout = new QHBoxLayout(sensContainer);
+	sensLayout->setContentsMargins(0, 0, 0, 0);
+	sensLayout->setSpacing(2);
+
+	auto sensSpinBox = new LcdFloatSpinBox(2, 2, tr("Scroll sensitivity"), tb);
+	sensSpinBox->setModel(m_scrollSensModel);
+	sensSpinBox->setLabel(tr("SENS"));
+	sensSpinBox->setToolTip(tr("Knob scroll & drag sensitivity (higher = finer adjustments)"));
+	sensLayout->addWidget(sensSpinBox);
+
+	auto scaleSens = [this](float factor)
+	{
+		const float v = std::clamp(m_scrollSensModel->value() * factor,
+			m_scrollSensModel->minValue(), m_scrollSensModel->maxValue());
+		m_scrollSensModel->setValue(std::round(v * 1000.f) / 1000.f);
+	};
+
+	auto sensMulButton = new QToolButton(sensContainer);
+	sensMulButton->setText(QStringLiteral("×2"));
+	sensMulButton->setAutoRaise(true);
+	sensMulButton->setFixedSize(24, 32);
+	sensMulButton->setToolTip(tr("Double scroll sensitivity (finer)"));
+	connect(sensMulButton, &QToolButton::clicked, this, [scaleSens] { scaleSens(2.f); });
+	sensLayout->addWidget(sensMulButton);
+
+	auto sensDivButton = new QToolButton(sensContainer);
+	sensDivButton->setText(QStringLiteral("÷2"));
+	sensDivButton->setAutoRaise(true);
+	sensDivButton->setFixedSize(24, 32);
+	sensDivButton->setToolTip(tr("Halve scroll sensitivity (coarser)"));
+	connect(sensDivButton, &QToolButton::clicked, this, [scaleSens] { scaleSens(0.5f); });
+	sensLayout->addWidget(sensDivButton);
+
+	getGUI()->mainWindow()->addWidgetToToolBar( sensContainer );
 
 	getGUI()->mainWindow()->addSpacingToToolBar( 10 );
 

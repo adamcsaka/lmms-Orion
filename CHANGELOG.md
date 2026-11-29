@@ -11,6 +11,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > Continuation of the v9 development line. Focus: comprehensive undo coverage, gesture-based automation recording, global swing, and new piano-roll note transforms.
 
 ### Added
+- **Global knob scroll/drag sensitivity ("SENS"):** New SENS LCD spinbox in the main toolbar next to TEMPO/TIME SIG/SWING, with ×2 / ÷2 buttons for coarse steps. Value range 0.05–20 (default 1.0 = previous feel), persisted as `ui/knobscrollsensitivity` in the LMMS config. Applies to every float knob/dial in the app — including the Controller Rack LFO and the instrument ADSR-side LFO — plus the fractional part of LCD spinboxes (TEMPO decimals, SWING, SENS itself); the integer part of spinboxes is unaffected.
+- **Finer knob precision everywhere:** `FloatModelEditorBase` improvements shared by all knobs (Controller Rack LFO `LfoControllerDialog` and instrument `EnvelopeAndLfoView` included):
+  - Double-click value entry now offers `digitCount + 2` decimals (clamped 4–8) instead of `max(4, digitCount)`, so fine-step models accept e.g. 0.12345.
+  - Mouse-wheel adjustment now moves continuously in value space instead of whole model steps — combined with the SENS multiplier and the existing Shift/Ctrl/Alt modifiers (now combinable, Alt > Ctrl > Shift priority), sub-step wheel adjustments are possible.
+  - Drag adjustment quantizes to `step / 16` instead of `step`, so dragging can reach sub-step values on fine models (LFO amount, phase, ADSR times).
+  - The floating value text now shows up to `digitCount + 1` decimals (max 6) with trailing zeros trimmed, so sub-step values are actually visible.
+
+### Added
 - **Plugin lazy-loading with on-disk metadata cache:** `PluginFactory::discoverPlugins()` no longer loads every plugin DLL at startup. On the first run it performs a full discovery, harvests each plugin's descriptor metadata (name, display name, description, author, type, supported file types, and every sub-plugin key with its attributes) into `plugin-cache.json` under the LMMS working directory, and extracts each plugin's logo pixmap to `plugin-logos/*.png` (plugin artwork lives inside the DLL's Qt resources and is unavailable while the library is unloaded). On subsequent starts the cached metadata populates the plugin browser, effect picker, file-association map and tool menu with **zero DLL loads** — a plugin library is only `QLibrary::load()`ed on demand when `pluginInfo()` is asked for it (instrument/effect instantiation, project load, file import, or previewing an effect in the "Add effect" dialog). Measured on Windows: idle startup dropped from ~75 plugin DLLs to ~5 (only Tool-type plugins that are instantiated at startup anyway, plus whatever the restored project uses). `PluginInfo::isNull()` now means "no such plugin" rather than "library not loaded"; `hasPlugin()` added for existence checks that must not trigger a load.
 
 ### Fixed

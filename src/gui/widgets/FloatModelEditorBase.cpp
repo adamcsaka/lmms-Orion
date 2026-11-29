@@ -31,7 +31,10 @@
 #include <QPainter>
 #include <QTimerEvent>
 
+#include <algorithm>
+
 #include "lmms_math.h"
+#include "ConfigManager.h"
 #include "DeprecationHelper.h"
 #include "CaptionMenu.h"
 #include "ControllerConnection.h"
@@ -54,6 +57,12 @@ auto isMouseDragAdjustment(QMouseEvent* event) -> bool
 	return event->button() == Qt::LeftButton
 		&& !(event->modifiers() & KBD_COPY_MODIFIER)
 		&& !(event->modifiers() & Qt::ShiftModifier);
+}
+
+//! Global knob scroll/drag sensitivity from the config (>1 = finer adjustments)
+auto scrollSensitivity() -> float
+{
+	return ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat();
 }
 
 } // namespace
@@ -139,7 +148,7 @@ float FloatModelEditorBase::getValue(const QPoint & p)
 		value = qBound(-4.0f, value, 4.0f);
 	}
 
-	return value * pageSize();
+	return value * pageSize() / scrollSensitivity();
 }
 
 
@@ -332,7 +341,6 @@ void FloatModelEditorBase::wheelEvent(QWheelEvent * we)
 	float direction = deltaY > 0 ? 1 : -1;
 
 	auto * m = model();
-	const float step = m->step<float>();
 	const float range = m->range();
 
 	// This is the default number of steps or mouse wheel events that it takes to sweep
@@ -341,18 +349,7 @@ void FloatModelEditorBase::wheelEvent(QWheelEvent * we)
 	float numberOfStepsForFullSweep = 100.;
 
 	const auto modKeys = we->modifiers();
-	if (modKeys == Qt::ShiftModifier)
-	{
-		// The shift is intended to go through the values in very coarse steps as in:
-		// "Shift into overdrive"
-		numberOfStepsForFullSweep = 10;
-	}
-	else if (modKeys == Qt::ControlModifier)
-	{
-		// The control key gives more control, i.e. it enables more fine-grained adjustments
-		numberOfStepsForFullSweep = 1000;
-	}
-	else if (modKeys == Qt::AltModifier)
+	if (modKeys & Qt::AltModifier)
 	{
 		// The alt key enables even finer adjustments
 		numberOfStepsForFullSweep = 2000;
@@ -369,19 +366,36 @@ void FloatModelEditorBase::wheelEvent(QWheelEvent * we)
 			}
 		}
 	}
+	else if (modKeys & Qt::ControlModifier)
+	{
+		// The control key gives more control, i.e. it enables more fine-grained adjustments
+		numberOfStepsForFullSweep = 1000;
+	}
+	else if (modKeys & Qt::ShiftModifier)
+	{
+		// The shift is intended to go through the values in very coarse steps as in:
+		// "Shift into overdrive"
+		numberOfStepsForFullSweep = 10;
+	}
+
+	// Apply the global scroll sensitivity (>1 = finer, <1 = coarser)
+	numberOfStepsForFullSweep = std::clamp(
+		numberOfStepsForFullSweep * scrollSensitivity(), 1.f, 1.e6f);
 
 	// Handle "natural" scrolling, which is common on trackpads and touch devices
 	if (we->inverted()) {
 		direction = -direction;
 	}
 
-	// Compute the number of steps but make sure that we always do at least one step
-	const float currentValue = model()->value();
+	// Move directly in value space so sub-step adjustments are possible;
+	// models with a strict step size still snap inside fittedValue()
+	const float currentValue = m->value();
 	const float valueOffset = range / numberOfStepsForFullSweep;
-	const float scaledValueOffset = model()->scaledValue(model()->inverseScaledValue(currentValue) + valueOffset) - currentValue;
-	const float stepMult = std::max(scaledValueOffset / step, 1.f);
-	const int inc = direction * stepMult;
-	model()->incValue(inc);
+	const float newValue = m->scaledValue(m->inverseScaledValue(currentValue) + direction * valueOffset);
+	if (newValue != currentValue)
+	{
+		m->setValue(newValue);
+	}
 
 	// Only force a text update for the 1st wheel event
 	showTextFloat(0, 1000, m_interaction != oldInteraction);
@@ -396,8 +410,11 @@ void FloatModelEditorBase::setPosition(const QPoint & p)
 	const float valueOffset = getValue(p - m_lastMousePos) + m_leftOver;
 	const float currentValue = model()->value();
 	const float scaledValueOffset = currentValue - model()->scaledValue(model()->inverseScaledValue(currentValue) - valueOffset);
-	const auto step = model()->step<float>();
-	const float roundedValue = std::round((currentValue - scaledValueOffset) / step) * step;
+	const float step = model()->step<float>();
+	// Quantize to a fraction of the model step so dragging can reach
+	// sub-step precision on fine-grained models (e.g. LFO parameters)
+	const float quantum = step > 0.f ? step / 16.f : 1e-4f;
+	const float roundedValue = std::round((currentValue - scaledValueOffset) / quantum) * quantum;
 
 	if (!approximatelyEqual(roundedValue, currentValue))
 	{
@@ -511,7 +528,7 @@ void FloatModelEditorBase::enterValue()
 		model()->getRoundedValue(),
 		model()->minValue(),
 		model()->maxValue(),
-		std::max(4, model()->getDigitCount()),
+		std::clamp(model()->getDigitCount() + 2, 4, 8),
 		&ok
 	);
 
@@ -543,7 +560,14 @@ void FloatModelEditorBase::friendlyUpdate()
 
 QString FloatModelEditorBase::currentValueToText()
 {
-	return QString::number(model()->getRoundedValue());
+	// Show enough decimals to make sub-step values visible, but trim
+	// trailing zeros so coarse values keep their compact display
+	const int decimals = std::clamp(model()->getDigitCount() + 1, 2, 6);
+	QString text = QString::number(model()->value(), 'f', decimals);
+	while (text.contains('.') && text.endsWith('0')) { text.chop(1); }
+	if (text.endsWith('.')) { text.chop(1); }
+	if (text == QLatin1String("-0")) { text = QLatin1String("0"); }
+	return text;
 }
 
 

@@ -36,6 +36,7 @@ namespace lmms
 {
 
 class IntModel;
+class FloatModel;
 class Song;
 class ComboBoxModel;
 
@@ -154,6 +155,7 @@ private:
 
 	IntModel* m_zoomingModel;
 	ComboBoxModel* m_snappingModel;
+	FloatModel* m_scrollSensModel;
 	bool m_proportionalSnap;
 
 	bool m_scrollBack;
