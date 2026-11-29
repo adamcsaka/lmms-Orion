@@ -23,23 +23,12 @@ on:
 permissions:
   contents: write
 
-# Plugins excluded from release builds (match deploy-v9.ps1 packaging):
+# Plugins excluded from release builds (match deploy-v9.ps1 packaging) via
+# LMMS_PLUGIN_EXCLUDE - the build otherwise compiles the full LMMS_PLUGIN_LIST
+# so no plugin can be accidentally dropped from release artifacts:
 #   CarlaBase/CarlaPatchbay/CarlaRack - unreliable on Windows targets
 #   Vestige - VST2-only bridge, superseded by ModularSynth
 #   ZynAddSubFX - randomizer crashes
-# Note: PLUGIN_LIST is a ;-separated CMake list internally; spaces are the
-# documented user-facing separator and are converted by PluginList.cmake.
-env:
-  PLUGIN_LIST: >-
-    Amplifier AudioFileProcessor BassBooster BitInvader Bitcrush Compressor
-    CrossoverEQ Delay Dispersion DualFilter DynamicsProcessor Eq Flanger
-    FrequencyShifter GranularPitchShifter HydrogenImport Kicker
-    LadspaBrowser LadspaEffect LOMM Lv2Effect Lv2Instrument Lb302
-    MidiImport MidiExport MultitapEcho ModularSynth Monstro Nes OpulenZ
-    Organic Oscilloscope FreeBoy Patman PeakControllerEffect GigPlayer
-    ReverbSC Sf2Player Sfxr Sid SlewDistortion SlicerT SpectrumAnalyzer
-    StereoEnhancer StereoMatrix Stk TapTempo TripleOscillator VstBase
-    VstEffect Watsyn WaveShaper Vectorscope Vibed Xpressive
 
 jobs:
   windows:
@@ -101,7 +90,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo `
             -DTARGET_UARCH=official `
             -DWANT_QT6=ON `
-            -DPLUGIN_LIST="${{ env.PLUGIN_LIST }}" `
+            -DLMMS_PLUGIN_EXCLUDE="CarlaBase CarlaPatchbay CarlaRack Vestige ZynAddSubFx" `
             -DUSE_COMPILE_CACHE=ON `
             -DUSE_WERROR=OFF `
             -DVCPKG_TARGET_TRIPLET="x64-windows" `
@@ -156,7 +145,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DTARGET_UARCH=official \
             -DWANT_QT6=ON \
-            -DPLUGIN_LIST="${{ env.PLUGIN_LIST }}" \
+            -DLMMS_PLUGIN_EXCLUDE="CarlaBase CarlaPatchbay CarlaRack Vestige ZynAddSubFx" \
             -DUSE_WERROR=OFF \
             -DWANT_DEBUG_CPACK=ON
 
@@ -207,7 +196,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DTARGET_UARCH=official \
             -DWANT_QT6=ON \
-            -DPLUGIN_LIST="${{ env.PLUGIN_LIST }}" \
+            -DLMMS_PLUGIN_EXCLUDE="CarlaBase CarlaPatchbay CarlaRack Vestige ZynAddSubFx" \
             -DUSE_WERROR=OFF
 
       - name: Build LMMS

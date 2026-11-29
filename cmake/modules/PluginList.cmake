@@ -86,6 +86,15 @@ IF("${PLUGIN_LIST}" STREQUAL "")
 	SET(PLUGIN_LIST ${LMMS_PLUGIN_LIST})
 ENDIF()
 
+# Exclusion list applied on top of PLUGIN_LIST (explicit or default).
+# Release builds use this instead of a hand-maintained allow-list so newly
+# added plugins can never be silently dropped from CI artifacts.
+SET(LMMS_PLUGIN_EXCLUDE "" CACHE STRING "Space-separated plugin names to exclude from PLUGIN_LIST")
+STRING(REPLACE " " ";" LMMS_PLUGIN_EXCLUDE "${LMMS_PLUGIN_EXCLUDE}")
+IF(NOT "${LMMS_PLUGIN_EXCLUDE}" STREQUAL "")
+	LIST(REMOVE_ITEM PLUGIN_LIST ${LMMS_PLUGIN_EXCLUDE})
+ENDIF()
+
 MACRO(LIST_ALL_PLUGINS)
 	MESSAGE("\n\nAll possible -DPLUGIN_LIST values")
 	MESSAGE("\n   KEYWORD:")
