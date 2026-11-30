@@ -157,6 +157,9 @@ public:
 	bool isGroupCollapsed(int groupId) const;
 	void setGroupCollapsed(int groupId, bool collapsed);
 	bool isTrackViewCollapsed(const TrackView* tv) const;
+	// True when tv is the visible header strip of a collapsed group.
+	bool isCollapsedGroupHeader(const TrackView* tv) const;
+	int collapsedGroupMemberCount(int groupId) const;
 
 	void clearAllTracks();
 

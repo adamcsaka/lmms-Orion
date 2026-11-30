@@ -250,7 +250,9 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	auto liveUpdate = [this]() {
 		if( m_targetModel && m_targetModel->controllerConnection() )
 		{
-			m_targetModel->controllerConnection()->setModulation(
+			auto* cc = m_targetModel->controllerConnection();
+			cc->setModulationEnabled( m_modGroupBox->model()->value() );
+			cc->setModulation(
 					m_modAmountModel.value(), m_modPhaseModel.value(),
 					m_modSpeedModel.value(), m_modInvertModel.value(),
 					m_modBaseModel.value() );
@@ -261,6 +263,7 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	connect( &m_modSpeedModel, &Model::dataChanged, this, liveUpdate );
 	connect( &m_modBaseModel, &Model::dataChanged, this, liveUpdate );
 	connect( &m_modInvertModel, &Model::dataChanged, this, liveUpdate );
+	connect( m_modGroupBox->model(), &Model::dataChanged, this, liveUpdate );
 
 	// Buttons
 	auto buttons = new QWidget(this);
@@ -343,6 +346,7 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 			m_origModSpeed = cc->modSpeed();
 			m_origModBase = cc->modBase();
 			m_origModInvert = cc->modInvert();
+			m_origModEnabled = cc->modEnabled();
 		}
 	}
 
@@ -354,6 +358,11 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 		m_modSpeedModel.setValue( cc->modSpeed() );
 		m_modBaseModel.setValue( cc->modBase() );
 		m_modInvertModel.setValue( cc->modInvert() );
+		m_modGroupBox->model()->setValue( cc->modEnabled() );
+	}
+	else
+	{
+		m_modGroupBox->model()->setValue( true );
 	}
 	updateModulationEnabled();
 
@@ -543,6 +552,11 @@ void ControllerConnectionDialog::applyUserSelection()
 				m_modBaseModel.value() );
 	}
 
+	if( cc )
+	{
+		cc->setModulationEnabled( m_modGroupBox->model()->value() );
+	}
+
 	m_liveApplied = true;
 }
 
@@ -563,12 +577,14 @@ void ControllerConnectionDialog::done( int r )
 				cc->setController( m_origController );
 				cc->setModulation( m_origModAmount, m_origModPhase,
 						m_origModSpeed, m_origModInvert, m_origModBase );
+				cc->setModulationEnabled( m_origModEnabled );
 			}
 			else if( m_origController )
 			{
 				cc = new ControllerConnection( m_origController );
 				cc->setModulation( m_origModAmount, m_origModPhase,
 						m_origModSpeed, m_origModInvert, m_origModBase );
+				cc->setModulationEnabled( m_origModEnabled );
 				model->setControllerConnection( cc );
 			}
 		}

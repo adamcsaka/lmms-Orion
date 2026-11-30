@@ -49,6 +49,7 @@ public slots:
 	void rename();
 	void renameFinished();
 	void nameChanged();
+	void updateGroupBadge();
 
 
 protected:
@@ -69,6 +70,7 @@ private:
 	TrackRenameLineEdit * m_renameLineEdit;
 	QRect m_buttonRect;
 	QString elideName( const QString &name );
+	QString displayText() const;
 
 } ;
 

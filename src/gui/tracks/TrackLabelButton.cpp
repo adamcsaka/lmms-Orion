@@ -34,6 +34,7 @@
 #include "Instrument.h"
 #include "InstrumentTrack.h"
 #include "RenameDialog.h"
+#include "TrackContainerView.h"
 #include "TrackRenameLineEdit.h"
 #include "TrackView.h"
 #include "Track.h"
@@ -67,6 +68,16 @@ TrackLabelButton::TrackLabelButton( TrackView * _tv, QWidget * _parent ) :
 	setIconSize( QSize( 24, 24 ) );
 	connect( m_trackView->getTrack(), SIGNAL(dataChanged()), this, SLOT(update()));
 	connect( m_trackView->getTrack(), SIGNAL(nameChanged()), this, SLOT(nameChanged()));
+	connect( m_trackView->getTrack(), SIGNAL(groupChanged()), this, SLOT(updateGroupBadge()));
+
+	// Collapse/expand changes don't touch the track itself; refresh the
+	// group badge whenever the container realigns its views.
+	if( auto* tcv = m_trackView->trackContainerView() )
+	{
+		connect( tcv, &TrackContainerView::tracksRealigned,
+				 this, &TrackLabelButton::updateGroupBadge );
+	}
+	updateGroupBadge();
 }
 
 
@@ -132,7 +143,32 @@ void TrackLabelButton::renameFinished()
 
 void TrackLabelButton::nameChanged()
 {
-	setText( elideName( m_trackView->getTrack()->name() ) );
+	updateGroupBadge();
+}
+
+
+QString TrackLabelButton::displayText() const
+{
+	Track* track = m_trackView->getTrack();
+	if( track == nullptr ) { return QString(); }
+
+	const int gid = track->groupId();
+	auto* tcv = m_trackView->trackContainerView();
+	if( tcv != nullptr && gid > 0 && tcv->isCollapsedGroupHeader(m_trackView) )
+	{
+		QString groupName = track->groupName();
+		if( groupName.isEmpty() ) { groupName = track->name(); }
+		return QStringLiteral( "\u25B8 %1 (%2)")
+				.arg( groupName )
+				.arg( tcv->collapsedGroupMemberCount(gid) );
+	}
+	return track->name();
+}
+
+
+void TrackLabelButton::updateGroupBadge()
+{
+	setText( elideName( displayText() ) );
 }
 
 

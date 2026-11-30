@@ -36,6 +36,7 @@ class QDomElement;  // IWYU pragma: keep
 class QHBoxLayout;
 class QStackedLayout;
 class QScrollArea;
+class QToolButton;
 
 namespace lmms
 {
@@ -99,6 +100,8 @@ public slots:
 
 private slots:
 	void updateFaders();
+	void toggleScope(bool on);
+	void configureDefaultEffects();
 	// TODO This should be improved. Currently the solo and mute models are connected via
 	// the MixerChannelView's constructor with the MixerView. It would already be an improvement
 	// if the MixerView connected itself to each new MixerChannel that it creates/handles.
@@ -122,6 +125,10 @@ private:
 	QStackedLayout* m_racksLayout;
 	QWidget* m_racksWidget;
 	Mixer* m_mixer;
+
+	// Top strip: toggleable master oscilloscope + default-FX config button
+	QToolButton* m_scopeButton = nullptr;
+	class Oscilloscope* m_scope = nullptr;
 
 	void updateMaxChannelSelector();
 

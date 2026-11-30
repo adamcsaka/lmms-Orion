@@ -1111,6 +1111,14 @@ void Song::loadProject( const QString & fileName )
 	m_masterPitchModel.loadSettings( dataFile.head(), "masterpitch" );
 	m_swingModel.loadSettings( dataFile.head(), "swing" );
 
+	// Master output limiter (v15.2+). Older projects lack these attributes;
+	// reset to the transparent defaults so they sound exactly as before.
+	if( auto* ae = Engine::audioEngine() )
+	{
+		ae->setLimiterThresholdDb( dataFile.head().attribute( "masterlimitdb", "0" ).toFloat() );
+		ae->setLimiterSoftness( dataFile.head().attribute( "masterlimitsoft", "0" ).toFloat() );
+	}
+
 	getTimeline(PlayMode::Song).setLoopEnabled(false);
 
 	//Backward compatibility for LMMS <= 0.4.15
@@ -1292,6 +1300,12 @@ bool Song::saveProjectFile(const QString & filename, bool withResources)
 	m_masterVolumeModel.saveSettings( dataFile, dataFile.head(), "mastervol" );
 	m_masterPitchModel.saveSettings( dataFile, dataFile.head(), "masterpitch" );
 	m_swingModel.saveSettings( dataFile, dataFile.head(), "swing" );
+
+	if( auto* ae = Engine::audioEngine() )
+	{
+		dataFile.head().setAttribute( "masterlimitdb", QString::number( ae->limiterThresholdDb() ) );
+		dataFile.head().setAttribute( "masterlimitsoft", QString::number( ae->limiterSoftness() ) );
+	}
 
 	saveState( dataFile, dataFile.content() );
 

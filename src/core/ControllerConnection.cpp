@@ -225,6 +225,7 @@ void ControllerConnection::saveSettings( QDomDocument & _doc, QDomElement & _thi
 	_this.setAttribute( "mod_speed", m_modSpeed );
 	_this.setAttribute( "mod_invert", m_modInvert ? 1 : 0 );
 	_this.setAttribute( "mod_base", m_modBase );
+	_this.setAttribute( "mod_enabled", m_modEnabled ? 1 : 0 );
 }
 
 
@@ -267,6 +268,9 @@ void ControllerConnection::loadSettings( const QDomElement & _this )
 					   _this.attribute( "mod_invert", "0" ).toInt() != 0,
 					   _this.attribute( "mod_base", "0" ).toFloat() );
 	}
+
+	// Connections saved before the enable flag existed keep modulating.
+	m_modEnabled = _this.attribute( "mod_enabled", "1" ).toInt() != 0;
 }
 
 
@@ -292,9 +296,11 @@ void ControllerConnection::ensureShapedBuffer()
 	float * dst = m_shapedBuffer.values();
 
 	Controller * c = m_controller;
-	const bool ownPhase = c != nullptr && c->supportsPhaseModulation() &&
+	const bool ownPhase = m_modEnabled && c != nullptr &&
+		c->supportsPhaseModulation() &&
 		( m_modPhase != 0.0f || m_modSpeed != 1.0f );
-	const bool shape = m_modAmount != 1.0f || m_modInvert || m_modBase != 0.0f;
+	const bool shape = m_modEnabled &&
+		( m_modAmount != 1.0f || m_modInvert || m_modBase != 0.0f );
 
 	// Fast path: unmodified passthrough of the controller's own buffer
 	if( !ownPhase && !shape )

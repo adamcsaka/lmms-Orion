@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.3.0] - Unreleased
+
+> Project-file persistence for the master limiter, a real on/off switch for per-target modulation, infinite-drag for every knob and fader, mixer QoL (stereo matrix shortcut, default channel effects, master scope), and usable collapsed track groups.
+
+### Added
+- **Master limiter saved in projects:** The LIMIT/SOFT values are now stored in the project file (`masterlimitdb`/`masterlimitsoft` head attributes) and restored on load — they also apply to WAV export since rendering shares `renderStageMix`. Projects saved before v15.3 load with the transparent defaults (0 dB, hard clip), so old files sound exactly as before.
+- **Modulation enable switch:** The LED on the MODULATION section of the controller-link dialog is now functional — it toggles whether the per-target shaping (amount/phase/speed/base/invert) is applied, live, and persists in the project file (`mod_enabled`). Shaping values are kept while disabled.
+- **Infinite-drag everywhere:** Knobs (`FloatModelEditorBase`) and mixer faders now wrap the cursor across monitor top/bottom edges while dragging, same as the LCD spin boxes — no control ever "hits the wall".
+- **Stereo Matrix shortcut:** Every mixer channel strip has an "SM" button (next to EQ) that inserts or opens the stereo matrix effect; also in the channel context menu.
+- **Default channel effects:** Mixer window top bar has a "Chan FX…" button — pick up to 4 effects that are automatically inserted into every newly created mixer channel (master channel, project load and channel duplication unaffected). Stored in `lmms.conf` (`mixer/defaultfx`).
+- **Master oscilloscope in the mixer:** A "SCOPE" toggle in the mixer top bar shows a master-output oscilloscope spanning the mixer width; the state persists in `lmms.conf` (`mixer/showscope`).
+- **Collapsed group indicator + expand:** The visible header strip of a collapsed track group now shows `▸ GroupName (N)` on its label, and the track operations menu offers "Expand group"/"Collapse group"/"Rename group" on any grouped track — no multi-selection needed anymore.
+
+### Fixed
+- **"Edit connection" still dropped modulation:** the dialog now also round-trips the modulation enable flag, and re-selecting the same controller can no longer touch any stored shaping.
+
+---
+
 ## [v15.2.0] - Unreleased
 
 > Fixes and a master-bus limiter: connection editing no longer drops modulation settings, element textures actually render, and the master output can soft/hard-clip above a threshold.

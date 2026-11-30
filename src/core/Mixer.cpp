@@ -28,6 +28,8 @@
 
 #include "AudioEngine.h"
 #include "AudioEngineWorkerThread.h"
+#include "ConfigManager.h"
+#include "Effect.h"
 #include "Mixer.h"
 #include "Song.h"
 
@@ -304,6 +306,29 @@ int Mixer::createChannel()
 
 	// reset channel state
 	clearChannel( index );
+
+	// Auto-insert the user's default channel effects (mixer/defaultfx).
+	// Skipped for the master channel, during project load, and when no
+	// defaults are configured. Channel duplication is unaffected because
+	// the fx chain is overwritten by the clone afterwards.
+	if( index > 0 && !( Engine::getSong() && Engine::getSong()->isLoadingProject() ) )
+	{
+		const QStringList defaults = ConfigManager::inst()
+				->value( "mixer", "defaultfx" )
+				.split( ';', Qt::SkipEmptyParts );
+		for( const QString& name : defaults )
+		{
+			Effect* fx = Effect::instantiate( name, &m_mixerChannels[index]->m_fxChain, nullptr );
+			if( fx != nullptr && fx->isOkay() )
+			{
+				m_mixerChannels[index]->m_fxChain.appendEffect( fx );
+			}
+			else
+			{
+				delete fx;
+			}
+		}
+	}
 
 	// if there is a soloed channel, mute the new track
 	if (m_lastSoloed != -1 && m_mixerChannels[m_lastSoloed]->m_soloModel.value())

@@ -642,6 +642,22 @@ bool TrackContainerView::isTrackViewCollapsed(const TrackView* tv) const
 	return false;
 }
 
+bool TrackContainerView::isCollapsedGroupHeader(const TrackView* tv) const
+{
+	const int gid = tv->getTrack()->groupId();
+	return gid > 0 && isGroupCollapsed(gid) && !isTrackViewCollapsed(tv);
+}
+
+int TrackContainerView::collapsedGroupMemberCount(int groupId) const
+{
+	int count = 0;
+	for (const auto* t : m_tc->tracks())
+	{
+		if (t->groupId() == groupId) { ++count; }
+	}
+	return count;
+}
+
 } // namespace gui
 
 

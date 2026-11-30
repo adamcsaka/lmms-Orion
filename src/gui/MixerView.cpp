@@ -24,6 +24,10 @@
 
 #include "MixerView.h"
 
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLayout>
 #include <QLineEdit>
@@ -33,7 +37,10 @@
 #include <QKeyEvent>
 #include <QStackedLayout>
 #include <QStackedWidget>
+#include <QToolButton>
+#include <QVBoxLayout>
 
+#include "ConfigManager.h"
 #include "EffectRackView.h"
 #include "Engine.h"
 #include "Fader.h"
@@ -43,7 +50,9 @@
 #include "MainWindow.h"
 #include "Mixer.h"
 #include "MixerChannelView.h"
+#include "Oscilloscope.h"
 #include "PatternStore.h"
+#include "PluginFactory.h"
 #include "SampleTrack.h"
 #include "SendButtonIndicator.h"
 #include "Song.h"
@@ -72,8 +81,45 @@ MixerView::MixerView(Mixer* mixer) :
 	setWindowTitle(tr("Mixer"));
 	setWindowIcon(embed::getIconPixmap("mixer"));
 
+	// Root layout: top strip (oscilloscope + default-FX button) above the
+	// original horizontal channel layout.
+	auto rootLayout = new QVBoxLayout{this};
+	rootLayout->setContentsMargins(0, 0, 0, 0);
+	rootLayout->setSpacing(0);
+
+	auto topBar = new QWidget{this};
+	auto topLayout = new QHBoxLayout{topBar};
+	topLayout->setContentsMargins(4, 2, 4, 2);
+	topLayout->setSpacing(4);
+
+	m_scopeButton = new QToolButton{topBar};
+	m_scopeButton->setText(QStringLiteral("SCOPE"));
+	m_scopeButton->setToolTip(tr("Toggle the master oscilloscope above the mixer channels"));
+	m_scopeButton->setCheckable(true);
+	m_scopeButton->setAutoRaise(true);
+	m_scopeButton->setFocusPolicy(Qt::NoFocus);
+	connect(m_scopeButton, &QToolButton::toggled, this, &MixerView::toggleScope);
+	topLayout->addWidget(m_scopeButton);
+
+	m_scope = new Oscilloscope{topBar};
+	m_scope->setFixedHeight(64);
+	m_scope->hide();
+	topLayout->addWidget(m_scope, 1);
+
+	auto fxDefaultsButton = new QToolButton{topBar};
+	fxDefaultsButton->setText(QStringLiteral("Chan FX…"));
+	fxDefaultsButton->setToolTip(tr("Choose up to 4 default effects inserted into every new mixer channel"));
+	fxDefaultsButton->setAutoRaise(true);
+	fxDefaultsButton->setFocusPolicy(Qt::NoFocus);
+	connect(fxDefaultsButton, &QToolButton::clicked, this, &MixerView::configureDefaultEffects);
+	topLayout->addWidget(fxDefaultsButton);
+
+	rootLayout->addWidget(topBar);
+
+	auto bodyWidget = new QWidget{this};
+
 	// main-layout
-	auto ml = new QHBoxLayout{this};
+	auto ml = new QHBoxLayout{bodyWidget};
 
 	// Set margins
 	ml->setContentsMargins(0, 4, 0, 0);
@@ -153,9 +199,14 @@ MixerView::MixerView(Mixer* mixer) :
 	// add the stacked layout for the effect racks of mixer channels
 	ml->addWidget(m_racksWidget);
 
+	rootLayout->addWidget(bodyWidget, 1);
+
 	setCurrentMixerChannel(m_mixerChannelViews[0]);
 
 	updateGeometry();
+
+	// Restore the oscilloscope toggle state from the last session.
+	m_scopeButton->setChecked( ConfigManager::inst()->value( "mixer", "showscope", "0" ).toInt() != 0 );
 
 	auto* mainWindow = getGUI()->mainWindow();
 
@@ -586,6 +637,84 @@ void MixerView::updateFaders()
 			m_mixerChannelViews[i]->m_fader->setPeak_R(opr/fallOff);
 		}
 	}
+}
+
+
+void MixerView::toggleScope(bool on)
+{
+	if( m_scope == nullptr ) { return; }
+
+	m_scope->setActive( on );
+	m_scope->setVisible( on );
+
+	ConfigManager::inst()->setValue( "mixer", "showscope", on ? "1" : "0" );
+	ConfigManager::inst()->saveConfigFile();
+}
+
+
+void MixerView::configureDefaultEffects()
+{
+	// Collect insertable effect plugins (skip sub-plugin-featured ones,
+	// which need an extra key this simple list cannot express).
+	QStringList internalNames;
+	QStringList displayNames;
+	for( const auto& info : getPluginFactory()->pluginInfos() )
+	{
+		if( info.type != Plugin::Type::Effect || info.hasSubPluginFeatures )
+		{
+			continue;
+		}
+		internalNames << info.internalName;
+		displayNames << info.displayName;
+	}
+
+	QDialog dlg( this );
+	dlg.setWindowTitle( tr( "Default channel effects" ) );
+
+	auto* form = new QFormLayout( &dlg );
+	QComboBox* combos[4];
+	const QString saved = ConfigManager::inst()->value( "mixer", "defaultfx" );
+	const QStringList savedNames = saved.split( ';', Qt::SkipEmptyParts );
+
+	for( int i = 0; i < 4; ++i )
+	{
+		auto* combo = new QComboBox( &dlg );
+		combo->setEditable( true );
+		combo->addItem( QString() ); // empty = no default effect
+		for( int j = 0; j < internalNames.size(); ++j )
+		{
+			combo->addItem( displayNames[j], internalNames[j] );
+		}
+		if( i < savedNames.size() )
+		{
+			const int idx = internalNames.indexOf( savedNames[i] );
+			if( idx >= 0 ) { combo->setCurrentIndex( idx + 1 ); }
+			else { combo->setCurrentText( savedNames[i] ); }
+		}
+		form->addRow( tr( "Slot %1" ).arg( i + 1 ), combo );
+		combos[i] = combo;
+	}
+
+	auto* buttons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg );
+	connect( buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept );
+	connect( buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject );
+	form->addRow( buttons );
+
+	if( dlg.exec() != QDialog::Accepted ) { return; }
+
+	QStringList chosen;
+	for( int i = 0; i < 4; ++i )
+	{
+		const QVariant data = combos[i]->currentData();
+		QString name = data.isValid() ? data.toString() : combos[i]->currentText().trimmed();
+		if( !name.isEmpty() && !chosen.contains( name ) )
+		{
+			chosen << name;
+		}
+	}
+
+	ConfigManager::inst()->setValue( "mixer", "defaultfx", chosen.join( ';' ) );
+	ConfigManager::inst()->saveConfigFile();
 }
 
 

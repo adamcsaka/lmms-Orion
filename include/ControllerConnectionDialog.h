@@ -137,6 +137,7 @@ private:
 	float m_origModSpeed = 1.0f;
 	float m_origModBase = 0.0f;
 	bool m_origModInvert = false;
+	bool m_origModEnabled = true;
 
 protected:
 	void done(int r) override;

@@ -586,14 +586,19 @@ void TrackOperationsWidget::updateMenu()
 			}
 		}
 
-		const int ownGroup = m_trackView->getTrack()->groupId();
-		if (ownGroup > 0)
-		{
-			groupMenu->addSeparator();
-			groupMenu->addAction(tr("Rename group..."), this, &TrackOperationsWidget::renameSelectedGroup);
-			groupMenu->addAction(tcv->isGroupCollapsed(ownGroup) ? tr("Expand group") : tr("Collapse group"),
-								 this, &TrackOperationsWidget::toggleSelectedGroupCollapsed);
-		}
+	}
+
+	// Group actions are available on any grouped track — including the lone
+	// visible header of a collapsed group, which is the only way back.
+	const int ownGid = m_trackView->getTrack() ? m_trackView->getTrack()->groupId() : 0;
+	if (ownGid > 0)
+	{
+		auto* tcvSingle = m_trackView->trackContainerView();
+		toMenu->addSeparator();
+		auto* grpMenu = toMenu->addMenu(tr("Track group"));
+		grpMenu->addAction(tr("Rename group..."), this, &TrackOperationsWidget::renameSelectedGroup);
+		grpMenu->addAction(tcvSingle->isGroupCollapsed(ownGid) ? tr("Expand group") : tr("Collapse group"),
+						   this, &TrackOperationsWidget::toggleSelectedGroupCollapsed);
 	}
 
 	toMenu->addSeparator();

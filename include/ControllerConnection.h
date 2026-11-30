@@ -91,6 +91,11 @@ public:
 	bool modInvert() const { return m_modInvert; }
 	float modBase() const { return m_modBase; }
 
+	// Master switch for the shaping above: when disabled the controller
+	// value passes through untouched while the stored settings are kept.
+	void setModulationEnabled( bool enabled ) { m_modEnabled = enabled; m_lastShapedPeriod = -1; }
+	bool modEnabled() const { return m_modEnabled; }
+
 	inline void setTargetName( const QString & _name );
 
 	inline QString targetName() const
@@ -138,6 +143,7 @@ protected:
 	float m_modSpeed;
 	bool m_modInvert;
 	float m_modBase;
+	bool m_modEnabled = true;
 	float m_freePhase;
 
 	static ControllerConnectionVector s_connections;

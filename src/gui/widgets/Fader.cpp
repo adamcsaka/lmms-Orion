@@ -46,10 +46,13 @@
 
 #include "Fader.h"
 
+#include <QCursor>
+#include <QGuiApplication>
 #include <QInputDialog>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>  // IWYU pragma: keep
+#include <QScreen>
 
 #include "lmms_math.h"
 #include "CaptionMenu.h"
@@ -176,6 +179,24 @@ void Fader::mouseMoveEvent(QMouseEvent* mouseEvent)
 	const int localY = position(mouseEvent).y();
 
 	setVolumeByLocalPixelValue(localY);
+
+	// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
+	// so the fader never "hits the wall" while dragging.
+	const QPoint globalPos = mouseEvent->globalPosition().toPoint();
+	QScreen* screen = QGuiApplication::screenAt(globalPos);
+	if (!screen) { screen = QGuiApplication::primaryScreen(); }
+	if (screen)
+	{
+		const QRect geom = screen->geometry();
+		if (globalPos.y() <= geom.top() + 4)
+		{
+			QCursor::setPos(QPoint(globalPos.x(), geom.bottom() - 10));
+		}
+		else if (globalPos.y() >= geom.bottom() - 4)
+		{
+			QCursor::setPos(QPoint(globalPos.x(), geom.top() + 10));
+		}
+	}
 
 	updateTextFloat();
 	s_textFloat->show();

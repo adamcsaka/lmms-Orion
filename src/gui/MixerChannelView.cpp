@@ -139,12 +139,20 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	m_eqButton->setFocusPolicy(Qt::NoFocus);
 	connect(m_eqButton, &QToolButton::clicked, this, &MixerChannelView::toggleChannelEq);
 
+	m_stereoMatrixButton = new QToolButton(this);
+	m_stereoMatrixButton->setText(QStringLiteral("SM"));
+	m_stereoMatrixButton->setToolTip(tr("Insert or open the stereo matrix effect for this channel"));
+	m_stereoMatrixButton->setAutoRaise(true);
+	m_stereoMatrixButton->setFocusPolicy(Qt::NoFocus);
+	connect(m_stereoMatrixButton, &QToolButton::clicked, this, &MixerChannelView::toggleChannelStereoMatrix);
+
 	auto soloMuteLayout = new QVBoxLayout();
 	soloMuteLayout->setContentsMargins(0, 2, 0, 2);
 	soloMuteLayout->setSpacing(2);
 	soloMuteLayout->addWidget(m_soloButton, 0, Qt::AlignHCenter);
 	soloMuteLayout->addWidget(m_muteButton, 0, Qt::AlignHCenter);
 	soloMuteLayout->addWidget(m_eqButton, 0, Qt::AlignHCenter);
+	soloMuteLayout->addWidget(m_stereoMatrixButton, 0, Qt::AlignHCenter);
 
 	m_fader = new Fader{&mixerChannel->m_volumeModel, tr("Fader %1").arg(channelIndex), this};
 
@@ -192,6 +200,7 @@ void MixerChannelView::contextMenuEvent(QContextMenuEvent*)
 
 	contextMenu->addAction(tr("Rename &channel"), this, &MixerChannelView::renameChannel);
 	contextMenu->addAction(tr("&Parametric EQ..."), this, &MixerChannelView::toggleChannelEq);
+	contextMenu->addAction(tr("Stereo &Matrix..."), this, &MixerChannelView::toggleChannelStereoMatrix);
 	if (!isMasterChannel())
 	{
 		contextMenu->addAction(embed::getIconPixmap("clone"), tr("&Duplicate channel"), this, &MixerChannelView::duplicateChannel);
@@ -379,6 +388,21 @@ void MixerChannelView::toggleChannelEq()
 	}
 
 	rack->addEffectByName(QStringLiteral("eq"));
+}
+
+void MixerChannelView::toggleChannelStereoMatrix()
+{
+	auto* rack = m_effectRackView;
+	if (rack == nullptr) { return; }
+
+	Effect* existing = rack->findEffectByPluginName(QStringLiteral("stereomatrix"));
+	if (existing != nullptr)
+	{
+		rack->editEffectControls(existing);
+		return;
+	}
+
+	rack->addEffectByName(QStringLiteral("stereomatrix"));
 }
 
 void MixerChannelView::randomizeColor()

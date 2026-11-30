@@ -27,8 +27,11 @@
 #include "FloatModelEditorBase.h"
 
 #include <QApplication>
+#include <QCursor>
+#include <QGuiApplication>
 #include <QInputDialog>
 #include <QPainter>
+#include <QScreen>
 #include <QTimerEvent>
 
 #include <algorithm>
@@ -250,6 +253,31 @@ void FloatModelEditorBase::mouseMoveEvent(QMouseEvent * me)
 		emit sliderMoved(model()->value());
 		// original position for next time is current position
 		m_lastMousePos = pos;
+	}
+
+	// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
+	// so no knob ever "hits the wall" while turning.
+	if (m_interaction == InteractionType::MouseDrag)
+	{
+		const QPoint globalPos = me->globalPosition().toPoint();
+		QScreen* screen = QGuiApplication::screenAt(globalPos);
+		if (!screen) { screen = QGuiApplication::primaryScreen(); }
+		if (screen)
+		{
+			const QRect geom = screen->geometry();
+			if (globalPos.y() <= geom.top() + 4)
+			{
+				const QPoint newPos(globalPos.x(), geom.bottom() - 10);
+				QCursor::setPos(newPos);
+				m_lastMousePos = mapFromGlobal(newPos);
+			}
+			else if (globalPos.y() >= geom.bottom() - 4)
+			{
+				const QPoint newPos(globalPos.x(), geom.top() + 10);
+				QCursor::setPos(newPos);
+				m_lastMousePos = mapFromGlobal(newPos);
+			}
+		}
 	}
 
 	showTextFloat();
