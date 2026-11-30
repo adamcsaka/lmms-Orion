@@ -956,9 +956,11 @@ QString ThemeManager::generateThemeQss(const ThemePreset& p) const
 			}
 			if( !es.texture.isEmpty() && QFile::exists( es.texture ) )
 			{
-				ts << "    background-image: url(\""
-				   << QUrl::fromLocalFile( es.texture ).toString()
-				   << "\");\n"
+				// Plain absolute path (forward slashes) - file:/// URLs are
+				// not resolved by the Qt style sheet parser.
+				QString texPath = es.texture;
+				texPath.replace( '\\', '/' );
+				ts << "    background-image: url(\"" << texPath << "\");\n"
 				   << "    background-repeat: repeat;\n";
 			}
 			ts << "}\n";

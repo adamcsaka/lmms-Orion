@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.2.0] - Unreleased
+
+> Fixes and a master-bus limiter: connection editing no longer drops modulation settings, element textures actually render, and the master output can soft/hard-clip above a threshold.
+
+### Added
+- **Master output limiter:** Two new toolbar fields next to the master volume — **LIMIT** (threshold in dBFS, -24…0) and **SOFT** (0–100%). Peaks above the threshold are processed in `AudioEngine::renderStageMix`: softness 0 = hard clip at the threshold, higher values blend toward a smooth tanh saturation that approaches 0 dBFS asymptotically. Persisted in `lmms.conf` (`audioengine/masterlimitdb`, `audioengine/masterlimitsoft`); defaults are transparent (0 dB threshold, hard clip — same as the previous device-side clip).
+
+### Fixed
+- **"Edit connection" kept dropping modulation:** Reopening the controller-link dialog on an already-connected knob fired the live-apply path with uninitialized modulation models, overwriting the stored shaping with defaults. Re-selecting the same controller now leaves the connection's modulation untouched.
+- **Element style textures not rendering:** Qt style sheets do not resolve `file:///` URLs in `url()`; the generated tile path is now emitted as a plain absolute path with forward slashes, and `background-repeat: repeat` tiles it across the targeted widgets.
+
+---
+
 ## [v15.1.0] - Unreleased
 
 > UX and theming batch: random splash screens, wallpaper alignment modes, per-element styles with transparency and generated textures, Delete-key effect removal, and OK-less controller linking.

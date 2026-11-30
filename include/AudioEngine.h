@@ -30,6 +30,8 @@
 #include <QThread>
 #include <samplerate.h>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -211,6 +213,13 @@ public:
 	{
 		m_masterGain = mo;
 	}
+
+	// Master output limiter / soft-clipper. Threshold in dBFS (0 = full
+	// scale), softness 0 = hard clip, 1 = smooth saturation.
+	void setLimiterThresholdDb(float db) { m_limiterThresholdDb = db; }
+	void setLimiterSoftness(float s) { m_limiterSoftness = std::clamp(s, 0.f, 1.f); }
+	float limiterThresholdDb() const { return m_limiterThresholdDb; }
+	float limiterSoftness() const { return m_limiterSoftness; }
 
 
 	static inline sample_t clip(const sample_t s)
@@ -400,6 +409,8 @@ private:
 	ConstPlayHandleList m_playHandlesToRemove;
 
 	float m_masterGain;
+	float m_limiterThresholdDb = 0.0f;
+	float m_limiterSoftness = 0.0f;
 
 	// audio device stuff
 	void doSetAudioDevice( AudioDevice *_dev );

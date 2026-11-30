@@ -305,6 +305,48 @@ void AudioEngine::renderStageMix()
 
 	MixHelpers::multiply(m_outputBufferWrite.get(), m_masterGain, m_framesPerPeriod);
 
+	// Master limiter / soft-clipper: tames peaks above the threshold. With
+	// softness 0 peaks are hard-clipped at the threshold; with softness 1
+	// they saturate smoothly (tanh knee) instead of squaring off.
+	{
+		const float threshold = std::pow(10.0f, m_limiterThresholdDb / 20.0f);
+		const float soft = m_limiterSoftness;
+		if( threshold < 1.0f || soft > 0.0f )
+		{
+			SampleFrame* buf = m_outputBufferWrite.get();
+			const float knee = 1.0f - threshold; // room above threshold up to 0 dBFS
+			for( f_cnt_t i = 0; i < m_framesPerPeriod; ++i )
+			{
+				for( int ch = 0; ch < 2; ++ch )
+				{
+					const float x = buf[i][ch];
+					const float a = std::fabs(x);
+					if( a <= threshold ) { continue; }
+
+					float y;
+					if( soft <= 0.0f || knee <= 0.0f )
+					{
+						y = std::copysign(threshold, x); // hard clip
+					}
+					else
+					{
+						// Soft saturation: approaches 1.0 asymptotically,
+						// smooth at the threshold boundary. Higher softness
+						// means a gentler, more gradual knee.
+						const float over = ( a - threshold ) / knee;
+						const float kneeWidth = 0.3f + 3.0f * ( 1.0f - soft );
+						const float softLevel = threshold +
+							knee * std::tanh( over / kneeWidth );
+						// Blend hard/soft by softness so 0 stays a real clip
+						const float hardLevel = threshold;
+						y = std::copysign( hardLevel + soft * ( softLevel - hardLevel ), x );
+					}
+					buf[i][ch] = y;
+				}
+			}
+		}
+	}
+
 	emit nextAudioBuffer(m_outputBufferRead.get());
 
 	// and trigger LFOs

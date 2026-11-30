@@ -252,6 +252,48 @@ SongEditor::SongEditor( Song * song ) :
 	getGUI()->mainWindow()->addWidgetToToolBar( master_vol_lbl );
 	getGUI()->mainWindow()->addWidgetToToolBar( m_masterVolumeSlider );
 
+	getGUI()->mainWindow()->addSpacingToToolBar( 10 );
+
+	// Master output limiter: threshold (dBFS) + softness (0 = hard clip,
+	// 100 = smooth saturation). Persisted in the config.
+	auto* limiterThresholdModel = new FloatModel(
+		ConfigManager::inst()->value("audioengine", "masterlimitdb", "0").toFloat(),
+		-24.0f, 0.0f, 0.1f, nullptr, tr("Master limiter threshold"));
+	limiterThresholdModel->setParent(this);
+	limiterThresholdModel->setJournalling(false);
+	connect(limiterThresholdModel, &FloatModel::dataChanged, this, [this, limiterThresholdModel]()
+	{
+		ConfigManager::inst()->setValue("audioengine", "masterlimitdb",
+			QString::number(limiterThresholdModel->value()));
+		Engine::audioEngine()->setLimiterThresholdDb(limiterThresholdModel->value());
+	});
+	Engine::audioEngine()->setLimiterThresholdDb(limiterThresholdModel->value());
+
+	auto limiterThresholdBox = new LcdFloatSpinBox(2, 1, tr("Master limiter threshold"), tb);
+	limiterThresholdBox->setModel(limiterThresholdModel);
+	limiterThresholdBox->setLabel(tr("LIMIT"));
+	limiterThresholdBox->setToolTip(tr("Master output limiter threshold in dBFS (0 = off-ish, lower = more limiting)"));
+	getGUI()->mainWindow()->addWidgetToToolBar(limiterThresholdBox);
+
+	auto* limiterSoftModel = new FloatModel(
+		ConfigManager::inst()->value("audioengine", "masterlimitsoft", "0").toFloat(),
+		0.0f, 100.0f, 1.0f, nullptr, tr("Master limiter softness"));
+	limiterSoftModel->setParent(this);
+	limiterSoftModel->setJournalling(false);
+	connect(limiterSoftModel, &FloatModel::dataChanged, this, [this, limiterSoftModel]()
+	{
+		ConfigManager::inst()->setValue("audioengine", "masterlimitsoft",
+			QString::number(limiterSoftModel->value()));
+		Engine::audioEngine()->setLimiterSoftness(limiterSoftModel->value() / 100.0f);
+	});
+	Engine::audioEngine()->setLimiterSoftness(limiterSoftModel->value() / 100.0f);
+
+	auto limiterSoftBox = new LcdFloatSpinBox(3, 0, tr("Master limiter softness"), tb);
+	limiterSoftBox->setModel(limiterSoftModel);
+	limiterSoftBox->setLabel(tr("SOFT"));
+	limiterSoftBox->setToolTip(tr("Limiter softness: 0 = hard clip, 100 = smooth saturation"));
+	getGUI()->mainWindow()->addWidgetToToolBar(limiterSoftBox);
+
 
 	getGUI()->mainWindow()->addSpacingToToolBar( 10 );
 

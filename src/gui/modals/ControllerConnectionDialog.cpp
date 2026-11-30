@@ -522,17 +522,26 @@ void ControllerConnectionDialog::applyUserSelection()
 
 	if( cc )
 	{
+		const bool sameController = ( cc->getController() == c );
 		cc->setController( c );
+		// Re-selecting the already linked controller (e.g. when reopening the
+		// dialog via "Edit connection") must not reset the per-target
+		// modulation shaping stored on the connection.
+		if( !sameController )
+		{
+			cc->setModulation( m_modAmountModel.value(), m_modPhaseModel.value(),
+					m_modSpeedModel.value(), m_modInvertModel.value(),
+					m_modBaseModel.value() );
+		}
 	}
 	else
 	{
 		cc = new ControllerConnection( c );
 		model->setControllerConnection( cc );
+		cc->setModulation( m_modAmountModel.value(), m_modPhaseModel.value(),
+				m_modSpeedModel.value(), m_modInvertModel.value(),
+				m_modBaseModel.value() );
 	}
-
-	cc->setModulation( m_modAmountModel.value(), m_modPhaseModel.value(),
-			m_modSpeedModel.value(), m_modInvertModel.value(),
-			m_modBaseModel.value() );
 
 	m_liveApplied = true;
 }
