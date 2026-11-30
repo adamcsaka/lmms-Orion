@@ -34,6 +34,7 @@
 #include "MidiController.h"
 #include "MidiClient.h"
 #include "MidiPortMenu.h"
+#include "FontHelper.h"
 #include "LcdSpinBox.h"
 #include "LedCheckBox.h"
 #include "Knob.h"
@@ -218,22 +219,40 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	m_modGroupBox = new GroupBox( tr( "MODULATION" ), this );
 	m_modGroupBox->setGeometry( 8, 240, 240, 96 );
 
-	m_modAmountKnob = new Knob( m_modGroupBox, tr( "Amount" ) );
+	m_modAmountKnob = new Knob( KnobType::Bright26, tr( "AMNT" ), SMALL_FONT_SIZE, m_modGroupBox );
 	m_modAmountKnob->setModel( &m_modAmountModel );
-	m_modAmountKnob->setGeometry( 14, 24, 60, 60 );
+	m_modAmountKnob->setGeometry( 14, 22, 60, 64 );
+	m_modAmountKnob->setHintText( tr( "Modulation amount:" ), " %" );
 
-	m_modPhaseKnob = new Knob( m_modGroupBox, tr( "Phase" ) );
+	m_modPhaseKnob = new Knob( KnobType::Bright26, tr( "PHS" ), SMALL_FONT_SIZE, m_modGroupBox );
 	m_modPhaseKnob->setModel( &m_modPhaseModel );
-	m_modPhaseKnob->setGeometry( 80, 24, 60, 60 );
+	m_modPhaseKnob->setGeometry( 80, 22, 60, 64 );
+	m_modPhaseKnob->setHintText( tr( "Phase offset:" ), " deg" );
 
-	m_modSpeedKnob = new Knob( m_modGroupBox, tr( "Speed" ) );
+	m_modSpeedKnob = new Knob( KnobType::Bright26, tr( "SPD" ), SMALL_FONT_SIZE, m_modGroupBox );
 	m_modSpeedKnob->setModel( &m_modSpeedModel );
-	m_modSpeedKnob->setGeometry( 146, 24, 60, 60 );
+	m_modSpeedKnob->setGeometry( 146, 22, 60, 64 );
+	m_modSpeedKnob->setHintText( tr( "Modulation speed multiplier:" ), "x" );
 
 	m_modInvertCheckBox = new LedCheckBox( tr( "Invert" ), m_modGroupBox,
 										   tr( "Invert modulation direction" ) );
 	m_modInvertCheckBox->setModel( &m_modInvertModel );
 	m_modInvertCheckBox->setGeometry( 14, 68, 90, 20 );
+
+	// Live preview: push shaping changes into the existing connection
+	// immediately so the effect is audible while the dialog is open.
+	auto liveUpdate = [this]() {
+		if( m_targetModel && m_targetModel->controllerConnection() )
+		{
+			m_targetModel->controllerConnection()->setModulation(
+					m_modAmountModel.value(), m_modPhaseModel.value(),
+					m_modSpeedModel.value(), m_modInvertModel.value() );
+		}
+	};
+	connect( &m_modAmountModel, &Model::dataChanged, this, liveUpdate );
+	connect( &m_modPhaseModel, &Model::dataChanged, this, liveUpdate );
+	connect( &m_modSpeedModel, &Model::dataChanged, this, liveUpdate );
+	connect( &m_modInvertModel, &Model::dataChanged, this, liveUpdate );
 
 	// Buttons
 	auto buttons = new QWidget(this);

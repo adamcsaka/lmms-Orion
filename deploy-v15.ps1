@@ -55,6 +55,16 @@ if (-not (Test-Path "$dest\plugins\sid.dll")) {
     }
 }
 
+# SWH LADSPA pack is not built locally (missing perl deps); ship the
+# prebuilt DLLs from the official portable package instead.
+if (Test-Path "$portableDir\plugins\ladspa") {
+    if (-not (Test-Path "$dest\plugins\ladspa")) {
+        New-Item -ItemType Directory -Path "$dest\plugins\ladspa" -Force | Out-Null
+    }
+    Write-Host "Syncing LADSPA plugin DLLs (incl. SWH pack) from portable package..."
+    Copy-Item "$portableDir\plugins\ladspa\*.dll" -Destination "$dest\plugins\ladspa\" -Force
+}
+
 if (-not (Test-Path "$dest\data\stk\rawwaves")) {
     if (Test-Path "$portableDir\data\stk\rawwaves") {
         Write-Host "Copying missing stk rawwaves from portable package..."
