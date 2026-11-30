@@ -32,6 +32,8 @@
 #include <QMdiArea>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QShortcut>
 #include <QSplitter>
 #include <QWheelEvent>
@@ -175,11 +177,11 @@ MainWindow::MainWindow() :
 	}
 	if( !backgroundPicFile.isNull() )
 	{
-		m_workspace->setBackground( backgroundPic );
+		m_workspace->setWallpaper( backgroundPic );
 	}
 	else
 	{
-		m_workspace->setBackground( Qt::NoBrush );
+		m_workspace->setWallpaper( QImage() );
 	}
 
 	m_workspace->setOption( QMdiArea::DontMaximizeSubWindowOnActivation );
@@ -1850,7 +1852,73 @@ void MainWindow::MovableQMdiArea::resetZoom()
 }
 
 
-void MainWindow::setWorkspaceBackground(const QString & filePath)
+void MainWindow::MovableQMdiArea::setWallpaper(const QImage& image, int mode)
+{
+	m_wallpaperSource = image;
+	m_wallpaperMode = mode;
+	updateWallpaperBrush();
+}
+
+
+void MainWindow::MovableQMdiArea::updateWallpaperBrush()
+{
+	if( m_wallpaperSource.isNull() )
+	{
+		setBackground( QBrush() );
+		return;
+	}
+
+	// Tile mode uses the source directly; Qt tiles the brush texture.
+	if( m_wallpaperMode == 2 )
+	{
+		setBackground( QBrush( QPixmap::fromImage( m_wallpaperSource ) ) );
+		return;
+	}
+
+	QSize vs = viewport() ? viewport()->size() : size();
+	if( vs.isEmpty() ) { vs = m_wallpaperSource.size(); }
+
+	QImage canvas( vs, QImage::Format_ARGB32_Premultiplied );
+	canvas.fill( palette().color( QPalette::Window ) );
+
+	QRect target;
+	if( m_wallpaperMode == 1 ) // Fit: keep aspect, centered
+	{
+		const QSize s = m_wallpaperSource.size().scaled( vs, Qt::KeepAspectRatio );
+		target = QRect( ( vs.width() - s.width() ) / 2,
+					 ( vs.height() - s.height() ) / 2, s.width(), s.height() );
+	}
+	else if( m_wallpaperMode == 3 ) // Center: native size, centered
+	{
+		target = QRect( ( vs.width() - m_wallpaperSource.width() ) / 2,
+					 ( vs.height() - m_wallpaperSource.height() ) / 2,
+					 m_wallpaperSource.width(), m_wallpaperSource.height() );
+	}
+	else // Stretch
+	{
+		target = QRect( QPoint( 0, 0 ), vs );
+	}
+
+	QPainter p( &canvas );
+	p.setRenderHint( QPainter::SmoothPixmapTransform );
+	p.drawImage( target, m_wallpaperSource );
+	p.end();
+
+	setBackground( QBrush( QPixmap::fromImage( canvas ) ) );
+}
+
+
+void MainWindow::MovableQMdiArea::resizeEvent(QResizeEvent* event)
+{
+	QMdiArea::resizeEvent( event );
+	if( !m_wallpaperSource.isNull() && m_wallpaperMode != 2 )
+	{
+		updateWallpaperBrush();
+	}
+}
+
+
+void MainWindow::setWorkspaceBackground(const QString & filePath, int alignMode)
 {
 	if (!m_workspace) return;
 	if (!filePath.isEmpty() && QFile::exists(filePath))
@@ -1858,11 +1926,11 @@ void MainWindow::setWorkspaceBackground(const QString & filePath)
 		QImage backgroundPic(filePath);
 		if (!backgroundPic.isNull())
 		{
-			m_workspace->setBackground(backgroundPic);
+			m_workspace->setWallpaper(backgroundPic, alignMode);
 			return;
 		}
 	}
-	m_workspace->setBackground(Qt::NoBrush);
+	m_workspace->setWallpaper(QImage(), alignMode);
 }
 
 

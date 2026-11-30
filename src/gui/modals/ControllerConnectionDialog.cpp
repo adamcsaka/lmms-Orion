@@ -329,6 +329,23 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 		m_midiGroupBox->model()->setValue( true );
 	}
 
+	// Snapshot the pre-dialog connection state so Cancel can restore it
+	// after a live-applied user-controller selection.
+	if( m_targetModel )
+	{
+		cc = m_targetModel->controllerConnection();
+		m_hadConnection = ( cc != nullptr );
+		if( cc )
+		{
+			m_origController = cc->getController();
+			m_origModAmount = cc->modAmount();
+			m_origModPhase = cc->modPhase();
+			m_origModSpeed = cc->modSpeed();
+			m_origModBase = cc->modBase();
+			m_origModInvert = cc->modInvert();
+		}
+	}
+
 	// Prefill per-target modulation shaping from the existing connection
 	if( cc )
 	{
@@ -465,6 +482,95 @@ void ControllerConnectionDialog::userSelected()
 	m_userGroupBox->model()->setValue( 1 );
 	userToggled();
 	updateModulationEnabled();
+	applyUserSelection();
+}
+
+
+
+
+// Apply the picked user controller to the target model immediately so the
+// link is audible without pressing OK. Cancel restores the snapshot taken
+// in the constructor (see done()).
+void ControllerConnectionDialog::applyUserSelection()
+{
+	if( !m_userGroupBox->model()->value() || !m_targetModel || !Engine::getSong() )
+	{
+		return;
+	}
+
+	auto& controllers = Engine::getSong()->controllers();
+	const int idx = m_userController->model()->value();
+	if( controllers.empty() || idx < 0 || idx >= static_cast<int>( controllers.size() ) )
+	{
+		return;
+	}
+
+	Controller * c = controllers[idx];
+	if( !c ) { return; }
+
+	ControllerConnection * cc = m_targetModel->controllerConnection();
+
+	// Re-selecting the already linked controller is always fine; a different
+	// one needs the usual cycle check.
+	if( !( cc && cc->getController() == c ) && c->hasModel( m_targetModel ) )
+	{
+		QMessageBox::warning( this, tr("LMMS"), tr("Cycle Detected.") );
+		return;
+	}
+
+	auto* model = const_cast<AutomatableModel*>( m_targetModel );
+
+	if( cc )
+	{
+		cc->setController( c );
+	}
+	else
+	{
+		cc = new ControllerConnection( c );
+		model->setControllerConnection( cc );
+	}
+
+	cc->setModulation( m_modAmountModel.value(), m_modPhaseModel.value(),
+			m_modSpeedModel.value(), m_modInvertModel.value(),
+			m_modBaseModel.value() );
+
+	m_liveApplied = true;
+}
+
+
+
+
+void ControllerConnectionDialog::done( int r )
+{
+	if( r == QDialog::Rejected && m_liveApplied && m_targetModel )
+	{
+		auto* model = const_cast<AutomatableModel*>( m_targetModel );
+		ControllerConnection * cc = model->controllerConnection();
+
+		if( m_hadConnection )
+		{
+			if( cc )
+			{
+				cc->setController( m_origController );
+				cc->setModulation( m_origModAmount, m_origModPhase,
+						m_origModSpeed, m_origModInvert, m_origModBase );
+			}
+			else if( m_origController )
+			{
+				cc = new ControllerConnection( m_origController );
+				cc->setModulation( m_origModAmount, m_origModPhase,
+						m_origModSpeed, m_origModInvert, m_origModBase );
+				model->setControllerConnection( cc );
+			}
+		}
+		else if( cc )
+		{
+			delete cc;
+			model->setControllerConnection( nullptr );
+		}
+	}
+
+	QDialog::done( r );
 }
 
 

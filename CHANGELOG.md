@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.1.0] - Unreleased
+
+> UX and theming batch: random splash screens, wallpaper alignment modes, per-element styles with transparency and generated textures, Delete-key effect removal, and OK-less controller linking.
+
+### Added
+- **Random splash screens:** Nine "Lmms Folklorion" photos ship in `data/splashes/` and one is picked at random on every startup, replacing the static LMMS logo splash (falls back to the logo if the folder is empty).
+- **Wallpaper alignment modes:** The theme wallpaper can now be set to **Stretch**, **Fit** (aspect-preserved, centered), **Tile**, or **Center** via a new "Align" combo in the Theme & Appearance dialog. The mode is stored in theme presets and project files (`bgalign` attribute).
+- **Element Styles (per-element transparency + textures):** The Theme & Appearance dialog has a new "Element Styles" section for **Panels/toolbars/menus**, **Input fields**, and **Headers/group boxes**. Each opens an editor with an element color picker (alpha channel enabled), a mini texture generator (Noise / Gradient / Checker / Stripes, two colors, opacity slider, live preview), and per-element override persistence in theme presets and project files.
+- **Delete key removes effects:** The Delete key now removes the selected effect in the effect rack, matching the existing Ctrl+C / Ctrl+V clipboard support; also added to the context menu.
+- **Controller linking without OK:** Picking a user controller (e.g. an LFO) in the "Link to controller" dialog now applies the connection immediately — audible while the dialog stays open for modulation tweaks. Cancel restores the previous connection state.
+
+### Fixed
+- **Release workflow portable ZIP:** The Windows packaging step wrote `LMMS-Orion-v8-win64-portable.zip` but uploaded `LMMS-Orion-v7-win64-portable.zip`, so the portable ZIP never reached releases. Both now use `LMMS-Orion-win64-portable.zip`.
+- **Theme wallpaper on installed builds:** The wallpaper picker path is unchanged, but this build aligns the code path used by both portable and installed layouts (theme presets store absolute wallpaper paths; the workspace brush is now rendered per alignment mode on both).
+
+---
+
 ## [v15.0.0] - Unreleased
 
 > Per-target modulation shaping: one controller (e.g. an LFO) can now drive many knobs/sliders, each with its own amount, phase offset, speed multiplier and inversion — Ableton/Bitwig-style modulation routing.

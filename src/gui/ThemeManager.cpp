@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTextStream>
+#include <QUrl>
 
 #include "ConfigManager.h"
 #include "Engine.h"
@@ -256,7 +257,8 @@ void ThemeManager::applyTheme(const ThemePreset& preset, bool markProject)
 	// Workspace background application
 	if (getGUI() && getGUI()->mainWindow())
 	{
-		getGUI()->mainWindow()->setWorkspaceBackground(m_currentTheme.backgroundPic);
+		getGUI()->mainWindow()->setWorkspaceBackground(m_currentTheme.backgroundPic,
+				m_currentTheme.backgroundPicAlign);
 	}
 
 	emit themeChanged(m_currentTheme);
@@ -372,6 +374,31 @@ void ThemeManager::clearBackgroundPicture()
 	applyTheme(m_currentTheme, true);
 }
 
+void ThemeManager::setBackgroundAlignment(int mode)
+{
+	if( m_currentTheme.backgroundPicAlign == mode ) { return; }
+	m_currentTheme.backgroundPicAlign = mode;
+	applyTheme(m_currentTheme, true);
+}
+
+const ElementStyle* ThemeManager::elementStyle(const QString& key) const
+{
+	auto it = m_currentTheme.elementStyles.constFind(key);
+	return it == m_currentTheme.elementStyles.constEnd() ? nullptr : &it.value();
+}
+
+void ThemeManager::setElementStyle(const QString& key, const ElementStyle& style)
+{
+	m_currentTheme.elementStyles[key] = style;
+	applyTheme(m_currentTheme, true);
+}
+
+void ThemeManager::clearElementStyle(const QString& key)
+{
+	m_currentTheme.elementStyles.remove(key);
+	applyTheme(m_currentTheme, true);
+}
+
 void ThemeManager::resetToGlobalDefault()
 { applyTheme(m_globalDefaultTheme, false); }
 
@@ -424,6 +451,22 @@ void ThemeManager::saveProjectTheme(QDomDocument& doc, QDomElement& parent)
 		}
 	}
 	elem.setAttribute("bg", bg);
+	elem.setAttribute("bgalign", QString::number(m_currentTheme.backgroundPicAlign));
+	if( !m_currentTheme.elementStyles.isEmpty() )
+	{
+		QJsonObject styles;
+		for( auto it = m_currentTheme.elementStyles.constBegin();
+				it != m_currentTheme.elementStyles.constEnd(); ++it )
+		{
+			QJsonObject s;
+			s["color"] = it.value().color;
+			s["texture"] = it.value().texture;
+			s["opacity"] = it.value().opacity;
+			styles[it.key()] = s;
+		}
+		elem.setAttribute("elemstyles", QString::fromUtf8(
+				QJsonDocument(styles).toJson(QJsonDocument::Compact)));
+	}
 	elem.setAttribute("enabled", "1");
 
 	parent.appendChild(elem);
@@ -480,6 +523,26 @@ void ThemeManager::loadProjectTheme(const QDomElement& elem, const QString& proj
 	{
 		p.backgroundPic = "";
 	}
+	p.backgroundPicAlign = elem.attribute("bgalign", "0").toInt();
+
+	const QString stylesJson = elem.attribute("elemstyles", "");
+	if( !stylesJson.isEmpty() )
+	{
+		QJsonDocument doc = QJsonDocument::fromJson(stylesJson.toUtf8());
+		if( doc.isObject() )
+		{
+			const QJsonObject styles = doc.object();
+			for( auto it = styles.constBegin(); it != styles.constEnd(); ++it )
+			{
+				const QJsonObject s = it.value().toObject();
+				ElementStyle es;
+				es.color = s["color"].toString();
+				es.texture = s["texture"].toString();
+				es.opacity = s["opacity"].toInt(255);
+				p.elementStyles[it.key()] = es;
+			}
+		}
+	}
 
 	p.isProjectTheme = true;
 	applyTheme(p, false);
@@ -505,6 +568,22 @@ bool ThemeManager::savePresetToFile(const QString& filePath, const ThemePreset& 
 	root["sliderColor"] = p.sliderColor;
 	root["headerColor"] = p.headerColor;
 	root["backgroundPic"] = p.backgroundPic;
+	root["backgroundPicAlign"] = p.backgroundPicAlign;
+
+	if( !p.elementStyles.isEmpty() )
+	{
+		QJsonObject styles;
+		for( auto it = p.elementStyles.constBegin();
+				it != p.elementStyles.constEnd(); ++it )
+		{
+			QJsonObject s;
+			s["color"] = it.value().color;
+			s["texture"] = it.value().texture;
+			s["opacity"] = it.value().opacity;
+			styles[it.key()] = s;
+		}
+		root["elementStyles"] = styles;
+	}
 
 	QJsonDocument doc(root);
 	QFile f(filePath);
@@ -542,6 +621,18 @@ bool ThemeManager::loadPresetFromFile(const QString& filePath, ThemePreset& p)
 	p.headerColor = root["headerColor"].toString();
 	fillDerivedThemeColors(p);
 	p.backgroundPic = root["backgroundPic"].toString();
+	p.backgroundPicAlign = root["backgroundPicAlign"].toInt(0);
+
+	const QJsonObject styles = root["elementStyles"].toObject();
+	for( auto it = styles.constBegin(); it != styles.constEnd(); ++it )
+	{
+		const QJsonObject s = it.value().toObject();
+		ElementStyle es;
+		es.color = s["color"].toString();
+		es.texture = s["texture"].toString();
+		es.opacity = s["opacity"].toInt(255);
+		p.elementStyles[it.key()] = es;
+	}
 	return true;
 }
 
@@ -810,6 +901,69 @@ QString ThemeManager::generateThemeQss(const ThemePreset& p) const
 	   << "    color: " << p.textColor << ";\n"
 	   << "    border: 1px solid " << border.name() << ";\n"
 	   << "}\n";
+
+	// Per-element style overrides: custom color (may carry alpha) and/or a
+	// generated texture tile. Emitted last so they win over the rules above.
+	if( !p.elementStyles.isEmpty() )
+	{
+		auto selectorFor = []( const QString& key ) -> QString {
+			if( key == QLatin1String("panels") )
+			{
+				return QStringLiteral(
+					"QWidget#mainToolbar, QToolBar, lmms--gui--SideBar, QMenuBar, "
+					"QStatusBar, QDockWidget, QMenu");
+			}
+			if( key == QLatin1String("inputs") )
+			{
+				return QStringLiteral(
+					"QLineEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox");
+			}
+			if( key == QLatin1String("headers") )
+			{
+				return QStringLiteral("QGroupBox, QDockWidget::title, QToolTip");
+			}
+			return QString();
+		};
+
+		for( auto it = p.elementStyles.constBegin();
+				it != p.elementStyles.constEnd(); ++it )
+		{
+			const ElementStyle& es = it.value();
+			const QString sel = selectorFor( it.key() );
+			if( sel.isEmpty() || ( es.color.isEmpty() && es.texture.isEmpty() ) )
+			{
+				continue;
+			}
+
+			ts << "\n/* Element style: " << it.key() << " */\n"
+			   << sel << " {\n";
+			if( !es.color.isEmpty() )
+			{
+				const QColor c( es.color );
+				if( c.isValid() )
+				{
+					if( c.alpha() == 255 )
+					{
+						ts << "    background-color: " << c.name() << ";\n";
+					}
+					else
+					{
+						ts << "    background-color: rgba("
+						   << c.red() << ", " << c.green() << ", " << c.blue()
+						   << ", " << c.alphaF() << ");\n";
+					}
+				}
+			}
+			if( !es.texture.isEmpty() && QFile::exists( es.texture ) )
+			{
+				ts << "    background-image: url(\""
+				   << QUrl::fromLocalFile( es.texture ).toString()
+				   << "\");\n"
+				   << "    background-repeat: repeat;\n";
+			}
+			ts << "}\n";
+		}
+	}
 
 	return qss;
 }

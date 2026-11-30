@@ -52,6 +52,8 @@ private slots:
 	void onPickKeyedColor();
 	void onBrowseWallpaper();
 	void onClearWallpaper();
+	void onWallpaperAlignChanged(int index);
+	void onElementStyleClicked();
 	void onSaveAsPreset();
 	void onResetToDefault();
 	void onApplyProjectThemesToggled(bool checked);
@@ -75,6 +77,8 @@ private:
 	::QGridLayout* m_keyedColorLayout = nullptr;
 	int m_keyedColorRow = 0;
 	QLineEdit* m_wallpaperPathEdit;
+	QComboBox* m_wallpaperAlignCombo;
+	QVector<QPair<QString, QPushButton*>> m_elementStyleBtns;
 	QCheckBox* m_saveWithProjectCheck;
 	QCheckBox* m_applyProjectThemesCheck;
 };

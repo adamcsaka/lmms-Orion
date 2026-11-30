@@ -47,6 +47,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QRandomGenerator>
 #include <QSplashScreen>
 #include <QSocketNotifier>
 
@@ -120,8 +121,30 @@ GuiApplication::GuiApplication()
 	QApplication::setAttribute(Qt::AA_DontShowIconsInMenus, true);
 #endif
 
-	// Show splash screen
-	QSplashScreen splashScreen( embed::getIconPixmap( "splash" ) );
+	// Show splash screen: a random image from data/splashes/ if present,
+	// otherwise the classic LMMS logo splash.
+	QPixmap splashPixmap = embed::getIconPixmap( "splash" );
+	const QDir splashDir( "data:/splashes" );
+	const QStringList splashFiles = splashDir.entryList(
+		{ "*.jpg", "*.jpeg", "*.png" }, QDir::Files, QDir::Name );
+	if( !splashFiles.isEmpty() )
+	{
+		const QString splashPath = splashDir.filePath(
+			splashFiles.at( QRandomGenerator::global()->bounded( splashFiles.size() ) ) );
+		QPixmap photo( splashPath );
+		if( !photo.isNull() )
+		{
+			// Keep the splash reasonably sized regardless of source resolution
+			constexpr int maxDim = 1024;
+			if( photo.width() > maxDim || photo.height() > maxDim )
+			{
+				photo = photo.scaled( maxDim, maxDim, Qt::KeepAspectRatio,
+						Qt::SmoothTransformation );
+			}
+			splashPixmap = photo;
+		}
+	}
+	QSplashScreen splashScreen( splashPixmap );
 	splashScreen.setFixedSize(splashScreen.pixmap().size());
 	splashScreen.show();
 

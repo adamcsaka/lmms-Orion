@@ -181,6 +181,9 @@ void EffectView::contextMenuEvent( QContextMenuEvent * )
 	contextMenu->addAction( embed::getIconPixmap( "edit_paste" ),
 						tr( "&Paste effect" ),
 						this, SLOT(pasteEffect()), QKeySequence::Paste);
+	contextMenu->addAction( embed::getIconPixmap( "cancel" ),
+						tr( "&Delete effect" ),
+						this, SLOT(deletePlugin()), QKeySequence::Delete);
 	contextMenu->addSeparator();
 	contextMenu->addAction( embed::getIconPixmap( "cancel" ),
 						tr( "&Remove this plugin" ),
@@ -223,6 +226,12 @@ void EffectView::keyPressEvent( QKeyEvent * _ke )
 	else if (_ke->matches( QKeySequence::Paste ))
 	{
 		pasteEffect();
+		_ke->accept();
+		return;
+	}
+	else if (_ke->matches( QKeySequence::Delete ))
+	{
+		deletePlugin();
 		_ke->accept();
 		return;
 	}

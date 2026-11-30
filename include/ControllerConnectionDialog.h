@@ -126,6 +126,21 @@ private:
 	AutoDetectMidiController * m_midiController;
 
 	void updateModulationEnabled();
+	void applyUserSelection();
+
+	// State snapshot for live-apply + cancel-restore
+	bool m_liveApplied = false;
+	bool m_hadConnection = false;
+	Controller * m_origController = nullptr;
+	float m_origModAmount = 1.0f;
+	float m_origModPhase = 0.0f;
+	float m_origModSpeed = 1.0f;
+	float m_origModBase = 0.0f;
+	bool m_origModInvert = false;
+
+protected:
+	void done(int r) override;
+
 } ;
 
 

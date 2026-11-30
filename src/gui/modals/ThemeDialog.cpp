@@ -19,6 +19,7 @@
 #include "ThemeDialog.h"
 #include "ColorChooser.h"
 #include "ConfigManager.h"
+#include "ElementStyleDialog.h"
 #include "embed.h"
 #include "lmms_math.h"
 
@@ -149,7 +150,46 @@ ThemeDialog::ThemeDialog(QWidget* parent) :
 	connect(clearBtn, &QPushButton::clicked, this, &ThemeDialog::onClearWallpaper);
 	wallpaperLayout->addWidget(clearBtn);
 
+	// Wallpaper alignment mode
+	wallpaperLayout->addWidget(new QLabel(tr("Align:"), wallpaperGroup));
+	m_wallpaperAlignCombo = new QComboBox(wallpaperGroup);
+	m_wallpaperAlignCombo->addItem(tr("Stretch"));
+	m_wallpaperAlignCombo->addItem(tr("Fit"));
+	m_wallpaperAlignCombo->addItem(tr("Tile"));
+	m_wallpaperAlignCombo->addItem(tr("Center"));
+	connect(m_wallpaperAlignCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+		this, &ThemeDialog::onWallpaperAlignChanged);
+	wallpaperLayout->addWidget(m_wallpaperAlignCombo);
+
 	mainLayout->addWidget(wallpaperGroup);
+
+	// 3b. Per-element style overrides (color alpha + generated textures)
+	auto elemGroup = new QGroupBox(tr("Element Styles"), this);
+	auto elemLayout = new QGridLayout(elemGroup);
+	elemLayout->setColumnStretch(1, 1);
+
+	struct ElemTarget { const char* key; const char* label; };
+	static const ElemTarget targets[] = {
+		{ "panels",  QT_TR_NOOP("Panels, toolbars & menus") },
+		{ "inputs",  QT_TR_NOOP("Input fields") },
+		{ "headers", QT_TR_NOOP("Headers & group boxes") },
+	};
+	int elemRow = 0;
+	for (const auto& t : targets)
+	{
+		elemLayout->addWidget(new QLabel(tr(t.label), elemGroup), elemRow, 0);
+		auto* styleBtn = new QPushButton(tr("Customize..."), elemGroup);
+		styleBtn->setProperty("elementKey", QString::fromLatin1(t.key));
+		connect(styleBtn, &QPushButton::clicked, this, &ThemeDialog::onElementStyleClicked);
+		elemLayout->addWidget(styleBtn, elemRow, 1);
+		m_elementStyleBtns.append({QString::fromLatin1(t.key), styleBtn});
+		++elemRow;
+	}
+	elemLayout->addWidget(new QLabel(
+		tr("Per-element color (with transparency) and/or generated texture."),
+		elemGroup), elemRow, 0, 1, 2);
+
+	mainLayout->addWidget(elemGroup);
 
 	// 4. Options Group
 	auto optionsGroup = new QGroupBox(tr("Project Integration"), this);
@@ -320,6 +360,17 @@ void ThemeDialog::updateSwatches()
 	}
 
 	m_wallpaperPathEdit->setText(theme.backgroundPic);
+
+	m_wallpaperAlignCombo->blockSignals(true);
+	m_wallpaperAlignCombo->setCurrentIndex(qBound(0, theme.backgroundPicAlign, 3));
+	m_wallpaperAlignCombo->blockSignals(false);
+
+	for (const auto& pair : m_elementStyleBtns)
+	{
+		const ElementStyle* es = ThemeManager::inst()->elementStyle(pair.first);
+		const bool custom = es && (!es->color.isEmpty() || !es->texture.isEmpty());
+		pair.second->setText(custom ? tr("Customized") : tr("Customize..."));
+	}
 }
 
 void ThemeDialog::onPresetChanged(int index)
@@ -410,6 +461,46 @@ void ThemeDialog::onClearWallpaper()
 {
 	ThemeManager::inst()->clearBackgroundPicture();
 	updateSwatches();
+}
+
+void ThemeDialog::onWallpaperAlignChanged(int index)
+{
+	ThemeManager::inst()->setBackgroundAlignment(index);
+}
+
+void ThemeDialog::onElementStyleClicked()
+{
+	auto* btn = qobject_cast<QPushButton*>(sender());
+	if (btn == nullptr) { return; }
+
+	const QString key = btn->property("elementKey").toString();
+	static const QMap<QString, QString> titles = {
+		{ "panels",  QT_TRANSLATE_NOOP("ThemeDialog", "Panels, toolbars & menus") },
+		{ "inputs",  QT_TRANSLATE_NOOP("ThemeDialog", "Input fields") },
+		{ "headers", QT_TRANSLATE_NOOP("ThemeDialog", "Headers & group boxes") },
+	};
+	const QString title = titles.value(key, key);
+
+	ElementStyle current;
+	if (const ElementStyle* es = ThemeManager::inst()->elementStyle(key))
+	{
+		current = *es;
+	}
+
+	ElementStyleDialog dlg(key, title, current, this);
+	if (dlg.exec() == QDialog::Accepted)
+	{
+		const ElementStyle& res = dlg.result();
+		if (res.color.isEmpty() && res.texture.isEmpty())
+		{
+			ThemeManager::inst()->clearElementStyle(key);
+		}
+		else
+		{
+			ThemeManager::inst()->setElementStyle(key, res);
+		}
+		updateSwatches();
+	}
 }
 
 void ThemeDialog::onSaveAsPreset()

@@ -32,6 +32,15 @@
 namespace lmms::gui
 {
 
+// Per-element style override: an optional color (may carry alpha, stored as
+// #AARRGGBB) and/or a generated texture image with its own opacity.
+struct LMMS_EXPORT ElementStyle
+{
+	QString color;          // #AARRGGBB or #RRGGBB; empty = keep theme default
+	QString texture;        // absolute path to a generated tile PNG; empty = none
+	int opacity = 255;      // 0-255, applied when baking the texture
+};
+
 struct LMMS_EXPORT ThemePreset
 {
 	QString name;
@@ -51,6 +60,8 @@ struct LMMS_EXPORT ThemePreset
 	QString sliderColor;        // Sliders, scrollbars and fader troughs
 	QString headerColor;        // Group boxes, dock titles, tooltips
 	QString backgroundPic;      // Optional wallpaper path
+	int backgroundPicAlign = 0; // 0=Stretch 1=Fit 2=Tile 3=Center
+	QMap<QString, ElementStyle> elementStyles; // per-element overrides
 	bool isProjectTheme = false;// Whether this is custom to the current project
 };
 
@@ -81,6 +92,12 @@ public:
 	void setThemeColors(const QMap<QString, QColor>& colors);
 	void setBackgroundPicture(const QString& path);
 	void clearBackgroundPicture();
+	void setBackgroundAlignment(int mode);
+
+	// Per-element style overrides (key: "panels", "inputs", "headers")
+	const ElementStyle* elementStyle(const QString& key) const;
+	void setElementStyle(const QString& key, const ElementStyle& style);
+	void clearElementStyle(const QString& key);
 
 	void resetToGlobalDefault();
 

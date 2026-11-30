@@ -26,6 +26,7 @@
 #define LMMS_GUI_MAIN_WINDOW_H
 
 #include <QBasicTimer>
+#include <QImage>
 #include <QTimer>
 #include <QList>
 #include <QMainWindow>
@@ -138,7 +139,7 @@ public:
 	static void saveWidgetState( QWidget * _w, QDomElement & _de );
 	static void restoreWidgetState( QWidget * _w, const QDomElement & _de );
 	void setAllSubWindowsDetached(bool detached);
-	void setWorkspaceBackground(const QString & filePath);
+	void setWorkspaceBackground(const QString & filePath, int alignMode = 0);
 
 	bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -213,18 +214,26 @@ private:
 		void setZoomLevel(float level, const QPoint& center);
 		void resetZoom();
 
+		// Wallpaper with alignment: 0=Stretch 1=Fit 2=Tile 3=Center
+		void setWallpaper(const QImage& image, int mode = 0);
+
 	protected:
 		void mousePressEvent(QMouseEvent* event) override;
 		void mouseMoveEvent(QMouseEvent* event) override;
 		void mouseReleaseEvent(QMouseEvent* event) override;
 		void mouseDoubleClickEvent(QMouseEvent* event) override;
 		void wheelEvent(QWheelEvent* event) override;
+		void resizeEvent(QResizeEvent* event) override;
 
 	private:
+		void updateWallpaperBrush();
+
 		bool m_isBeingMoved;
 		int m_lastX;
 		int m_lastY;
 		float m_zoomLevel;
+		QImage m_wallpaperSource;
+		int m_wallpaperMode = 0;
 	};
 
 	MovableQMdiArea * m_workspace;
