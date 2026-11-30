@@ -73,6 +73,7 @@ public:
 	float modPhase() const { return m_modPhaseModel.value(); }
 	float modSpeed() const { return m_modSpeedModel.value(); }
 	bool modInvert() const { return m_modInvertModel.value(); }
+	float modBase() const { return m_modBaseModel.value(); }
 
 public slots:
 //	void setSelection( const effectKey & _selection );
@@ -110,10 +111,12 @@ private:
 	Knob * m_modAmountKnob;
 	Knob * m_modPhaseKnob;
 	Knob * m_modSpeedKnob;
+	Knob * m_modBaseKnob;
 	LedCheckBox * m_modInvertCheckBox;
 	FloatModel m_modAmountModel;
 	FloatModel m_modPhaseModel;
 	FloatModel m_modSpeedModel;
+	FloatModel m_modBaseModel;
 	BoolModel m_modInvertModel;
 
 	Controller * m_controller;

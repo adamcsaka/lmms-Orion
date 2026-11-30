@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 > Per-target modulation shaping: one controller (e.g. an LFO) can now drive many knobs/sliders, each with its own amount, phase offset, speed multiplier and inversion — Ableton/Bitwig-style modulation routing.
 
 ### Added
-- **MODULATION section in the controller-link dialog:** Right-clicking any automatable knob/slider/fader and choosing "Link to controller" now shows a MODULATION group with three knobs and a checkbox: **Amount** (0–400%, deviation scaled around the mid value; 100% = previous behavior), **Phase** (0–360° waveform offset), **Speed** (0.01–16× rate multiplier) and **Invert** (flips modulation direction). Phase and Speed are enabled only for periodic controllers (LFO); they stay disabled for MIDI/event sources. Amount and Invert work for every controller type.
+- **MODULATION section in the controller-link dialog:** Right-clicking any automatable knob/slider/fader and choosing "Link to controller" now shows a MODULATION group with four knobs and a checkbox: **AMNT** (0–400%, deviation scaled around the mid value; 100% = previous behavior), **PHS** (0–360° waveform offset), **SPD** (0.01–16× rate multiplier), **BASE** (-1…+1 range offset that shifts the whole modulated range up or down, like the LFO's own base control but per target) and **Invert** (flips modulation direction). Phase and Speed are enabled only for periodic controllers (LFO); they stay disabled for MIDI/event sources. Amount, Base and Invert work for every controller type. All changes apply live while the dialog is open.
 - **Per-target LFO evolution:** For LFO controllers with non-default phase/speed, each connection evaluates the waveform at its own phase — derived from song position for synced LFOs (seek/playback-position jumps stay sample-accurate) or accumulated locally for free-running LFOs. This lets a single LFO move e.g. one pan left while another pan moves right at half strength and a different rate.
 - **Serialization:** The shaping parameters persist in project files as `mod_amount`/`mod_phase`/`mod_speed`/`mod_invert` attributes on each `<connection>` element; old projects without them load with defaults (100%, 0°, 1×, off).
 
@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Default settings (100% / 0° / 1× / off) are bit-identical to previous behavior — existing projects sound unchanged.
 - The LFO's own AMOUNT parameter may itself be automated; per-connection evaluation uses its scalar value in that case.
 - CPU cost is negligible: shaping is one multiply-add per sample per connection; per-connection LFO evaluation adds one oscillator sample per sample per shaped target.
+- The SWH LADSPA pack (DC Offset Remover and ~70 other effects) cannot be built locally (missing perl XML modules) — release packages ship the prebuilt DLLs synced from the official portable bundle via the deploy script.
 
 ---
 

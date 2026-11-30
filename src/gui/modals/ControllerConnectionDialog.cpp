@@ -135,6 +135,7 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	m_modAmountModel( 1.0f, 0.0f, 4.0f, 0.01f, nullptr, tr( "Modulation amount" ) ),
 	m_modPhaseModel( 0.0f, 0.0f, 360.0f, 1.0f, nullptr, tr( "Modulation phase" ) ),
 	m_modSpeedModel( 1.0f, 0.01f, 16.0f, 0.01f, nullptr, tr( "Modulation speed" ) ),
+	m_modBaseModel( 0.0f, -1.0f, 1.0f, 0.01f, nullptr, tr( "Modulation base offset" ) ),
 	m_modInvertModel( false, nullptr, tr( "Modulation invert" ) ),
 	m_controller( nullptr ),
 	m_targetModel( _target_model ),
@@ -215,29 +216,34 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	m_mappingFunction->setReadOnly( true );
 
 
-	// Modulation shaping (per-target amount / phase / speed / invert)
+	// Modulation shaping (per-target amount / phase / speed / base / invert)
 	m_modGroupBox = new GroupBox( tr( "MODULATION" ), this );
-	m_modGroupBox->setGeometry( 8, 240, 240, 96 );
+	m_modGroupBox->setGeometry( 8, 236, 240, 168 );
 
 	m_modAmountKnob = new Knob( KnobType::Bright26, tr( "AMNT" ), SMALL_FONT_SIZE, m_modGroupBox );
 	m_modAmountKnob->setModel( &m_modAmountModel );
-	m_modAmountKnob->setGeometry( 14, 22, 60, 64 );
+	m_modAmountKnob->setGeometry( 14, 20, 60, 64 );
 	m_modAmountKnob->setHintText( tr( "Modulation amount:" ), " %" );
 
 	m_modPhaseKnob = new Knob( KnobType::Bright26, tr( "PHS" ), SMALL_FONT_SIZE, m_modGroupBox );
 	m_modPhaseKnob->setModel( &m_modPhaseModel );
-	m_modPhaseKnob->setGeometry( 80, 22, 60, 64 );
+	m_modPhaseKnob->setGeometry( 80, 20, 60, 64 );
 	m_modPhaseKnob->setHintText( tr( "Phase offset:" ), " deg" );
 
 	m_modSpeedKnob = new Knob( KnobType::Bright26, tr( "SPD" ), SMALL_FONT_SIZE, m_modGroupBox );
 	m_modSpeedKnob->setModel( &m_modSpeedModel );
-	m_modSpeedKnob->setGeometry( 146, 22, 60, 64 );
+	m_modSpeedKnob->setGeometry( 146, 20, 60, 64 );
 	m_modSpeedKnob->setHintText( tr( "Modulation speed multiplier:" ), "x" );
+
+	m_modBaseKnob = new Knob( KnobType::Bright26, tr( "BASE" ), SMALL_FONT_SIZE, m_modGroupBox );
+	m_modBaseKnob->setModel( &m_modBaseModel );
+	m_modBaseKnob->setGeometry( 14, 90, 60, 64 );
+	m_modBaseKnob->setHintText( tr( "Base offset (shifts range up/down):" ), "" );
 
 	m_modInvertCheckBox = new LedCheckBox( tr( "Invert" ), m_modGroupBox,
 										   tr( "Invert modulation direction" ) );
 	m_modInvertCheckBox->setModel( &m_modInvertModel );
-	m_modInvertCheckBox->setGeometry( 14, 68, 90, 20 );
+	m_modInvertCheckBox->setGeometry( 84, 118, 90, 20 );
 
 	// Live preview: push shaping changes into the existing connection
 	// immediately so the effect is audible while the dialog is open.
@@ -246,17 +252,19 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 		{
 			m_targetModel->controllerConnection()->setModulation(
 					m_modAmountModel.value(), m_modPhaseModel.value(),
-					m_modSpeedModel.value(), m_modInvertModel.value() );
+					m_modSpeedModel.value(), m_modInvertModel.value(),
+					m_modBaseModel.value() );
 		}
 	};
 	connect( &m_modAmountModel, &Model::dataChanged, this, liveUpdate );
 	connect( &m_modPhaseModel, &Model::dataChanged, this, liveUpdate );
 	connect( &m_modSpeedModel, &Model::dataChanged, this, liveUpdate );
+	connect( &m_modBaseModel, &Model::dataChanged, this, liveUpdate );
 	connect( &m_modInvertModel, &Model::dataChanged, this, liveUpdate );
 
 	// Buttons
 	auto buttons = new QWidget(this);
-	buttons->setGeometry( 8, 344, 240, 32 );
+	buttons->setGeometry( 8, 414, 240, 32 );
 
 	auto btn_layout = new QHBoxLayout(buttons);
 	btn_layout->setSpacing( 0 );
@@ -277,7 +285,7 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	btn_layout->addWidget( cancel_btn );
 	btn_layout->addSpacing( 10 );
 
-	setFixedSize( 256, 392 );
+	setFixedSize( 256, 456 );
 
 	// Crazy MIDI View stuff
 	
@@ -327,6 +335,7 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 		m_modAmountModel.setValue( cc->modAmount() );
 		m_modPhaseModel.setValue( cc->modPhase() );
 		m_modSpeedModel.setValue( cc->modSpeed() );
+		m_modBaseModel.setValue( cc->modBase() );
 		m_modInvertModel.setValue( cc->modInvert() );
 	}
 	updateModulationEnabled();

@@ -81,13 +81,15 @@ public:
 	}
 
 	// Per-connection modulation shaping (Ableton-style): amount scales the
-	// deviation around 0.5, invert flips it, phase/speed give periodic
-	// controllers (LFO) their own waveform evolution per target.
-	void setModulation( float amount, float phaseDeg, float speed, bool invert );
+	// deviation around 0.5, base offsets the whole range, invert flips it,
+	// phase/speed give periodic controllers (LFO) their own waveform
+	// evolution per target.
+	void setModulation( float amount, float phaseDeg, float speed, bool invert, float base = 0.0f );
 	float modAmount() const { return m_modAmount; }
 	float modPhase() const { return m_modPhase; }
 	float modSpeed() const { return m_modSpeed; }
 	bool modInvert() const { return m_modInvert; }
+	float modBase() const { return m_modBase; }
 
 	inline void setTargetName( const QString & _name );
 
@@ -135,6 +137,7 @@ protected:
 	float m_modPhase;
 	float m_modSpeed;
 	bool m_modInvert;
+	float m_modBase;
 	float m_freePhase;
 
 	static ControllerConnectionVector s_connections;

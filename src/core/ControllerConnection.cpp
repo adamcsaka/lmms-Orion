@@ -53,6 +53,7 @@ ControllerConnection::ControllerConnection(Controller * _controller) :
 	m_modPhase( 0.0f ),
 	m_modSpeed( 1.0f ),
 	m_modInvert( false ),
+	m_modBase( 0.0f ),
 	m_freePhase( 0.0f )
 {
 	if( _controller != nullptr )
@@ -80,6 +81,7 @@ ControllerConnection::ControllerConnection( int _controllerId ) :
 	m_modPhase( 0.0f ),
 	m_modSpeed( 1.0f ),
 	m_modInvert( false ),
+	m_modBase( 0.0f ),
 	m_freePhase( 0.0f )
 {
 	s_connections.push_back(this);
@@ -222,6 +224,7 @@ void ControllerConnection::saveSettings( QDomDocument & _doc, QDomElement & _thi
 	_this.setAttribute( "mod_phase", m_modPhase );
 	_this.setAttribute( "mod_speed", m_modSpeed );
 	_this.setAttribute( "mod_invert", m_modInvert ? 1 : 0 );
+	_this.setAttribute( "mod_base", m_modBase );
 }
 
 
@@ -261,18 +264,20 @@ void ControllerConnection::loadSettings( const QDomElement & _this )
 		setModulation( _this.attribute( "mod_amount" ).toFloat(),
 					   _this.attribute( "mod_phase", "0" ).toFloat(),
 					   _this.attribute( "mod_speed", "1" ).toFloat(),
-					   _this.attribute( "mod_invert", "0" ).toInt() != 0 );
+					   _this.attribute( "mod_invert", "0" ).toInt() != 0,
+					   _this.attribute( "mod_base", "0" ).toFloat() );
 	}
 }
 
 
-void ControllerConnection::setModulation( float amount, float phaseDeg, float speed, bool invert )
+void ControllerConnection::setModulation( float amount, float phaseDeg, float speed, bool invert, float base )
 {
 	m_modAmount = std::clamp( amount, 0.0f, 4.0f );
 	m_modPhase = std::fmod( phaseDeg, 360.0f );
 	if( m_modPhase < 0.0f ) { m_modPhase += 360.0f; }
 	m_modSpeed = std::clamp( speed, 0.01f, 16.0f );
 	m_modInvert = invert;
+	m_modBase = std::clamp( base, -1.0f, 1.0f );
 	m_lastShapedPeriod = -1; // force buffer regeneration
 }
 
@@ -289,7 +294,7 @@ void ControllerConnection::ensureShapedBuffer()
 	Controller * c = m_controller;
 	const bool ownPhase = c != nullptr && c->supportsPhaseModulation() &&
 		( m_modPhase != 0.0f || m_modSpeed != 1.0f );
-	const bool shape = m_modAmount != 1.0f || m_modInvert;
+	const bool shape = m_modAmount != 1.0f || m_modInvert || m_modBase != 0.0f;
 
 	// Fast path: unmodified passthrough of the controller's own buffer
 	if( !ownPhase && !shape )
@@ -335,7 +340,7 @@ void ControllerConnection::ensureShapedBuffer()
 		{
 			float p = startPhase + i * inc;
 			p -= std::floor( p );
-			const float s = 0.5f + ( c->valueAtPhase( p ) - 0.5f ) * m_modAmount * sign;
+			const float s = 0.5f + ( c->valueAtPhase( p ) - 0.5f ) * m_modAmount * sign + m_modBase;
 			dst[i] = std::clamp( s, 0.0f, 1.0f );
 		}
 
@@ -352,7 +357,7 @@ void ControllerConnection::ensureShapedBuffer()
 		for( int i = 0; i < n; ++i )
 		{
 			const float v = s ? s[i] : 0.5f;
-			dst[i] = std::clamp( 0.5f + ( v - 0.5f ) * m_modAmount * sign, 0.0f, 1.0f );
+			dst[i] = std::clamp( 0.5f + ( v - 0.5f ) * m_modAmount * sign + m_modBase, 0.0f, 1.0f );
 		}
 	}
 }
