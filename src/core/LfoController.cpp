@@ -152,6 +152,22 @@ void LfoController::updateValueBuffer()
 	m_bufferLastUpdated = s_periods;
 }
 
+float LfoController::valueAtPhase( float phase ) const
+{
+	const float p = phase + m_phaseOffset;
+	float s = 0.0f;
+	if( static_cast<Oscillator::WaveShape>(m_waveModel.value()) == Oscillator::WaveShape::UserDefined )
+	{
+		s = Oscillator::userWaveSample( m_userDefSampleBuffer.get(), p );
+	}
+	else if( m_sampleFunction != nullptr )
+	{
+		s = m_sampleFunction( p );
+	}
+	return std::clamp( m_baseModel.value() + ( m_amountModel.value() * s / 2.0f ), 0.0f, 1.0f );
+}
+
+
 void LfoController::updatePhase()
 {
 	if (!m_freeRunModel.value())

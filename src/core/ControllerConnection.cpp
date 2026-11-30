@@ -27,7 +27,11 @@
 #include <QDomElement>
 #include <QObject>
 
+#include <algorithm>
+#include <cmath>
 
+#include "AudioEngine.h"
+#include "Engine.h"
 #include "Song.h"
 #include "ControllerConnection.h"
 
@@ -42,7 +46,14 @@ ControllerConnectionVector ControllerConnection::s_connections;
 ControllerConnection::ControllerConnection(Controller * _controller) :
 	m_controller( nullptr ),
 	m_controllerId( -1 ),
-	m_ownsController(false)
+	m_ownsController(false),
+	m_shapedBuffer( Engine::audioEngine()->framesPerPeriod() ),
+	m_lastShapedPeriod( -1 ),
+	m_modAmount( 1.0f ),
+	m_modPhase( 0.0f ),
+	m_modSpeed( 1.0f ),
+	m_modInvert( false ),
+	m_freePhase( 0.0f )
 {
 	if( _controller != nullptr )
 	{
@@ -62,7 +73,14 @@ ControllerConnection::ControllerConnection(Controller * _controller) :
 ControllerConnection::ControllerConnection( int _controllerId ) :
 	m_controller( Controller::create( Controller::ControllerType::Dummy, nullptr ) ),
 	m_controllerId( _controllerId ),
-	m_ownsController( false )
+	m_ownsController( false ),
+	m_shapedBuffer( Engine::audioEngine()->framesPerPeriod() ),
+	m_lastShapedPeriod( -1 ),
+	m_modAmount( 1.0f ),
+	m_modPhase( 0.0f ),
+	m_modSpeed( 1.0f ),
+	m_modInvert( false ),
+	m_freePhase( 0.0f )
 {
 	s_connections.push_back(this);
 }
@@ -199,6 +217,11 @@ void ControllerConnection::saveSettings( QDomDocument & _doc, QDomElement & _thi
 			}
 		}
 	}
+
+	_this.setAttribute( "mod_amount", m_modAmount );
+	_this.setAttribute( "mod_phase", m_modPhase );
+	_this.setAttribute( "mod_speed", m_modSpeed );
+	_this.setAttribute( "mod_invert", m_modInvert ? 1 : 0 );
 }
 
 
@@ -230,6 +253,106 @@ void ControllerConnection::loadSettings( const QDomElement & _this )
 		else
 		{
 			m_controller = Controller::create( Controller::ControllerType::Dummy, nullptr );
+		}
+	}
+
+	if( _this.hasAttribute( "mod_amount" ) )
+	{
+		setModulation( _this.attribute( "mod_amount" ).toFloat(),
+					   _this.attribute( "mod_phase", "0" ).toFloat(),
+					   _this.attribute( "mod_speed", "1" ).toFloat(),
+					   _this.attribute( "mod_invert", "0" ).toInt() != 0 );
+	}
+}
+
+
+void ControllerConnection::setModulation( float amount, float phaseDeg, float speed, bool invert )
+{
+	m_modAmount = std::clamp( amount, 0.0f, 4.0f );
+	m_modPhase = std::fmod( phaseDeg, 360.0f );
+	if( m_modPhase < 0.0f ) { m_modPhase += 360.0f; }
+	m_modSpeed = std::clamp( speed, 0.01f, 16.0f );
+	m_modInvert = invert;
+	m_lastShapedPeriod = -1; // force buffer regeneration
+}
+
+
+void ControllerConnection::ensureShapedBuffer()
+{
+	const long period = Controller::runningPeriods();
+	if( m_lastShapedPeriod == period ) { return; }
+	m_lastShapedPeriod = period;
+
+	const int n = m_shapedBuffer.length();
+	float * dst = m_shapedBuffer.values();
+
+	Controller * c = m_controller;
+	const bool ownPhase = c != nullptr && c->supportsPhaseModulation() &&
+		( m_modPhase != 0.0f || m_modSpeed != 1.0f );
+	const bool shape = m_modAmount != 1.0f || m_modInvert;
+
+	// Fast path: unmodified passthrough of the controller's own buffer
+	if( !ownPhase && !shape )
+	{
+		ValueBuffer * src = c ? c->valueBuffer() : nullptr;
+		if( src != nullptr )
+		{
+			const float * s = src->values();
+			const int m = std::min( n, src->length() );
+			for( int i = 0; i < m; ++i ) { dst[i] = s[i]; }
+			for( int i = m; i < n; ++i ) { dst[i] = 0.5f; }
+		}
+		else
+		{
+			m_shapedBuffer.fill( 0.5f );
+		}
+		return;
+	}
+
+	const float sign = m_modInvert ? -1.0f : 1.0f;
+
+	if( ownPhase && c->supportsPhaseModulation() )
+	{
+		// Per-connection waveform evolution: the connection keeps its own
+		// phase, derived from song position (synced LFOs) or accumulated
+		// locally (free-running LFOs), so seeks stay sample-accurate.
+		const float spc = std::max( c->samplesPerCycle(), 1.0f );
+		const float inc = m_modSpeed / spc;
+		float startPhase;
+		if( c->isFreeRunning() )
+		{
+			startPhase = m_freePhase;
+		}
+		else
+		{
+			const f_cnt_t frames = Engine::getSong() ? Engine::getSong()->getFrames() : 0;
+			startPhase = std::fmod( ( static_cast<float>( frames ) / spc ) * m_modSpeed +
+									m_modPhase / 360.0f, 1.0f );
+			if( startPhase < 0.0f ) { startPhase += 1.0f; }
+		}
+
+		for( int i = 0; i < n; ++i )
+		{
+			float p = startPhase + i * inc;
+			p -= std::floor( p );
+			const float s = 0.5f + ( c->valueAtPhase( p ) - 0.5f ) * m_modAmount * sign;
+			dst[i] = std::clamp( s, 0.0f, 1.0f );
+		}
+
+		if( c->isFreeRunning() )
+		{
+			m_freePhase = startPhase + n * inc;
+			m_freePhase -= std::floor( m_freePhase );
+		}
+	}
+	else
+	{
+		ValueBuffer * src = c ? c->valueBuffer() : nullptr;
+		const float * s = src ? src->values() : nullptr;
+		for( int i = 0; i < n; ++i )
+		{
+			const float v = s ? s[i] : 0.5f;
+			dst[i] = std::clamp( 0.5f + ( v - 0.5f ) * m_modAmount * sign, 0.0f, 1.0f );
 		}
 	}
 }

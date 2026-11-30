@@ -36,6 +36,7 @@
 #include "MidiPortMenu.h"
 #include "LcdSpinBox.h"
 #include "LedCheckBox.h"
+#include "Knob.h"
 #include "ComboBox.h"
 #include "GroupBox.h"
 #include "Song.h"
@@ -125,11 +126,15 @@ private:
 namespace gui
 {
 
-ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent, 
+ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 		const AutomatableModel * _target_model ) :
 	QDialog( _parent ),
 	m_readablePorts( nullptr ),
 	m_midiAutoDetect( false ),
+	m_modAmountModel( 1.0f, 0.0f, 4.0f, 0.01f, nullptr, tr( "Modulation amount" ) ),
+	m_modPhaseModel( 0.0f, 0.0f, 360.0f, 1.0f, nullptr, tr( "Modulation phase" ) ),
+	m_modSpeedModel( 1.0f, 0.01f, 16.0f, 0.01f, nullptr, tr( "Modulation speed" ) ),
+	m_modInvertModel( false, nullptr, tr( "Modulation invert" ) ),
 	m_controller( nullptr ),
 	m_targetModel( _target_model ),
 	m_midiController( nullptr )
@@ -209,9 +214,30 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	m_mappingFunction->setReadOnly( true );
 
 
+	// Modulation shaping (per-target amount / phase / speed / invert)
+	m_modGroupBox = new GroupBox( tr( "MODULATION" ), this );
+	m_modGroupBox->setGeometry( 8, 240, 240, 96 );
+
+	m_modAmountKnob = new Knob( m_modGroupBox, tr( "Amount" ) );
+	m_modAmountKnob->setModel( &m_modAmountModel );
+	m_modAmountKnob->setGeometry( 14, 24, 60, 60 );
+
+	m_modPhaseKnob = new Knob( m_modGroupBox, tr( "Phase" ) );
+	m_modPhaseKnob->setModel( &m_modPhaseModel );
+	m_modPhaseKnob->setGeometry( 80, 24, 60, 60 );
+
+	m_modSpeedKnob = new Knob( m_modGroupBox, tr( "Speed" ) );
+	m_modSpeedKnob->setModel( &m_modSpeedModel );
+	m_modSpeedKnob->setGeometry( 146, 24, 60, 60 );
+
+	m_modInvertCheckBox = new LedCheckBox( tr( "Invert" ), m_modGroupBox,
+										   tr( "Invert modulation direction" ) );
+	m_modInvertCheckBox->setModel( &m_modInvertModel );
+	m_modInvertCheckBox->setGeometry( 14, 68, 90, 20 );
+
 	// Buttons
 	auto buttons = new QWidget(this);
-	buttons->setGeometry( 8, 240, 240, 32 );
+	buttons->setGeometry( 8, 344, 240, 32 );
 
 	auto btn_layout = new QHBoxLayout(buttons);
 	btn_layout->setSpacing( 0 );
@@ -232,7 +258,7 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	btn_layout->addWidget( cancel_btn );
 	btn_layout->addSpacing( 10 );
 
-	setFixedSize( 256, 280 );
+	setFixedSize( 256, 392 );
 
 	// Crazy MIDI View stuff
 	
@@ -275,6 +301,16 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	{
 		m_midiGroupBox->model()->setValue( true );
 	}
+
+	// Prefill per-target modulation shaping from the existing connection
+	if( cc )
+	{
+		m_modAmountModel.setValue( cc->modAmount() );
+		m_modPhaseModel.setValue( cc->modPhase() );
+		m_modSpeedModel.setValue( cc->modSpeed() );
+		m_modInvertModel.setValue( cc->modInvert() );
+	}
+	updateModulationEnabled();
 
 	show();
 }
@@ -374,6 +410,7 @@ void ControllerConnectionDialog::midiToggled()
 		}
 	}
 	m_midiAutoDetect.setValue( enabled );
+	updateModulationEnabled();
 
 	m_midiChannelSpinBox->setEnabled( enabled );
 	m_midiControllerSpinBox->setEnabled( enabled );
@@ -399,6 +436,40 @@ void ControllerConnectionDialog::userSelected()
 {
 	m_userGroupBox->model()->setValue( 1 );
 	userToggled();
+	updateModulationEnabled();
+}
+
+
+
+
+void ControllerConnectionDialog::updateModulationEnabled()
+{
+	// Phase and speed shaping only make sense for periodic controllers
+	// (e.g. LFO); they are disabled for MIDI and other event sources.
+	Controller * sel = nullptr;
+	if( m_midiGroupBox->model()->value() )
+	{
+		sel = nullptr; // MIDI controllers are not periodic
+	}
+	else if( m_userGroupBox->model()->value() && Engine::getSong() &&
+		!Engine::getSong()->controllers().empty() )
+	{
+		const int idx = m_userController->model()->value();
+		const auto & ctrls = Engine::getSong()->controllers();
+		if( idx >= 0 && idx < static_cast<int>( ctrls.size() ) )
+		{
+			sel = ctrls[idx];
+		}
+	}
+	else if( m_targetModel && m_targetModel->controllerConnection() &&
+			 m_targetModel->controllerConnection()->getController() )
+	{
+		sel = m_targetModel->controllerConnection()->getController();
+	}
+
+	const bool periodic = sel && sel->supportsPhaseModulation();
+	m_modPhaseKnob->setEnabled( periodic );
+	m_modSpeedKnob->setEnabled( periodic );
 }
 
 

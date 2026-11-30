@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.0.0] - Unreleased
+
+> Per-target modulation shaping: one controller (e.g. an LFO) can now drive many knobs/sliders, each with its own amount, phase offset, speed multiplier and inversion — Ableton/Bitwig-style modulation routing.
+
+### Added
+- **MODULATION section in the controller-link dialog:** Right-clicking any automatable knob/slider/fader and choosing "Link to controller" now shows a MODULATION group with three knobs and a checkbox: **Amount** (0–400%, deviation scaled around the mid value; 100% = previous behavior), **Phase** (0–360° waveform offset), **Speed** (0.01–16× rate multiplier) and **Invert** (flips modulation direction). Phase and Speed are enabled only for periodic controllers (LFO); they stay disabled for MIDI/event sources. Amount and Invert work for every controller type.
+- **Per-target LFO evolution:** For LFO controllers with non-default phase/speed, each connection evaluates the waveform at its own phase — derived from song position for synced LFOs (seek/playback-position jumps stay sample-accurate) or accumulated locally for free-running LFOs. This lets a single LFO move e.g. one pan left while another pan moves right at half strength and a different rate.
+- **Serialization:** The shaping parameters persist in project files as `mod_amount`/`mod_phase`/`mod_speed`/`mod_invert` attributes on each `<connection>` element; old projects without them load with defaults (100%, 0°, 1×, off).
+
+### Notes
+- Default settings (100% / 0° / 1× / off) are bit-identical to previous behavior — existing projects sound unchanged.
+- The LFO's own AMOUNT parameter may itself be automated; per-connection evaluation uses its scalar value in that case.
+- CPU cost is negligible: shaping is one multiply-add per sample per connection; per-connection LFO evaluation adds one oscillator sample per sample per shaped target.
+
+---
+
 ## [v10.0.0] - Unreleased
 
 > Continuation of the v9 development line. Focus: comprehensive undo coverage, gesture-based automation recording, global swing, and new piano-roll note transforms.

@@ -48,6 +48,7 @@ namespace gui
 
 class ComboBox;
 class GroupBox;
+class Knob;
 class TabWidget;
 class LcdSpinBox;
 class LedCheckBox;
@@ -66,6 +67,12 @@ public:
 	{
 		return m_controller;
 	}
+
+	// Per-target modulation shaping chosen in the MODULATION section
+	float modAmount() const { return m_modAmountModel.value(); }
+	float modPhase() const { return m_modPhaseModel.value(); }
+	float modSpeed() const { return m_modSpeedModel.value(); }
+	bool modInvert() const { return m_modInvertModel.value(); }
 
 public slots:
 //	void setSelection( const effectKey & _selection );
@@ -98,11 +105,24 @@ private:
 	TabWidget * m_mappingBox;
 	QLineEdit * m_mappingFunction;
 
+	// Modulation shaping (per-target)
+	GroupBox * m_modGroupBox;
+	Knob * m_modAmountKnob;
+	Knob * m_modPhaseKnob;
+	Knob * m_modSpeedKnob;
+	LedCheckBox * m_modInvertCheckBox;
+	FloatModel m_modAmountModel;
+	FloatModel m_modPhaseModel;
+	FloatModel m_modSpeedModel;
+	BoolModel m_modInvertModel;
+
 	Controller * m_controller;
 	const AutomatableModel * m_targetModel;
 
 	// Temporary midiController
 	AutoDetectMidiController * m_midiController;
+
+	void updateModulationEnabled();
 } ;
 
 

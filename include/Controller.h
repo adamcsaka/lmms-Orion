@@ -74,6 +74,16 @@ public:
 	// The per-controller get-value-in-buffers function
 	virtual ValueBuffer * valueBuffer();
 
+	// Phase-modulation support: connections may evaluate the controller's
+	// waveform at their own phase/speed (used by LfoController).
+	virtual bool supportsPhaseModulation() const { return false; }
+	// Output value (0..1) of the waveform at the given phase fraction [0,1).
+	virtual float valueAtPhase( float /*phase*/ ) const { return 0.5f; }
+	// Samples per full waveform cycle at 1x speed.
+	virtual float samplesPerCycle() const { return 1.0f; }
+	virtual float currentPhase() const { return 0.0f; }
+	virtual bool isFreeRunning() const { return false; }
+
 	inline bool isSampleExact() const
 	{
 		return m_sampleExact;

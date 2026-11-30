@@ -67,6 +67,13 @@ public:
 	void setCustomWave(const std::vector<float>& samples);
 	std::shared_ptr<const SampleBuffer> userDefSampleBuffer() const { return m_userDefSampleBuffer; }
 
+	// Phase-modulation support for per-connection phase/speed
+	bool supportsPhaseModulation() const override { return true; }
+	float valueAtPhase( float phase ) const override;
+	float samplesPerCycle() const override { return m_duration; }
+	float currentPhase() const override { return m_currentPhase; }
+	bool isFreeRunning() const override { return m_freeRunModel.value(); }
+
 
 public slots:
 	gui::ControllerDialog * createDialog( QWidget * _parent ) override;

@@ -70,13 +70,24 @@ public:
 
 	float currentValue( int _offset )
 	{
-		return m_controller->currentValue( _offset );
+		ensureShapedBuffer();
+		return m_shapedBuffer.values()[ _offset ];
 	}
-	
+
 	ValueBuffer * valueBuffer()
 	{
-		return m_controller->valueBuffer();
+		ensureShapedBuffer();
+		return &m_shapedBuffer;
 	}
+
+	// Per-connection modulation shaping (Ableton-style): amount scales the
+	// deviation around 0.5, invert flips it, phase/speed give periodic
+	// controllers (LFO) their own waveform evolution per target.
+	void setModulation( float amount, float phaseDeg, float speed, bool invert );
+	float modAmount() const { return m_modAmount; }
+	float modPhase() const { return m_modPhase; }
+	float modSpeed() const { return m_modSpeed; }
+	bool modInvert() const { return m_modInvert; }
 
 	inline void setTargetName( const QString & _name );
 
@@ -109,12 +120,22 @@ public slots:
 	void deleteConnection();
 
 protected:
+	void ensureShapedBuffer();
+
 	//virtual controllerDialog * createDialog( QWidget * _parent );
 	Controller * m_controller;
 	QString m_targetName;
 	int m_controllerId;
-	
+
 	bool m_ownsController;
+
+	ValueBuffer m_shapedBuffer;
+	long m_lastShapedPeriod;
+	float m_modAmount;
+	float m_modPhase;
+	float m_modSpeed;
+	bool m_modInvert;
+	float m_freePhase;
 
 	static ControllerConnectionVector s_connections;
 
