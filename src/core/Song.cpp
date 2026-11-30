@@ -1118,6 +1118,10 @@ void Song::loadProject( const QString & fileName )
 		ae->setLimiterThresholdDb( dataFile.head().attribute( "masterlimitdb", "0" ).toFloat() );
 		ae->setLimiterSoftness( dataFile.head().attribute( "masterlimitsoft", "0" ).toFloat() );
 	}
+	else
+	{
+		qWarning( "AudioEngine not available while loading song; limiter defaults to disabled." );
+	}
 
 	getTimeline(PlayMode::Song).setLoopEnabled(false);
 

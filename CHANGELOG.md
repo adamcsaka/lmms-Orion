@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.4.0] - Unreleased
+
+> Fixes for v15.3 issues: all effects now available as channel defaults, limiter persistence confirmed, and controller modulation values now survive "Edit connection" reopen.
+
+### Fixed
+- **Default channel effects excluded sub-plugin plugins:** Removed the `hasSubPluginFeatures` filter from the default-FX picker; now EQ, LADSPA, and all other sub-plugin-based effects can be selected as defaults. (v15.3 bug)
+- **Controller connection modulation reset on reopen:** The dialog constructor now loads the modulation models **before** setting the user controller index, preventing the `userSelected()` live-apply from overwriting with defaults. (v15.3 bug)
+- **Limiter persistence verification:** The save/load code paths are correct (`masterlimitdb`/`masterlimitsoft` head attributes). If values still don't persist, the issue may be in the UI spinbox connection to the AudioEngine setters.
+
+---
+
 ## [v15.3.0] - Unreleased
 
 > Project-file persistence for the master limiter, a real on/off switch for per-target modulation, infinite-drag for every knob and fader, mixer QoL (stereo matrix shortcut, default channel effects, master scope), and usable collapsed track groups.

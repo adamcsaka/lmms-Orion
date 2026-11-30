@@ -332,6 +332,23 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 		m_midiGroupBox->model()->setValue( true );
 	}
 
+	// Prefill per-target modulation shaping from the existing connection
+	// BEFORE we set the user controller index, because setValue() triggers
+	// userSelected() which would apply uninitialized shaping.
+	if( cc )
+	{
+		m_modAmountModel.setValue( cc->modAmount() );
+		m_modPhaseModel.setValue( cc->modPhase() );
+		m_modSpeedModel.setValue( cc->modSpeed() );
+		m_modBaseModel.setValue( cc->modBase() );
+		m_modInvertModel.setValue( cc->modInvert() );
+		m_modGroupBox->model()->setValue( cc->modEnabled() );
+	}
+	else
+	{
+		m_modGroupBox->model()->setValue( true );
+	}
+
 	// Snapshot the pre-dialog connection state so Cancel can restore it
 	// after a live-applied user-controller selection.
 	if( m_targetModel )
@@ -350,20 +367,42 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 		}
 	}
 
-	// Prefill per-target modulation shaping from the existing connection
-	if( cc )
+	// Now set the controller selection, which may trigger userSelected().
+	// The modulation models are already prefilled, so the live-apply
+	// will use the correct stored values instead of defaults.
+	if( m_targetModel )
 	{
-		m_modAmountModel.setValue( cc->modAmount() );
-		m_modPhaseModel.setValue( cc->modPhase() );
-		m_modSpeedModel.setValue( cc->modSpeed() );
-		m_modBaseModel.setValue( cc->modBase() );
-		m_modInvertModel.setValue( cc->modInvert() );
-		m_modGroupBox->model()->setValue( cc->modEnabled() );
+		cc = m_targetModel->controllerConnection();
+
+		if( cc && cc->getController()->type() != Controller::ControllerType::Dummy && Engine::getSong() )
+		{
+			if ( cc->getController()->type() == Controller::ControllerType::Midi )
+			{
+				m_midiGroupBox->model()->setValue( true );
+				// ensure controller is created
+				midiToggled();
+
+				auto cont = (MidiController*)(cc->getController());
+				m_midiChannelSpinBox->model()->setValue( cont->m_midiPort.inputChannel() );
+				m_midiControllerSpinBox->model()->setValue( cont->m_midiPort.inputController() );
+
+				m_midiController->subscribeReadablePorts( static_cast<MidiController*>( cc->getController() )->m_midiPort.readablePorts() );
+			}
+			else
+			{
+				auto& controllers = Engine::getSong()->controllers();
+				auto it = std::find(controllers.begin(), controllers.end(), cc->getController());
+
+				if (it != controllers.end())
+				{
+					int idx = std::distance(controllers.begin(), it);
+					m_userGroupBox->model()->setValue( true );
+					m_userController->model()->setValue( idx );
+				}
+			}
+		}
 	}
-	else
-	{
-		m_modGroupBox->model()->setValue( true );
-	}
+
 	updateModulationEnabled();
 
 	show();

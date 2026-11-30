@@ -660,10 +660,14 @@ void MixerView::configureDefaultEffects()
 	QStringList displayNames;
 	for( const auto& info : getPluginFactory()->pluginInfos() )
 	{
-		if( info.type != Plugin::Type::Effect || info.hasSubPluginFeatures )
+		if( info.type != Plugin::Type::Effect )
 		{
 			continue;
 		}
+		// Include sub-plugin-featured effects as well; the config dialog
+		// stores the plugin's internalName and Mixer::createChannel uses
+		// Effect::instantiate which resolves the correct sub-plugin key
+		// if needed.
 		internalNames << info.internalName;
 		displayNames << info.displayName;
 	}
