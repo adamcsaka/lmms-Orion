@@ -32,6 +32,7 @@
 #include "MainWindow.h"
 #include "AudioEngine.h"
 #include "Engine.h"
+#include "Mixer.h"
 #include "Song.h"
 #include "embed.h"
 
@@ -44,6 +45,7 @@ Oscilloscope::Oscilloscope( QWidget * _p ) :
 	m_background( embed::getIconPixmap( "output_graph" ) ),
 	m_points( new QPointF[Engine::audioEngine()->framesPerPeriod()] ),
 	m_active( false ),
+	m_scopeChannel( 0 ),
 	m_leftChannelColor(71, 253, 133),
 	m_rightChannelColor(71, 253, 133),
 	m_otherChannelsColor(71, 253, 133),
@@ -73,11 +75,36 @@ Oscilloscope::~Oscilloscope()
 
 
 
+void Oscilloscope::setScopeChannel( int channel )
+{
+	if( m_scopeChannel == channel ) { return; }
+	m_scopeChannel = channel;
+	update();
+}
+
+
 void Oscilloscope::updateAudioBuffer(const SampleFrame* buffer)
 {
 	if( !Engine::getSong()->isExporting() )
 	{
 		const f_cnt_t frames = Engine::audioEngine()->framesPerPeriod();
+		if( m_scopeChannel > 0 )
+		{
+			// Channel mode: pull this period's published buffer from the
+			// selected mixer channel instead of the master output buffer.
+			Mixer* mixer = Engine::mixer();
+			MixerChannel* channel = mixer != nullptr && m_scopeChannel < mixer->numChannels()
+				? mixer->mixerChannel( m_scopeChannel ) : nullptr;
+			if( channel != nullptr )
+			{
+				channel->copyScopeBuffer( m_buffer, frames );
+			}
+			else
+			{
+				zeroSampleFrames( m_buffer, frames );
+			}
+			return;
+		}
 		memcpy(m_buffer, buffer, sizeof(SampleFrame) * frames);
 	}
 }

@@ -25,17 +25,20 @@
 #include "Mixer.h"
 
 #include <QDomElement>
+#include <QMutexLocker>
 
 #include "AudioEngine.h"
 #include "AudioEngineWorkerThread.h"
 #include "ConfigManager.h"
 #include "Effect.h"
+#include "Engine.h"
 #include "Mixer.h"
 #include "Song.h"
 
 #include "InstrumentTrack.h"
 #include "MixHelpers.h"
 #include "PatternStore.h"
+#include "PluginFactory.h"
 #include "panning.h"
 #include "SampleTrack.h"
 #include "TrackContainer.h" // For TrackContainer::TrackList typedef
@@ -76,7 +79,9 @@ MixerChannel::MixerChannel( int idx, Model * _parent ) :
 	m_lock(),
 	m_queued( false ),
 	m_dependenciesMet(0),
-	m_channelIndex(idx)
+	m_channelIndex(idx),
+	m_scopeLeft(Engine::audioEngine()->framesPerPeriod()),
+	m_scopeRight(Engine::audioEngine()->framesPerPeriod())
 {
 	m_buffer.allocateInterleavedBuffer();
 	m_panModel.setCenterValue( DefaultPanning );
@@ -264,8 +269,58 @@ void MixerChannel::doProcessing()
 		m_peakLeft = m_peakRight = 0.0f;
 	}
 
+	// publish the post-FX signal for the GUI oscilloscope when this
+	// channel is the selected scope source
+	if( Engine::mixer()->scopeChannelIndex() == m_channelIndex )
+	{
+		const f_cnt_t frames = m_buffer.frames();
+		auto chans = m_buffer.groupBuffers( 0 );
+		const ch_cnt_t nch = chans.channels();
+		const f_cnt_t n = std::min<f_cnt_t>( frames,
+			static_cast<f_cnt_t>( m_scopeLeft.size() ) );
+		QMutexLocker lock( &m_scopeMutex );
+		if( m_muted || nch == 0 )
+		{
+			std::fill( m_scopeLeft.begin(), m_scopeLeft.end(), 0.0f );
+			std::fill( m_scopeRight.begin(), m_scopeRight.end(), 0.0f );
+		}
+		else
+		{
+			std::copy_n( chans.buffer( 0 ).data(), n, m_scopeLeft.data() );
+			if( nch > 1 )
+			{
+				std::copy_n( chans.buffer( 1 ).data(), n, m_scopeRight.data() );
+			}
+			else
+			{
+				std::copy_n( m_scopeLeft.data(), n, m_scopeRight.data() );
+			}
+			for( f_cnt_t i = n; i < static_cast<f_cnt_t>( m_scopeLeft.size() ); ++i )
+			{
+				m_scopeLeft[i] = m_scopeRight[i] = 0.0f;
+			}
+		}
+	}
+
 	// increment dependency counter of all receivers
 	processed();
+}
+
+
+void MixerChannel::copyScopeBuffer( SampleFrame* dst, f_cnt_t frames ) const
+{
+	QMutexLocker lock( &m_scopeMutex );
+	const f_cnt_t n = std::min<f_cnt_t>( frames,
+		static_cast<f_cnt_t>( m_scopeLeft.size() ) );
+	for( f_cnt_t i = 0; i < n; ++i )
+	{
+		dst[i][0] = m_scopeLeft[i];
+		dst[i][1] = m_scopeRight[i];
+	}
+	for( f_cnt_t i = n; i < frames; ++i )
+	{
+		dst[i] = SampleFrame{};
+	}
 }
 
 
@@ -308,16 +363,26 @@ int Mixer::createChannel()
 	clearChannel( index );
 
 	// Auto-insert the user's default channel effects (mixer/defaultfx).
-	// Skipped for the master channel, during project load, and when no
-	// defaults are configured. Channel duplication is unaffected because
-	// the fx chain is overwritten by the clone afterwards.
-	if( index > 0 && !( Engine::getSong() && Engine::getSong()->isLoadingProject() ) )
+	// Only runs for user-created channels in a loaded project context:
+	// skipped for the master channel, while a project is loading (or no
+	// song exists yet), and when no defaults are configured.
+	if( index > 0 && Engine::getSong() && !Engine::getSong()->isLoadingProject() )
 	{
 		const QStringList defaults = ConfigManager::inst()
 				->value( "mixer", "defaultfx" )
 				.split( ';', Qt::SkipEmptyParts );
 		for( const QString& name : defaults )
 		{
+			// Only standalone insertable effects: plugins with sub-plugin
+			// features (VST/LV2/Carla/...) need a SubPluginFeatures::Key at
+			// instantiation and nullptr crashes inside lmms_plugin_main.
+			const auto& info = getPluginFactory()->pluginInfo( name.toUtf8() );
+			if( info.isNull() || info.type != Plugin::Type::Effect
+				|| info.hasSubPluginFeatures || info.descriptor == nullptr )
+			{
+				continue;
+			}
+
 			Effect* fx = Effect::instantiate( name, &m_mixerChannels[index]->m_fxChain, nullptr );
 			if( fx != nullptr && fx->isOkay() )
 			{

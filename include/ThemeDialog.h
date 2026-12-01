@@ -33,6 +33,7 @@
 #include "lmms_export.h"
 
 class QGridLayout;
+class QListWidget;
 
 namespace lmms::gui
 {
@@ -58,10 +59,13 @@ private slots:
 	void onResetToDefault();
 	void onApplyProjectThemesToggled(bool checked);
 	void onRandomizeAllColors();
+	void onEditShortcut();
+	void onRemoveShortcut();
 
 private:
 	void updateSwatches();
 	void populatePresets();
+	void refreshShortcutsList();
 	void addColorRow(const QString& label, const QString& key);
 	void formatSwatch(QPushButton* btn, const QString& hex);
 	void randomizeThemeColor(const QString& key);
@@ -81,6 +85,7 @@ private:
 	QVector<QPair<QString, QPushButton*>> m_elementStyleBtns;
 	QCheckBox* m_saveWithProjectCheck;
 	QCheckBox* m_applyProjectThemesCheck;
+	QListWidget* m_shortcutsList = nullptr;
 };
 
 } // namespace lmms::gui

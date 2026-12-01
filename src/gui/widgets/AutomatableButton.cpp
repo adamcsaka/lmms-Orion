@@ -28,6 +28,8 @@
 #include <QMouseEvent>
 
 #include "CaptionMenu.h"
+#include "ControlShortcutDialog.h"
+#include "ControlShortcuts.h"
 #include "StringPairDrag.h"
 #include "KeyboardShortcuts.h"
 
@@ -42,6 +44,7 @@ AutomatableButton::AutomatableButton( QWidget * _parent,
 	m_group( nullptr )
 {
 	setWindowTitle( _name );
+	controlShortcuts()->registerTarget( this );
 	doConnections();
 	setFocusPolicy( Qt::NoFocus );
 }
@@ -95,12 +98,24 @@ void AutomatableButton::contextMenuEvent( QContextMenuEvent * _me )
 	{
 		CaptionMenu contextMenu( m_group->model()->displayName() );
 		m_group->addDefaultActions( &contextMenu );
+		contextMenu.addSeparator();
+		auto* shortcutAction = contextMenu.addAction( tr( "Keyboard shortcut…" ) );
+		connect( shortcutAction, &QAction::triggered, this, [this]() {
+			ControlShortcutDialog dlg( m_group, this );
+			dlg.exec();
+		} );
 		contextMenu.exec( QCursor::pos() );
 	}
 	else
 	{
 		CaptionMenu contextMenu( model()->displayName() );
 		addDefaultActions( &contextMenu );
+		contextMenu.addSeparator();
+		auto* shortcutAction = contextMenu.addAction( tr( "Keyboard shortcut…" ) );
+		connect( shortcutAction, &QAction::triggered, this, [this]() {
+			ControlShortcutDialog dlg( this, this );
+			dlg.exec();
+		} );
 		contextMenu.exec( QCursor::pos() );
 	}
 
@@ -194,6 +209,7 @@ AutomatableButtonGroup::AutomatableButtonGroup( QWidget * _parent,
 {
 	hide();
 	setWindowTitle( _name );
+	controlShortcuts()->registerTarget( this );
 }
 
 

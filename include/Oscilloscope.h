@@ -55,6 +55,10 @@ public:
 
 	void setActive( bool _active );
 
+	// Selects which mixer channel feeds the scope: <= 0 shows the final
+	// master output, > 0 shows that MixerChannel's post-FX signal.
+	void setScopeChannel( int channel );
+
 	QColor const & leftChannelColor() const;
 	void setLeftChannelColor(QColor const & leftChannelColor);
 
@@ -85,6 +89,7 @@ private:
 
 	SampleFrame* m_buffer;
 	bool m_active;
+	int m_scopeChannel;
 
 	QColor m_leftChannelColor;
 	QColor m_rightChannelColor;

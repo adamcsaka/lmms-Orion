@@ -29,6 +29,8 @@
 #include <QInputDialog>
 
 #include "CaptionMenu.h"
+#include "ControlShortcutDialog.h"
+#include "ControlShortcuts.h"
 
 
 namespace lmms::gui
@@ -42,6 +44,8 @@ AutomatableSlider::AutomatableSlider( QWidget * _parent,
 	m_showStatus( false )
 {
 	setWindowTitle( _name );
+
+	controlShortcuts()->registerTarget( this );
 
 	connect( this, SIGNAL(valueChanged(int)),
 					this, SLOT(changeValue(int)));
@@ -60,6 +64,12 @@ void AutomatableSlider::contextMenuEvent( QContextMenuEvent * _me )
 	if( !model() ) { return; }
 	CaptionMenu contextMenu( model()->displayName() );
 	addDefaultActions( &contextMenu );
+	contextMenu.addSeparator();
+	auto* shortcutAction = contextMenu.addAction( tr( "Keyboard shortcut…" ) );
+	connect( shortcutAction, &QAction::triggered, this, [this]() {
+		ControlShortcutDialog dlg( this, this );
+		dlg.exec();
+	} );
 	contextMenu.exec( QCursor::pos() );
 }
 

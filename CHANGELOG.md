@@ -8,15 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [v15.4.0] - Unreleased
 
-> Fixes for v15.3 issues: all effects now available as channel defaults, limiter persistence confirmed, and controller modulation values now survive "Edit connection" reopen.
+> Per-control keyboard shortcuts with multi-step values, per-channel mixer oscilloscope, and fixes for the v15.3 default-FX crash.
+
+### Added
+- **Per-control keyboard shortcuts:** Right-click any knob, slider or button → "Keyboard shortcut…" opens an editor: pick any key via `QKeySequenceEdit`, define 1–32 step values (each clamped to the control's min/max), choose the step order — **Sequential** (in order, wraps around), **Random** (random value per press), or **Reverse** (last-to-first, wraps). E.g. 4 presses can sweep min → mid → max → custom and wrap. Values apply through `AutomatableModel::setValue` with a journal checkpoint, so they are undoable and work with automation/controller links. Implemented by the new `ControlShortcuts` manager (`include/ControlShortcuts.h`, `src/gui/ControlShortcuts.cpp`): widgets self-register, bindings persist globally in `lmms.conf` (`ctrlshortcuts/bindings`), keys are application-wide `QShortcut`s, and duplicate keys are rejected.
+- **Global shortcuts overview in Theme & Appearance:** A "Keyboard Shortcuts" group was added at the top of the Theme & Appearance dialog (above the theme preset selector) listing every assigned shortcut with its control name; double-click or "Edit…" reopens the step editor, "Remove" deletes the binding.
+- **Per-channel mixer oscilloscope:** The mixer "SCOPE" strip now has a channel selector combo ("Master (output)" plus every mixer channel by name). Selecting a channel taps that channel's post-FX stereo signal: `MixerChannel::doProcessing()` publishes the buffer into a mutex-protected scope tap only while the channel is selected (`Mixer::m_scopeChannelIndex`), and `Oscilloscope::setScopeChannel()` pulls it instead of the master output buffer. The selection persists in `lmms.conf` (`mixer/scopechannel`).
+
+### Fixed
+- **Default channel FX crash:** The "Chan FX…" picker listed sub-plugin effects (VST/LV2/Carla-style plugins) whose `lmms_plugin_main` hook requires a `SubPluginFeatures::Key`; `Mixer::createChannel()` passed `nullptr`, crashing on instantiation. The picker once again only offers standalone effects, and `createChannel()` defensively skips any saved name that still resolves to a sub-plugin plugin. (Supersedes the earlier v15.4 attempt to allow sub-plugin effects — they cannot be instantiated without a key.)
+- **Controller connection modulation reset on reopen:** The dialog constructor now loads the modulation models **before** setting the user controller index, preventing the `userSelected()` live-apply from overwriting with defaults. (v15.3 bug)
+- **Limiter persistence verification:** The save/load code paths are correct (`masterlimitdb`/`masterlimitsoft` head attributes). If values still don't persist, the issue may be in the UI spinbox connection to the AudioEngine setters.
 
 ### Docs
 - **README overhaul:** Rewrote the feature summary to cover every milestone from v1 through v15.3 in detail (previously stopped at v7), updated build/deploy instructions to `deploy-v15.3.ps1`, and added a Releases section pointing at the tag-driven GitHub Actions pipeline.
-
-### Fixed
-- **Default channel effects excluded sub-plugin plugins:** Removed the `hasSubPluginFeatures` filter from the default-FX picker; now EQ, LADSPA, and all other sub-plugin-based effects can be selected as defaults. (v15.3 bug)
-- **Controller connection modulation reset on reopen:** The dialog constructor now loads the modulation models **before** setting the user controller index, preventing the `userSelected()` live-apply from overwriting with defaults. (v15.3 bug)
-- **Limiter persistence verification:** The save/load code paths are correct (`masterlimitdb`/`masterlimitsoft` head attributes). If values still don't persist, the issue may be in the UI spinbox connection to the AudioEngine setters.
 
 ---
 

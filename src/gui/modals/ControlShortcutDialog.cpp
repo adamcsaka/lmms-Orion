@@ -1,0 +1,300 @@
+/*
+ * ControlShortcutDialog.cpp - editor for per-control keyboard shortcuts
+ *
+ * This file is part of LMMS - https://lmms.io
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public
+ * License as published by the Free Software Foundation; either
+ * version 2 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public
+ * License along with this program (see COPYING); if not, write to the
+ * Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
+ * Boston, MA 02110-1301 USA.
+ *
+ */
+
+#include "ControlShortcutDialog.h"
+
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QKeySequenceEdit>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+#include "AutomatableModel.h"
+#include "ControlShortcuts.h"
+#include "embed.h"
+
+
+namespace lmms::gui
+{
+
+
+ControlShortcutDialog::ControlShortcutDialog( QWidget* target, QWidget* parent ) :
+	QDialog( parent )
+{
+	QString label;
+	float minV = 0.0f;
+	float maxV = 0.0f;
+
+	QString id;
+	ControlShortcuts::Binding existing;
+	const ControlShortcuts::Binding* existingPtr = nullptr;
+
+	if( target != nullptr )
+	{
+		id = controlShortcuts()->targetIdFor( target );
+		if( AutomatableModel* model = controlShortcuts()->modelFor( target ) )
+		{
+			label = model->displayName();
+			minV = model->minValue<float>();
+			maxV = model->maxValue<float>();
+		}
+		if( controlShortcuts()->bindingForId( id, &existing ) )
+		{
+			existingPtr = &existing;
+			if( label.isEmpty() ) { label = existing.label; }
+			if( minV == maxV && !existing.values.isEmpty() )
+			{
+				minV = existing.minValue;
+				maxV = existing.maxValue;
+			}
+		}
+	}
+
+	init( id, label, minV, maxV, existingPtr );
+}
+
+
+ControlShortcutDialog::ControlShortcutDialog( const QString& targetId, QWidget* parent ) :
+	QDialog( parent )
+{
+	ControlShortcuts::Binding existing;
+	const ControlShortcuts::Binding* existingPtr = nullptr;
+	QString label;
+	float minV = 0.0f;
+	float maxV = 0.0f;
+
+	if( controlShortcuts()->bindingForId( targetId, &existing ) )
+	{
+		existingPtr = &existing;
+		label = existing.label;
+		minV = existing.minValue;
+		maxV = existing.maxValue;
+	}
+	else
+	{
+		label = targetId.section( QLatin1Char( '/' ), -1 );
+	}
+
+	init( targetId, label, minV, maxV, existingPtr );
+}
+
+
+void ControlShortcutDialog::init( const QString& targetId, const QString& label,
+	float minValue, float maxValue, const ControlShortcuts::Binding* existing )
+{
+	m_targetId = targetId;
+	m_label = label;
+	m_minValue = minValue;
+	m_maxValue = maxValue;
+	m_hadExisting = existing != nullptr;
+
+	setWindowTitle( tr( "Keyboard shortcut" ) );
+	setWindowIcon( embed::getIconPixmap( "colorize" ) );
+	setMinimumWidth( 420 );
+
+	auto* mainLayout = new QVBoxLayout( this );
+
+	auto* infoLabel = new QLabel(
+		tr( "Control: %1" ).arg( label.isEmpty() ? m_targetId : label ), this );
+	infoLabel->setStyleSheet( QStringLiteral( "font-weight: bold;" ) );
+	mainLayout->addWidget( infoLabel );
+
+	auto* form = new QFormLayout;
+
+	m_keyEdit = new QKeySequenceEdit( this );
+	if( existing != nullptr )
+	{
+		m_keyEdit->setKeySequence( QKeySequence( existing->keySequence ) );
+	}
+	form->addRow( tr( "Shortcut key:" ), m_keyEdit );
+
+	m_stepsSpin = new QSpinBox( this );
+	m_stepsSpin->setRange( 1, 32 );
+	m_stepsSpin->setValue( existing != nullptr ? qMax( 1, existing->values.size() ) : 2 );
+	connect( m_stepsSpin, QOverload<int>::of( &QSpinBox::valueChanged ),
+		this, &ControlShortcutDialog::onStepsChanged );
+	form->addRow( tr( "Steps:" ), m_stepsSpin );
+
+	m_modeCombo = new QComboBox( this );
+	m_modeCombo->addItem( tr( "Sequential (in order, wraps around)" ),
+		static_cast<int>( ControlShortcuts::StepMode::Sequential ) );
+	m_modeCombo->addItem( tr( "Random (random value each press)" ),
+		static_cast<int>( ControlShortcuts::StepMode::Random ) );
+	m_modeCombo->addItem( tr( "Reverse (last to first, wraps around)" ),
+		static_cast<int>( ControlShortcuts::StepMode::Reverse ) );
+	if( existing != nullptr )
+	{
+		m_modeCombo->setCurrentIndex( m_modeCombo->findData(
+			static_cast<int>( existing->mode ) ) );
+	}
+	form->addRow( tr( "Step order:" ), m_modeCombo );
+
+	mainLayout->addLayout( form );
+
+	auto* stepsGroup = new QGroupBox( tr( "Step values (pressed %1 times = one full cycle)" )
+		.arg( m_stepsSpin->value() ), this );
+	auto* stepsLayout = new QVBoxLayout( stepsGroup );
+	m_stepsContainer = stepsGroup;
+	m_stepsLayout = stepsLayout;
+
+	auto* scroll = new QScrollArea( this );
+	scroll->setWidget( stepsGroup );
+	scroll->setWidgetResizable( true );
+	scroll->setFrameShape( QFrame::NoFrame );
+	scroll->setMaximumHeight( 220 );
+	mainLayout->addWidget( scroll, 1 );
+
+	auto* fillBtn = new QPushButton( tr( "Fill evenly from min to max" ), this );
+	fillBtn->setToolTip( tr( "Distribute the step values linearly between the control's minimum and maximum" ) );
+	connect( fillBtn, &QPushButton::clicked, this, &ControlShortcutDialog::onFillEvenly );
+	mainLayout->addWidget( fillBtn );
+
+	auto* buttons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this );
+	if( m_hadExisting )
+	{
+		auto* removeBtn = buttons->addButton( tr( "Remove shortcut" ), QDialogButtonBox::DestructiveRole );
+		connect( removeBtn, &QPushButton::clicked, this, &ControlShortcutDialog::onRemove );
+	}
+	connect( buttons, &QDialogButtonBox::accepted, this, &ControlShortcutDialog::accept );
+	connect( buttons, &QDialogButtonBox::rejected, this, &QDialog::reject );
+	mainLayout->addWidget( buttons );
+
+	rebuildValueRows();
+}
+
+
+void ControlShortcutDialog::rebuildValueRows()
+{
+	// clear old rows
+	while( QLayoutItem* item = m_stepsLayout->takeAt( 0 ) )
+	{
+		if( QWidget* w = item->widget() ) { w->deleteLater(); }
+		delete item;
+	}
+	m_valueSpins.clear();
+
+	const int count = m_stepsSpin->value();
+	const int decimals = ( m_maxValue - m_minValue ) < 2.0f ? 4 : 3;
+
+	ControlShortcuts::Binding existing;
+	const bool hasExisting = controlShortcuts()->bindingForId( m_targetId, &existing );
+
+	for( int i = 0; i < count; ++i )
+	{
+		auto* row = new QWidget( m_stepsContainer );
+		auto* rowLayout = new QHBoxLayout( row );
+		rowLayout->setContentsMargins( 0, 0, 0, 0 );
+		rowLayout->addWidget( new QLabel( tr( "Step %1:" ).arg( i + 1 ), row ) );
+
+		auto* spin = new QDoubleSpinBox( row );
+		spin->setRange( m_minValue, m_maxValue );
+		spin->setDecimals( decimals );
+		spin->setSingleStep( ( m_maxValue - m_minValue ) / 100.0 );
+		spin->setKeyboardTracking( false );
+
+		float value = m_minValue;
+		if( hasExisting && i < existing.values.size() )
+		{
+			value = existing.values[i];
+		}
+		else if( count > 1 )
+		{
+			value = m_minValue + ( m_maxValue - m_minValue ) * i / ( count - 1 );
+		}
+		spin->setValue( value );
+
+		rowLayout->addWidget( spin, 1 );
+		m_stepsLayout->addWidget( row );
+		m_valueSpins << spin;
+	}
+}
+
+
+void ControlShortcutDialog::onStepsChanged( int count )
+{
+	Q_UNUSED( count )
+	rebuildValueRows();
+	m_stepsContainer->setTitle( tr( "Step values (pressed %1 times = one full cycle)" )
+		.arg( m_stepsSpin->value() ) );
+}
+
+
+void ControlShortcutDialog::onFillEvenly()
+{
+	const int count = m_valueSpins.size();
+	for( int i = 0; i < count; ++i )
+	{
+		const float v = count > 1
+			? m_minValue + ( m_maxValue - m_minValue ) * i / ( count - 1 )
+			: ( m_minValue + m_maxValue ) * 0.5f;
+		m_valueSpins[i]->setValue( v );
+	}
+}
+
+
+void ControlShortcutDialog::onRemove()
+{
+	controlShortcuts()->removeBindingForId( m_targetId );
+	done( QDialog::Accepted );
+}
+
+
+void ControlShortcutDialog::accept()
+{
+	const QString key = m_keyEdit->keySequence().toString();
+	if( key.isEmpty() )
+	{
+		controlShortcuts()->removeBindingForId( m_targetId );
+		done( QDialog::Accepted );
+		return;
+	}
+
+	QVector<float> values;
+	for( auto* spin : m_valueSpins )
+	{
+		values << static_cast<float>( spin->value() );
+	}
+
+	const auto mode = static_cast<ControlShortcuts::StepMode>(
+		m_modeCombo->currentData().toInt() );
+
+	if( !controlShortcuts()->setBindingForId( m_targetId, m_label,
+			m_minValue, m_maxValue, key, values, mode ) )
+	{
+		QMessageBox::warning( this, tr( "Shortcut conflict" ),
+			tr( "This key combination is already assigned to another control." ) );
+		return;
+	}
+
+	done( QDialog::Accepted );
+}
+
+
+} // namespace lmms::gui

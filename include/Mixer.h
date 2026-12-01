@@ -77,6 +77,11 @@ public:
 
 	bool isMaster() { return m_channelIndex == 0; }
 
+	// Copies this channel's latest post-FX stereo signal into dst (GUI
+	// oscilloscope tap). Only fresh while this channel is the mixer's
+	// selected scope source; contains the last published period otherwise.
+	void copyScopeBuffer( SampleFrame* dst, f_cnt_t frames ) const;
+
 	bool requiresProcessing() const override { return true; }
 	void unmuteForSolo();
 	void unmuteSenderForSolo();
@@ -93,6 +98,12 @@ private:
 	void doProcessing() override;
 	int m_channelIndex;
 	std::optional<QColor> m_color;
+
+	// GUI oscilloscope tap buffers (published from doProcessing on the
+	// audio thread while this channel is the selected scope source)
+	mutable QMutex m_scopeMutex;
+	std::vector<float> m_scopeLeft;
+	std::vector<float> m_scopeRight;
 };
 
 class MixerRoute : public QObject
@@ -213,11 +224,17 @@ public:
 		return m_mixerChannels.size();
 	}
 
+	// Which channel feeds the GUI oscilloscope: <= 0 means the final
+	// master output (AudioEngine buffer), > 0 a MixerChannel index.
+	void setScopeChannelIndex( int index ) { m_scopeChannelIndex.store( index ); }
+	int scopeChannelIndex() const { return m_scopeChannelIndex.load(); }
+
 	MixerRouteVector m_mixerRoutes;
 
 private:
 	// the mixer channels in the mixer. index 0 is always master.
 	std::vector<MixerChannel*> m_mixerChannels;
+	std::atomic<int> m_scopeChannelIndex{ -1 };
 
 	// make sure we have at least num channels
 	void allocateChannelsTo(int num);

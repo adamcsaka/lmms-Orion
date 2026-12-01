@@ -33,6 +33,7 @@
 
 class QDomDocument;  // IWYU pragma: keep
 class QDomElement;  // IWYU pragma: keep
+class QComboBox;
 class QHBoxLayout;
 class QStackedLayout;
 class QScrollArea;
@@ -129,8 +130,11 @@ private:
 	// Top strip: toggleable master oscilloscope + default-FX config button
 	QToolButton* m_scopeButton = nullptr;
 	class Oscilloscope* m_scope = nullptr;
+	QComboBox* m_scopeChannelCombo = nullptr;
 
 	void updateMaxChannelSelector();
+	void updateScopeChannelSelector();
+	void applyScopeChannelSelection();
 
 	friend class MixerChannelView;
 } ;

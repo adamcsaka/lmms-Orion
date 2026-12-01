@@ -38,6 +38,8 @@
 
 #include "lmms_math.h"
 #include "ConfigManager.h"
+#include "ControlShortcutDialog.h"
+#include "ControlShortcuts.h"
 #include "DeprecationHelper.h"
 #include "CaptionMenu.h"
 #include "ControllerConnection.h"
@@ -91,6 +93,8 @@ void FloatModelEditorBase::initUi(const QString & name)
 	setWindowTitle(name);
 
 	setFocusPolicy(Qt::ClickFocus);
+
+	controlShortcuts()->registerTarget( this );
 
 	doConnections();
 }
@@ -168,6 +172,12 @@ void FloatModelEditorBase::contextMenuEvent(QContextMenuEvent *)
 	contextMenu.addAction(QPixmap(),
 		model()->isScaleLogarithmic() ? tr("Set linear") : tr("Set logarithmic"),
 		this, SLOT(toggleScale()));
+	contextMenu.addSeparator();
+	auto* shortcutAction = contextMenu.addAction( tr("Keyboard shortcut…") );
+	connect( shortcutAction, &QAction::triggered, this, [this]() {
+		ControlShortcutDialog dlg( this, this );
+		dlg.exec();
+	} );
 	contextMenu.addSeparator();
 	contextMenu.exec(QCursor::pos());
 }

@@ -106,6 +106,14 @@ MixerView::MixerView(Mixer* mixer) :
 	m_scope->hide();
 	topLayout->addWidget(m_scope, 1);
 
+	m_scopeChannelCombo = new QComboBox{topBar};
+	m_scopeChannelCombo->setToolTip(tr("Oscilloscope source: master output or a mixer channel"));
+	m_scopeChannelCombo->setFocusPolicy(Qt::NoFocus);
+	m_scopeChannelCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+	connect(m_scopeChannelCombo, &QComboBox::currentIndexChanged,
+		this, &MixerView::applyScopeChannelSelection);
+	topLayout->addWidget(m_scopeChannelCombo);
+
 	auto fxDefaultsButton = new QToolButton{topBar};
 	fxDefaultsButton->setText(QStringLiteral("Chan FX…"));
 	fxDefaultsButton->setToolTip(tr("Choose up to 4 default effects inserted into every new mixer channel"));
@@ -207,6 +215,7 @@ MixerView::MixerView(Mixer* mixer) :
 
 	// Restore the oscilloscope toggle state from the last session.
 	m_scopeButton->setChecked( ConfigManager::inst()->value( "mixer", "showscope", "0" ).toInt() != 0 );
+	updateScopeChannelSelector();
 
 	auto* mainWindow = getGUI()->mainWindow();
 
@@ -242,6 +251,7 @@ int MixerView::addNewChannel()
 	updateMixerChannel(newChannelIndex);
 
 	updateMaxChannelSelector();
+	updateScopeChannelSelector();
 
 	return newChannelIndex;
 }
@@ -284,6 +294,7 @@ void MixerView::refreshDisplay()
 	}
 
 	updateMaxChannelSelector();
+	updateScopeChannelSelector();
 }
 
 
@@ -468,6 +479,7 @@ void MixerView::deleteChannel(int index)
 	setCurrentMixerChannel(selLine);
 
 	updateMaxChannelSelector();
+	updateScopeChannelSelector();
 }
 
 void MixerView::deleteUnusedChannels()
@@ -652,6 +664,47 @@ void MixerView::toggleScope(bool on)
 }
 
 
+void MixerView::updateScopeChannelSelector()
+{
+	if( m_scopeChannelCombo == nullptr ) { return; }
+
+	const int previous = ConfigManager::inst()->value( "mixer", "scopechannel", "0" ).toInt();
+
+	m_scopeChannelCombo->blockSignals( true );
+	m_scopeChannelCombo->clear();
+	m_scopeChannelCombo->addItem( tr( "Master (output)" ), 0 );
+
+	for( int i = 1; i < getMixer()->numChannels(); ++i )
+	{
+		MixerChannel* ch = getMixer()->mixerChannel( i );
+		QString name = ( ch != nullptr && !ch->m_name.isEmpty() )
+			? ch->m_name : tr( "Channel %1" ).arg( i );
+		m_scopeChannelCombo->addItem( QStringLiteral( "%1 — %2" ).arg( i ).arg( name ), i );
+	}
+
+	const int maxIndex = getMixer()->numChannels() - 1;
+	const int wanted = qBound( 0, previous, maxIndex );
+	const int row = m_scopeChannelCombo->findData( wanted );
+	m_scopeChannelCombo->setCurrentIndex( row >= 0 ? row : 0 );
+	m_scopeChannelCombo->blockSignals( false );
+
+	applyScopeChannelSelection();
+}
+
+
+void MixerView::applyScopeChannelSelection()
+{
+	if( m_scopeChannelCombo == nullptr || m_scope == nullptr ) { return; }
+
+	const int channel = m_scopeChannelCombo->currentData().toInt();
+	getMixer()->setScopeChannelIndex( channel );
+	m_scope->setScopeChannel( channel );
+
+	ConfigManager::inst()->setValue( "mixer", "scopechannel", QString::number( channel ) );
+	ConfigManager::inst()->saveConfigFile();
+}
+
+
 void MixerView::configureDefaultEffects()
 {
 	// Collect insertable effect plugins (skip sub-plugin-featured ones,
@@ -660,14 +713,14 @@ void MixerView::configureDefaultEffects()
 	QStringList displayNames;
 	for( const auto& info : getPluginFactory()->pluginInfos() )
 	{
-		if( info.type != Plugin::Type::Effect )
+		// Only standalone effects: plugins with sub-plugin features (VST,
+		// LV2, Carla, ...) require a SubPluginFeatures::Key at instantiation
+		// and Mixer::createChannel passes nullptr, which crashes inside the
+		// plugin's lmms_plugin_main hook.
+		if( info.type != Plugin::Type::Effect || info.hasSubPluginFeatures )
 		{
 			continue;
 		}
-		// Include sub-plugin-featured effects as well; the config dialog
-		// stores the plugin's internalName and Mixer::createChannel uses
-		// Effect::instantiate which resolves the correct sub-plugin key
-		// if needed.
 		internalNames << info.internalName;
 		displayNames << info.displayName;
 	}
