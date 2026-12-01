@@ -85,7 +85,10 @@ public:
 
 	//! All live registered targets that resolve to an AutomatableModel.
 	QList<TargetInfo> registeredTargets() const;
-	//! Live widget for a stored target id (nullptr if gone).
+	//! Live widget for a stored target id (nullptr if gone). Falls back to
+	//! scanning the live widget tree, so it also resolves ids saved by
+	//! older versions (whose sibling indices were all -1) and ids whose
+	//! widget hierarchy changed since the binding was created.
 	QWidget* widgetForId( const QString& id ) const;
 
 	bool bindingFor( QWidget* w, Binding* out = nullptr ) const;
@@ -105,6 +108,9 @@ public:
 
 	QList<QPair<QString, Binding>> allBindings() const;
 
+protected:
+	bool eventFilter( QObject* watched, QEvent* event ) override;
+
 private slots:
 	void triggerId( const QString& id );
 
@@ -115,6 +121,14 @@ private:
 	void saveBindings() const;
 	QString serialize( const Binding& b ) const;
 	bool deserialize( const QString& line, QString* id, Binding* b ) const;
+
+	//! Resolves a stored target id to a live control. Resolution order:
+	//! registry hit, exact live path, then an index-insensitive path
+	//! match (legacy v15.4.0 ids / reparented widgets) preferring the
+	//! widget whose model name matches the stored binding label.
+	QWidget* resolveTarget( const QString& id, const Binding* binding ) const;
+	//! Removes a binding and its QShortcut (no config write).
+	void eraseBinding( const QString& id );
 
 	QHash<QString, QPointer<QWidget>> m_targets;   //!< targetId -> live widget
 	QHash<QString, Binding> m_bindings;            //!< targetId -> binding

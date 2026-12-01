@@ -23,7 +23,9 @@
 #include "ControlShortcuts.h"
 
 #include <QApplication>
+#include <QEvent>
 #include <QKeySequence>
+#include <QRegularExpression>
 #include <QShortcut>
 #include <QVariant>
 #include <QWidget>
@@ -41,6 +43,24 @@
 namespace lmms::gui
 {
 
+namespace
+{
+
+//! Strips the "[n]" sibling-index markers from a path id. v15.4.0 saved
+//! every unnamed sibling of a class under the same "[...]" marker (the
+//! index computation matched objectName against a class name and always
+//! produced -1), so old bindings have to be matched with the indices
+//! removed.
+QString withoutIndices( const QString& id )
+{
+	static const QRegularExpression re( QStringLiteral( "\\[[^\\]]*\\]" ) );
+	QString out = id;
+	out.remove( re );
+	return out;
+}
+
+} // namespace
+
 
 ControlShortcuts* ControlShortcuts::instance()
 {
@@ -53,6 +73,14 @@ ControlShortcuts::ControlShortcuts( QObject* parent ) :
 	QObject( parent )
 {
 	loadBindings();
+	// Re-register controls whenever they are reparented or shown, so their
+	// id always reflects the final widget hierarchy. Widgets are often
+	// created with a temporary parent and only later placed in their real
+	// container, which used to leave the registry pointing at a stale id.
+	if( qApp != nullptr )
+	{
+		qApp->installEventFilter( this );
+	}
 }
 
 
@@ -67,12 +95,21 @@ QString ControlShortcuts::targetIdFor( QWidget* w ) const
 			name = QString::fromLatin1( cur->metaObject()->className() );
 			if( QWidget* p = cur->parentWidget() )
 			{
-				// disambiguate same-class siblings by their index
+				// disambiguate same-class siblings by their real index.
+				// NB: findChildren<T>(name) matches objectName, not the
+				// class name, so pass an empty name and compare classes.
 				int idx = 0;
 				const auto children = p->findChildren<QWidget*>(
-					QString::fromLatin1( cur->metaObject()->className() ),
-					Qt::FindDirectChildrenOnly );
-				idx = children.indexOf( cur );
+					QString(), Qt::FindDirectChildrenOnly );
+				for( QWidget* sibling : children )
+				{
+					if( sibling == cur ) { break; }
+					if( sibling->metaObject()->className()
+						== cur->metaObject()->className() )
+					{
+						++idx;
+					}
+				}
 				name += QStringLiteral( "[%1]" ).arg( idx );
 			}
 		}
@@ -135,26 +172,98 @@ QList<ControlShortcuts::TargetInfo> ControlShortcuts::registeredTargets() const
 }
 
 
-QWidget* ControlShortcuts::widgetForId( const QString& id ) const
+QWidget* ControlShortcuts::resolveTarget( const QString& id,
+	const Binding* binding ) const
 {
+	if( id.isEmpty() ) { return nullptr; }
+
+	// 1. registry hit (fast path)
 	auto it = m_targets.constFind( id );
 	if( it != m_targets.constEnd() && it.value() != nullptr )
 	{
 		return it.value();
 	}
-	// fall back to re-resolving the path id against live widgets
-	for( auto tit = m_targets.constBegin(); tit != m_targets.constEnd(); ++tit )
+
+	// 2. exact path against the live widget tree. The registry entry may
+	//    be stale, overwritten by an id collision or created before the
+	//    widget was reparented - the widget itself is still there.
+	for( QWidget* w : QApplication::allWidgets() )
 	{
-		QWidget* w = tit.value();
-		if( w != nullptr && targetIdFor( w ) == id ) { return w; }
+		if( modelFor( w ) != nullptr && targetIdFor( w ) == id )
+		{
+			return w;
+		}
+	}
+
+	// 3. index-insensitive match for legacy ids and controls that moved
+	//    to another container/window since the binding was created.
+	const QString loose = withoutIndices( id );
+	const QString label = binding != nullptr ? binding->label : QString();
+	QList<QWidget*> candidates;
+	QWidget* labelMatch = nullptr;
+	QWidget* activeWindowMatch = nullptr;
+	QWidget* activeWindow = QApplication::activeWindow();
+	for( QWidget* w : QApplication::allWidgets() )
+	{
+		AutomatableModel* model = modelFor( w );
+		if( model == nullptr ) { continue; }
+		if( withoutIndices( targetIdFor( w ) ) != loose ) { continue; }
+		candidates.append( w );
+		if( labelMatch == nullptr && !label.isEmpty()
+			&& model->displayName() == label )
+		{
+			labelMatch = w;
+		}
+		if( activeWindowMatch == nullptr && activeWindow != nullptr
+			&& w->window() == activeWindow )
+		{
+			activeWindowMatch = w;
+		}
+	}
+
+	if( labelMatch != nullptr ) { return labelMatch; }
+	if( candidates.size() == 1 ) { return candidates.first(); }
+
+	// ambiguous path: only trust it when exactly one candidate is visible
+	// or lives in the active window
+	QList<QWidget*> visible;
+	for( QWidget* w : candidates )
+	{
+		if( w->isVisible() ) { visible.append( w ); }
+	}
+	if( visible.size() == 1 ) { return visible.first(); }
+	if( activeWindowMatch != nullptr
+		&& visible.contains( activeWindowMatch ) )
+	{
+		return activeWindowMatch;
 	}
 	return nullptr;
 }
 
 
+QWidget* ControlShortcuts::widgetForId( const QString& id ) const
+{
+	Binding b;
+	const Binding* bp = bindingForId( id, &b ) ? &b : nullptr;
+	return resolveTarget( id, bp );
+}
+
+
 bool ControlShortcuts::bindingFor( QWidget* w, Binding* out ) const
 {
-	return w != nullptr && bindingForId( targetIdFor( w ), out );
+	if( w == nullptr ) { return false; }
+	if( bindingForId( targetIdFor( w ), out ) ) { return true; }
+
+	// a legacy/stale id may still be the one this widget is bound under
+	for( auto it = m_bindings.constBegin(); it != m_bindings.constEnd(); ++it )
+	{
+		if( resolveTarget( it.key(), &it.value() ) == w )
+		{
+			if( out != nullptr ) { *out = it.value(); }
+			return true;
+		}
+	}
+	return false;
 }
 
 
@@ -182,7 +291,25 @@ bool ControlShortcuts::setBinding( QWidget* w, const QString& keySequence,
 		? model->displayName()
 		: ( w->windowTitle().isEmpty() ? w->metaObject()->className() : w->windowTitle() );
 
-	return setBindingForId( targetIdFor( w ), label,
+	const QString id = targetIdFor( w );
+
+	// Drop any binding that already points at this same widget under a
+	// stale id (legacy v15.4.0 save, reparented control). Otherwise the
+	// new binding would be rejected as a duplicate of its own old entry.
+	QStringList stale;
+	for( auto it = m_bindings.constBegin(); it != m_bindings.constEnd(); ++it )
+	{
+		if( it.key() != id && resolveTarget( it.key(), &it.value() ) == w )
+		{
+			stale.append( it.key() );
+		}
+	}
+	for( const QString& oldId : stale )
+	{
+		eraseBinding( oldId );
+	}
+
+	return setBindingForId( id, label,
 		model != nullptr ? model->minValue<float>() : 0.0f,
 		model != nullptr ? model->maxValue<float>() : 0.0f,
 		keySequence, values, mode );
@@ -227,6 +354,16 @@ bool ControlShortcuts::setBindingForId( const QString& id, const QString& label,
 }
 
 
+void ControlShortcuts::eraseBinding( const QString& id )
+{
+	m_bindings.remove( id );
+	if( auto* sc = m_shortcuts.take( id ) )
+	{
+		sc->deleteLater();
+	}
+}
+
+
 void ControlShortcuts::removeBinding( QWidget* w )
 {
 	if( w != nullptr ) { removeBindingForId( targetIdFor( w ) ); }
@@ -235,10 +372,24 @@ void ControlShortcuts::removeBinding( QWidget* w )
 
 void ControlShortcuts::removeBindingForId( const QString& id )
 {
-	m_bindings.remove( id );
-	if( auto* sc = m_shortcuts.take( id ) )
+	// the binding may be stored under a stale id that still resolves to
+	// this widget, so remove every entry that points at the same control
+	QWidget* w = widgetForId( id );
+	eraseBinding( id );
+	if( w != nullptr )
 	{
-		sc->deleteLater();
+		QStringList stale;
+		for( auto it = m_bindings.constBegin(); it != m_bindings.constEnd(); ++it )
+		{
+			if( it.key() != id && resolveTarget( it.key(), &it.value() ) == w )
+			{
+				stale.append( it.key() );
+			}
+		}
+		for( const QString& oldId : stale )
+		{
+			eraseBinding( oldId );
+		}
 	}
 	saveBindings();
 }
@@ -264,6 +415,8 @@ void ControlShortcuts::rebuildShortcut( const QString& id )
 
 	auto it = m_bindings.constFind( id );
 	if( it == m_bindings.constEnd() || it->keySequence.isEmpty() ) { return; }
+	// can't create shortcuts before the application object exists
+	if( QCoreApplication::instance() == nullptr ) { return; }
 
 	const QKeySequence keySeq( it->keySequence );
 	auto* sc = new QShortcut( keySeq, QCoreApplication::instance() );
@@ -281,26 +434,29 @@ void ControlShortcuts::triggerId( const QString& id )
 	auto bit = m_bindings.find( id );
 	if( bit == m_bindings.end() || bit->values.isEmpty() ) { return; }
 
-	// resolve the widget: prefer the registry, but fall back to
-	// re-scanning live targets because path-based ids drift as the
-	// widget hierarchy changes
-	QWidget* target = nullptr;
-	auto tit = m_targets.constFind( id );
-	if( tit != m_targets.constEnd() ) { target = tit.value(); }
-
-	if( target == nullptr )
-	{
-		for( auto it = m_targets.constBegin(); it != m_targets.constEnd(); ++it )
-		{
-			QWidget* w = it.value();
-			if( w != nullptr && targetIdFor( w ) == id )
-			{
-				target = w;
-				break;
-			}
-		}
-	}
+	Binding binding = *bit;
+	QWidget* target = resolveTarget( id, &binding );
 	if( target == nullptr ) { return; }
+
+	// re-register under the live path
+	registerTarget( target );
+
+	// self-heal legacy/stale ids: move the binding to the current id so
+	// persistence and the shortcut list stay in sync
+	const QString liveId = targetIdFor( target );
+	if( liveId != id && !m_bindings.contains( liveId ) )
+	{
+		m_bindings.erase( bit );
+		m_bindings.insert( liveId, binding );
+		if( auto* old = m_shortcuts.take( id ) )
+		{
+			old->deleteLater();
+		}
+		rebuildShortcut( liveId );
+		saveBindings();
+		bit = m_bindings.find( liveId );
+		if( bit == m_bindings.end() ) { return; }
+	}
 
 	AutomatableModel* model = modelFor( target );
 	if( model == nullptr ) { return; }
@@ -326,6 +482,23 @@ void ControlShortcuts::triggerId( const QString& id )
 	const float v = std::clamp( b.values[idx], b.minValue, b.maxValue );
 	model->addJournalCheckPoint();
 	model->setValue( v );
+}
+
+
+bool ControlShortcuts::eventFilter( QObject* watched, QEvent* event )
+{
+	const auto type = event->type();
+	if( type == QEvent::Show || type == QEvent::ParentChange )
+	{
+		if( auto* w = qobject_cast<QWidget*>( watched ) )
+		{
+			if( dynamic_cast<AutomatableModelView*>( w ) != nullptr )
+			{
+				registerTarget( w );
+			}
+		}
+	}
+	return QObject::eventFilter( watched, event );
 }
 
 

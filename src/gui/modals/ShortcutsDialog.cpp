@@ -214,14 +214,22 @@ void ShortcutsDialog::rebuildControlList()
 	}
 	for( const auto& pair : controlShortcuts()->allBindings() )
 	{
-		auto it = rows.find( pair.first );
+		// merge a stored binding onto its live target row even when the
+		// stored id is stale (v15.4.0 ids, reparented controls)
+		QString key = pair.first;
+		if( QWidget* w = controlShortcuts()->widgetForId( pair.first ) )
+		{
+			const QString liveId = controlShortcuts()->targetIdFor( w );
+			if( !liveId.isEmpty() ) { key = liveId; }
+		}
+		auto it = rows.find( key );
 		if( it != rows.end() )
 		{
 			it.value().second = pair.second;
 		}
 		else
 		{
-			rows.insert( pair.first, { pair.second.label, pair.second } );
+			rows.insert( key, { pair.second.label, pair.second } );
 		}
 	}
 

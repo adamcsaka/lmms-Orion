@@ -221,6 +221,7 @@ void AutomatableModelViewSlots::execConnectionDialog()
 				m->controllerConnection()->setController( d.chosenController() );
 				m->controllerConnection()->setModulation( d.modAmount(),
 						d.modPhase(), d.modSpeed(), d.modInvert(), d.modBase() );
+				m->controllerConnection()->setModulationEnabled( d.modEnabled() );
 			}
 			// New
 			else
@@ -228,6 +229,7 @@ void AutomatableModelViewSlots::execConnectionDialog()
 				auto cc = new ControllerConnection(d.chosenController());
 				cc->setModulation( d.modAmount(),
 						d.modPhase(), d.modSpeed(), d.modInvert(), d.modBase() );
+				cc->setModulationEnabled( d.modEnabled() );
 				m->setControllerConnection( cc );
 				//cc->setTargetName( m->displayName() );
 			}

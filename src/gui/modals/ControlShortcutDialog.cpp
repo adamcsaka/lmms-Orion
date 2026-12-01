@@ -60,13 +60,14 @@ ControlShortcutDialog::ControlShortcutDialog( QWidget* target, QWidget* parent )
 	if( target != nullptr )
 	{
 		id = controlShortcuts()->targetIdFor( target );
+		m_targetWidget = target;
 		if( AutomatableModel* model = controlShortcuts()->modelFor( target ) )
 		{
 			label = model->displayName();
 			minV = model->minValue<float>();
 			maxV = model->maxValue<float>();
 		}
-		if( controlShortcuts()->bindingForId( id, &existing ) )
+		if( controlShortcuts()->bindingFor( target, &existing ) )
 		{
 			existingPtr = &existing;
 			if( label.isEmpty() ) { label = existing.label; }
@@ -205,7 +206,9 @@ void ControlShortcutDialog::rebuildValueRows()
 	const int decimals = ( m_maxValue - m_minValue ) < 2.0f ? 4 : 3;
 
 	ControlShortcuts::Binding existing;
-	const bool hasExisting = controlShortcuts()->bindingForId( m_targetId, &existing );
+	const bool hasExisting = m_targetWidget != nullptr
+		? controlShortcuts()->bindingFor( m_targetWidget, &existing )
+		: controlShortcuts()->bindingForId( m_targetId, &existing );
 
 	for( int i = 0; i < count; ++i )
 	{
@@ -262,7 +265,14 @@ void ControlShortcutDialog::onFillEvenly()
 
 void ControlShortcutDialog::onRemove()
 {
-	controlShortcuts()->removeBindingForId( m_targetId );
+	if( m_targetWidget != nullptr )
+	{
+		controlShortcuts()->removeBinding( m_targetWidget );
+	}
+	else
+	{
+		controlShortcuts()->removeBindingForId( m_targetId );
+	}
 	done( QDialog::Accepted );
 }
 
@@ -272,7 +282,14 @@ void ControlShortcutDialog::accept()
 	const QString key = m_keyEdit->keySequence().toString();
 	if( key.isEmpty() )
 	{
-		controlShortcuts()->removeBindingForId( m_targetId );
+		if( m_targetWidget != nullptr )
+		{
+			controlShortcuts()->removeBinding( m_targetWidget );
+		}
+		else
+		{
+			controlShortcuts()->removeBindingForId( m_targetId );
+		}
 		done( QDialog::Accepted );
 		return;
 	}
@@ -286,8 +303,12 @@ void ControlShortcutDialog::accept()
 	const auto mode = static_cast<ControlShortcuts::StepMode>(
 		m_modeCombo->currentData().toInt() );
 
-	if( !controlShortcuts()->setBindingForId( m_targetId, m_label,
-			m_minValue, m_maxValue, key, values, mode ) )
+	const bool ok = m_targetWidget != nullptr
+		? controlShortcuts()->setBinding( m_targetWidget, key, values, mode )
+		: controlShortcuts()->setBindingForId( m_targetId, m_label,
+			m_minValue, m_maxValue, key, values, mode );
+
+	if( !ok )
 	{
 		QString detail = appShortcuts()->keyConflictDescription( key );
 		QMessageBox::warning( this, tr( "Shortcut conflict" ),

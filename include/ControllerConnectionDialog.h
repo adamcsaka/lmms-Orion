@@ -74,6 +74,7 @@ public:
 	float modSpeed() const { return m_modSpeedModel.value(); }
 	bool modInvert() const { return m_modInvertModel.value(); }
 	float modBase() const { return m_modBaseModel.value(); }
+	bool modEnabled() const;
 
 public slots:
 //	void setSelection( const effectKey & _selection );
@@ -131,6 +132,10 @@ private:
 	// State snapshot for live-apply + cancel-restore
 	bool m_liveApplied = false;
 	bool m_hadConnection = false;
+	//! True while the constructor fills the widgets from the model. All
+	//! live-apply paths are suppressed during this phase so prefilling
+	//! one model cannot overwrite the stored values of the others.
+	bool m_initializing = true;
 	Controller * m_origController = nullptr;
 	float m_origModAmount = 1.0f;
 	float m_origModPhase = 0.0f;

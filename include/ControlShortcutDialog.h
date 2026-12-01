@@ -24,6 +24,7 @@
 #define LMMS_GUI_CONTROL_SHORTCUT_DIALOG_H
 
 #include <QDialog>
+#include <QPointer>
 #include <QVector>
 
 #include "ControlShortcuts.h"
@@ -67,6 +68,10 @@ private:
 	float m_minValue = 0.0f;
 	float m_maxValue = 0.0f;
 	bool m_hadExisting = false;
+	//! Live control when the dialog was opened from the widget itself.
+	//! Saving goes through setBinding() so the target registry is
+	//! refreshed under the widget's current path id.
+	QPointer<QWidget> m_targetWidget;
 
 	QKeySequenceEdit* m_keyEdit = nullptr;
 	QSpinBox* m_stepsSpin = nullptr;
