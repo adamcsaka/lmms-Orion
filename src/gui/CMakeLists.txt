@@ -5,6 +5,7 @@ SET(LMMS_SRCS
 	gui/AudioDeviceSetupWidget.cpp
 	gui/AutomatableModelView.cpp
 	gui/ControlLayout.cpp
+	gui/AppShortcuts.cpp
 	gui/ControlShortcuts.cpp
 	gui/ControllerDialog.cpp
 	gui/ControllerRackView.cpp
@@ -81,6 +82,7 @@ SET(LMMS_SRCS
 	gui/modals/AboutDialog.cpp
 	gui/modals/ColorChooser.cpp
 	gui/modals/ControlShortcutDialog.cpp
+	gui/modals/ShortcutsDialog.cpp
 	gui/modals/ElementStyleDialog.cpp
 	gui/modals/ControllerConnectionDialog.cpp
 	gui/modals/EffectSelectDialog.cpp

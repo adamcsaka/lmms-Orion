@@ -57,6 +57,7 @@
 #include "lmms_math.h"
 #include "CaptionMenu.h"
 #include "ConfigManager.h"
+#include "ControlShortcutDialog.h"
 #include "DeprecationHelper.h"
 #include "KeyboardShortcuts.h"
 #include "SimpleTextFloat.h"
@@ -167,6 +168,12 @@ void Fader::contextMenuEvent(QContextMenuEvent* ev)
 {
 	CaptionMenu contextMenu(windowTitle());
 	addDefaultActions(&contextMenu);
+	contextMenu.addSeparator();
+	auto* shortcutAction = contextMenu.addAction( tr( "Keyboard shortcut…" ) );
+	connect( shortcutAction, &QAction::triggered, this, [this]() {
+		ControlShortcutDialog dlg( this, this );
+		dlg.exec();
+	} );
 	contextMenu.exec(QCursor::pos());
 	ev->accept();
 }

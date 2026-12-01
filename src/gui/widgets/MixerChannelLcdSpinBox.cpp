@@ -28,6 +28,7 @@
 #include <QMouseEvent>
 
 #include "CaptionMenu.h"
+#include "ControlShortcutDialog.h"
 #include "MixerView.h"
 #include "GuiApplication.h"
 #include "TrackView.h"
@@ -76,6 +77,12 @@ void MixerChannelLcdSpinBox::contextMenuEvent(QContextMenuEvent* event)
 		contextMenu->addSeparator();
 	}
 	addDefaultActions(contextMenu);
+	contextMenu->addSeparator();
+	auto* shortcutAction = contextMenu->addAction( tr( "Keyboard shortcut…" ) );
+	connect( shortcutAction, &QAction::triggered, this, [this]() {
+		ControlShortcutDialog dlg( this, this );
+		dlg.exec();
+	} );
 	contextMenu->exec(QCursor::pos());
 }
 

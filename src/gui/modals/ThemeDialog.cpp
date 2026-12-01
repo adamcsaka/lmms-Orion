@@ -19,20 +19,17 @@
 #include "ThemeDialog.h"
 #include "ColorChooser.h"
 #include "ConfigManager.h"
-#include "ControlShortcutDialog.h"
-#include "ControlShortcuts.h"
 #include "ElementStyleDialog.h"
 #include "embed.h"
 #include "lmms_math.h"
 
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QScrollArea>
+#include <QSizePolicy>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -51,33 +48,6 @@ ThemeDialog::ThemeDialog(QWidget* parent) :
 
 	auto mainLayout = new QVBoxLayout(this);
 	mainLayout->setSpacing(12);
-
-	// 0. Keyboard Shortcuts overview (all per-control shortcuts)
-	auto shortcutsGroup = new QGroupBox(tr("Keyboard Shortcuts"), this);
-	auto shortcutsLayout = new QVBoxLayout(shortcutsGroup);
-
-	m_shortcutsList = new QListWidget(shortcutsGroup);
-	m_shortcutsList->setMaximumHeight(140);
-	connect(m_shortcutsList, &QListWidget::itemDoubleClicked,
-		this, &ThemeDialog::onEditShortcut);
-	shortcutsLayout->addWidget(m_shortcutsList);
-
-	auto shortcutsBtnLayout = new QHBoxLayout;
-	auto editShortcutBtn = new QPushButton(tr("Edit..."), shortcutsGroup);
-	connect(editShortcutBtn, &QPushButton::clicked, this, &ThemeDialog::onEditShortcut);
-	shortcutsBtnLayout->addWidget(editShortcutBtn);
-	auto removeShortcutBtn = new QPushButton(tr("Remove"), shortcutsGroup);
-	connect(removeShortcutBtn, &QPushButton::clicked, this, &ThemeDialog::onRemoveShortcut);
-	shortcutsBtnLayout->addWidget(removeShortcutBtn);
-	shortcutsBtnLayout->addStretch();
-	shortcutsLayout->addLayout(shortcutsBtnLayout);
-
-	shortcutsLayout->addWidget(new QLabel(tr(
-		"Right-click any knob, slider or button and choose “Keyboard shortcut…” to assign multi-step values."),
-		shortcutsGroup));
-
-	mainLayout->addWidget(shortcutsGroup);
-	refreshShortcutsList();
 
 	// 1. Preset Selection Group
 	auto presetGroup = new QGroupBox(tr("Theme Presets"), this);
@@ -153,9 +123,11 @@ ThemeDialog::ThemeDialog(QWidget* parent) :
 	keyedScroll->setWidget(keyedContainer);
 	keyedScroll->setWidgetResizable(true);
 	keyedScroll->setFrameShape(QFrame::NoFrame);
-	keyedScroll->setFixedHeight(190);
+	keyedScroll->setMinimumHeight(120);
+	keyedScroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	keyedScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	colorLayout->addWidget(keyedScroll, 4, 0, 1, 3);
+	colorLayout->setRowStretch(4, 1);
 
 	auto* randomizeAllBtn = new QPushButton(tr("Randomize all colors"), colorGroup);
 	randomizeAllBtn->setToolTip(tr("Assign a random color to every theme color target"));
@@ -258,54 +230,6 @@ ThemeDialog::ThemeDialog(QWidget* parent) :
 
 	connect(m_presetCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &ThemeDialog::onPresetChanged);
 }
-
-void ThemeDialog::refreshShortcutsList()
-{
-	if( m_shortcutsList == nullptr ) { return; }
-
-	m_shortcutsList->clear();
-	const auto bindings = controlShortcuts()->allBindings();
-	for( const auto& pair : bindings )
-	{
-		const auto& b = pair.second;
-		QString text = b.label.isEmpty() ? pair.first : b.label;
-		text += QStringLiteral( "  —  %1" ).arg( b.keySequence );
-		auto* item = new QListWidgetItem( text, m_shortcutsList );
-		item->setData( Qt::UserRole, pair.first );
-	}
-	if( bindings.isEmpty() )
-	{
-		m_shortcutsList->addItem( tr( "No shortcuts assigned yet" ) );
-	}
-}
-
-
-void ThemeDialog::onEditShortcut()
-{
-	QListWidgetItem* item = m_shortcutsList->currentItem();
-	if( item == nullptr ) { return; }
-
-	const QString id = item->data( Qt::UserRole ).toString();
-	if( id.isEmpty() ) { return; }
-
-	ControlShortcutDialog dlg( id, this );
-	dlg.exec();
-	refreshShortcutsList();
-}
-
-
-void ThemeDialog::onRemoveShortcut()
-{
-	QListWidgetItem* item = m_shortcutsList->currentItem();
-	if( item == nullptr ) { return; }
-
-	const QString id = item->data( Qt::UserRole ).toString();
-	if( id.isEmpty() ) { return; }
-
-	controlShortcuts()->removeBindingForId( id );
-	refreshShortcutsList();
-}
-
 
 void ThemeDialog::populatePresets()
 {

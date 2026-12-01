@@ -27,6 +27,7 @@
 
 #include "AutomatableModelView.h"
 #include "AutomationClip.h"
+#include "ControlShortcuts.h"
 #include "ControllerConnectionDialog.h"
 #include "ControllerConnection.h"
 #include "embed.h"
@@ -50,6 +51,9 @@ AutomatableModelView::AutomatableModelView( Model* model, QWidget* _this ) :
 {
 	widget()->setAcceptDrops( true );
 	widget()->setCursor(Qt::PointingHandCursor);
+	// make every model-view control (knob/fader/slider/spinbox/button)
+	// eligible for per-control keyboard shortcuts
+	controlShortcuts()->registerTarget( widget() );
 }
 
 void AutomatableModelView::addDefaultActions( QMenu* menu )

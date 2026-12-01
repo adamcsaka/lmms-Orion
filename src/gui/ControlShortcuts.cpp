@@ -31,11 +31,10 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "AutomatableButton.h"
+#include "AppShortcuts.h"
 #include "AutomatableModel.h"
-#include "AutomatableSlider.h"
+#include "AutomatableModelView.h"
 #include "ConfigManager.h"
-#include "FloatModelEditorBase.h"
 #include "ProjectJournal.h"
 
 
@@ -94,23 +93,39 @@ void ControlShortcuts::registerTarget( QWidget* w )
 AutomatableModel* ControlShortcuts::modelFor( QWidget* w ) const
 {
 	if( w == nullptr ) { return nullptr; }
-	if( auto* f = qobject_cast<FloatModelEditorBase*>( w ) )
+	// Every shortcut-capable control (knob, fader, slider, spinbox,
+	// button, button group) derives from AutomatableModelView, so a
+	// single dynamic_cast covers them all - including widgets that do
+	// not have their own context-menu entry.
+	if( auto* amv = dynamic_cast<AutomatableModelView*>( w ) )
 	{
-		return f->model();
-	}
-	if( auto* s = qobject_cast<AutomatableSlider*>( w ) )
-	{
-		return s->model();
-	}
-	if( auto* b = qobject_cast<AutomatableButton*>( w ) )
-	{
-		return b->model();
-	}
-	if( auto* g = qobject_cast<AutomatableButtonGroup*>( w ) )
-	{
-		return g->model();
+		return amv->modelUntyped();
 	}
 	return nullptr;
+}
+
+
+QList<ControlShortcuts::TargetInfo> ControlShortcuts::registeredTargets() const
+{
+	QList<TargetInfo> out;
+	for( auto it = m_targets.constBegin(); it != m_targets.constEnd(); ++it )
+	{
+		QWidget* w = it.value();
+		if( w == nullptr ) { continue; }
+		AutomatableModel* model = modelFor( w );
+		if( model == nullptr ) { continue; }
+		QString label = model->displayName();
+		if( label.isEmpty() ) { label = it.key(); }
+		out.append( { it.key(), label, w } );
+	}
+	return out;
+}
+
+
+QWidget* ControlShortcuts::widgetForId( const QString& id ) const
+{
+	auto it = m_targets.constFind( id );
+	return it == m_targets.constEnd() ? nullptr : it.value();
 }
 
 
@@ -159,7 +174,9 @@ bool ControlShortcuts::setBindingForId( const QString& id, const QString& label,
 	b.maxValue = maxValue;
 	b.position = 0;
 
-	// refuse empty bindings and conflicting keys
+	// refuse empty bindings, keys already used by another control
+	// shortcut, and keys already used by an application shortcut
+	// (Qt treats those as ambiguous and NEITHER would fire).
 	if( keySequence.isEmpty() || values.isEmpty() ) { return false; }
 	const QKeySequence ks( keySequence );
 	if( ks.isEmpty() ) { return false; }
@@ -169,6 +186,10 @@ bool ControlShortcuts::setBindingForId( const QString& id, const QString& label,
 		{
 			return false;
 		}
+	}
+	if( appShortcuts()->isKeyUsed( keySequence, id ) )
+	{
+		return false;
 	}
 
 	m_bindings.insert( id, b );

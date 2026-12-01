@@ -72,6 +72,7 @@
 #include "SideBar.h"
 #include "SongEditor.h"
 #include "ThemeManager.h"
+#include "ShortcutsDialog.h"
 #include "ThemeDialog.h"
 #include "SubWindow.h"
 #include "TemplatesMenu.h"
@@ -489,10 +490,14 @@ void MainWindow::finalize()
 	theme_window->setShortcut(keySequence(Qt::CTRL, Qt::Key_8));
 	m_toolBarLayout->addWidget( theme_window, 1, 8 );
 
+	auto shortcuts_window = new ToolButton(embed::getIconPixmap("keyboard"),
+		tr("Keyboard Shortcuts"), this, SLOT(showShortcutsDialog()), m_toolBar);
+	m_toolBarLayout->addWidget( shortcuts_window, 1, 9 );
+
 	auto minimap_window = new ToolButton(embed::getIconPixmap("zoom"),
 		tr("Workspace Radar & Minimap") + " (Ctrl+9)", this, SLOT(toggleMinimapWin()), m_toolBar);
 	minimap_window->setShortcut(keySequence(Qt::CTRL, Qt::Key_9));
-	m_toolBarLayout->addWidget( minimap_window, 1, 9 );
+	m_toolBarLayout->addWidget( minimap_window, 1, 10 );
 
 	m_toolBarLayout->setColumnStretch( 100, 1 );
 
@@ -1937,6 +1942,13 @@ void MainWindow::setWorkspaceBackground(const QString & filePath, int alignMode)
 void MainWindow::showThemeDialog()
 {
 	ThemeDialog dlg(this);
+	dlg.exec();
+}
+
+
+void MainWindow::showShortcutsDialog()
+{
+	ShortcutsDialog dlg(this);
 	dlg.exec();
 }
 

@@ -36,6 +36,7 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include "AppShortcuts.h"
 #include "AutomatableModel.h"
 #include "ControlShortcuts.h"
 #include "embed.h"
@@ -288,8 +289,11 @@ void ControlShortcutDialog::accept()
 	if( !controlShortcuts()->setBindingForId( m_targetId, m_label,
 			m_minValue, m_maxValue, key, values, mode ) )
 	{
+		QString detail = appShortcuts()->keyConflictDescription( key );
 		QMessageBox::warning( this, tr( "Shortcut conflict" ),
-			tr( "This key combination is already assigned to another control." ) );
+			detail.isEmpty()
+				? tr( "This key combination is already assigned to another control." )
+				: tr( "This key combination is already used by “%1”." ).arg( detail ) );
 		return;
 	}
 

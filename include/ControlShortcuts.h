@@ -72,8 +72,21 @@ public:
 	void registerTarget( QWidget* w );
 
 	//! Resolves the AutomatableModel behind a shortcut-capable widget
-	//! (knob/slider/button), nullptr for unsupported widgets.
+	//! (any AutomatableModelView: knob/fader/slider/spinbox/button),
+	//! nullptr for unsupported widgets.
 	AutomatableModel* modelFor( QWidget* w ) const;
+
+	struct TargetInfo
+	{
+		QString id;
+		QString label;
+		QWidget* widget;
+	};
+
+	//! All live registered targets that resolve to an AutomatableModel.
+	QList<TargetInfo> registeredTargets() const;
+	//! Live widget for a stored target id (nullptr if gone).
+	QWidget* widgetForId( const QString& id ) const;
 
 	bool bindingFor( QWidget* w, Binding* out = nullptr ) const;
 	bool bindingForId( const QString& id, Binding* out = nullptr ) const;

@@ -32,6 +32,7 @@
 #include "LcdSpinBox.h"
 #include "KeyboardShortcuts.h"
 #include "CaptionMenu.h"
+#include "ControlShortcutDialog.h"
 #include "DeprecationHelper.h"
 
 
@@ -74,6 +75,12 @@ void LcdSpinBox::contextMenuEvent(QContextMenuEvent* event)
 {
 	CaptionMenu contextMenu(model()->displayName());
 	addDefaultActions(&contextMenu);
+	contextMenu.addSeparator();
+	auto* shortcutAction = contextMenu.addAction( tr( "Keyboard shortcut…" ) );
+	connect( shortcutAction, &QAction::triggered, this, [this]() {
+		ControlShortcutDialog dlg( this, this );
+		dlg.exec();
+	} );
 	contextMenu.exec(QCursor::pos());
 }
 
