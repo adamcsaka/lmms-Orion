@@ -25,13 +25,13 @@ if (Test-Path $dest) {
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
 
 Write-Host "Copying build files to $dest..."
-Copy-Item "C:\lmms\v8-original copy\lmms-repo\build\*.exe" -Destination $dest
-Copy-Item "C:\lmms\v8-original copy\lmms-repo\build\*.dll" -Destination $dest
-if (Test-Path "C:\lmms\v8-original copy\lmms-repo\build\vcpkg_installed\x64-windows\bin") {
+Copy-Item "C:\lmms\lmms-repo\build\*.exe" -Destination $dest
+Copy-Item "C:\lmms\lmms-repo\build\*.dll" -Destination $dest
+if (Test-Path "C:\lmms\lmms-repo\build\vcpkg_installed\x64-windows\bin") {
     Write-Host "Copying vcpkg runtime dependencies (zlib, fluidsynth, etc.)..."
-    Copy-Item "C:\lmms\v8-original copy\lmms-repo\build\vcpkg_installed\x64-windows\bin\*.dll" -Destination $dest -Force
+    Copy-Item "C:\lmms\lmms-repo\build\vcpkg_installed\x64-windows\bin\*.dll" -Destination $dest -Force
 }
-Copy-Item -Recurse "C:\lmms\v8-original copy\lmms-repo\build\plugins" -Destination $dest
+Copy-Item -Recurse "C:\lmms\lmms-repo\build\plugins" -Destination $dest
 
 Write-Host "Pruning intermediate compiler artifacts (.pdb, .obj, .ilk, CMakeFiles) from plugins folder..."
 Get-ChildItem -Path "$dest\plugins" -Directory | Where-Object { $_.Name -notin @("ladspa", "32") } | Remove-Item -Recurse -Force
@@ -42,8 +42,8 @@ Get-ChildItem -Path "$dest\plugins" -Recurse -File | Where-Object { $_.Extension
 #  Vestige + Carla family: removed - replaced by the native ModularSynth
 #  instrument which has built-in FM/ADSR and automatable parameters.)
 Remove-Item -Force -ErrorAction SilentlyContinue "$dest\plugins\vital.dll", "$dest\plugins\oxosynth.dll", "$dest\plugins\carlabase.dll", "$dest\plugins\carlarack.dll", "$dest\plugins\carlapatchbay.dll", "$dest\plugins\libcarla_native-plugin.dll", "$dest\plugins\vestige.dll", "$dest\plugins\zynaddsubfx.dll", "$dest\plugins\RemoteZynAddSubFx.exe"
-if (Test-Path "C:\lmms\v8-original copy\lmms-repo\data") {
-    Copy-Item -Recurse "C:\lmms\v8-original copy\lmms-repo\data" -Destination $dest
+if (Test-Path "C:\lmms\lmms-repo\data") {
+    Copy-Item -Recurse "C:\lmms\lmms-repo\data" -Destination $dest
 }
 
 # Ensure Commodore 64 SID plugin and STK rawwaves are included
