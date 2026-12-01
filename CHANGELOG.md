@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 - **Theme & Appearance dialog:** the shortcuts overview was moved out into the dedicated Keyboard Shortcuts window; the keyed-color list is now vertically resizable instead of a fixed height.
+- **Release pipeline:** the GitHub Actions release workflow now builds only the two supported targets — Windows x64 (portable ZIP + NSIS installer) and Linux x86_64 (AppImage). The macOS job was removed to match the documented release policy and to keep the run free of unschedulable/erroneous targets.
 
 ### Fixed
 - **Keyboard Shortcuts window crash (access violation in Qt6Widgets):** `AppShortcuts::makeEntry(QShortcut*)` called `QShortcut::parentWidget()`, which in Qt6 is a `static_cast<QWidget*>(parent())` — for application-level `QShortcut`s parented to `QCoreApplication` (the per-control value shortcuts) it produced a bogus `QWidget*` and `windowTitle()` crashed on open. The scan now resolves the owner via `qobject_cast<QWidget*>(parent())`, and control-value shortcuts are marked (`lmms.controlShortcut` property) and excluded from the application-shortcut scan entirely — they no longer appear as editable "shortcut" rows nor can they be clobbered by app-shortcut overrides.

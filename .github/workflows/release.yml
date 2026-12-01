@@ -167,59 +167,11 @@ jobs:
             build/*.AppImage
             build/*.tar.gz
 
-  macos:
-    name: Build macOS x86_64 DMG
-    continue-on-error: true
-    runs-on: macos-13
-    timeout-minutes: 180
-    env:
-      CMAKE_BUILD_PARALLEL_LEVEL: 4
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_UPGRADE: 1
-    steps:
-      - name: Check out
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          submodules: recursive
-
-      - name: Install dependencies
-        run: |
-          brew install qt@6 ninja sdl2 libsamplerate libsndfile libvorbis libogg fltk fftw || true
-          pipx install dmgbuild || true
-          echo "$(brew --prefix qt@6)/bin" >> $GITHUB_PATH
-          echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6)" >> $GITHUB_ENV
-
-      - name: Configure CMake
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DTARGET_UARCH=official \
-            -DWANT_QT6=ON \
-            -DLMMS_PLUGIN_EXCLUDE="CarlaBase CarlaPatchbay CarlaRack Vestige ZynAddSubFx" \
-            -DUSE_WERROR=OFF
-
-      - name: Build LMMS
-        run: cmake --build build
-
-      - name: Package DMG
-        run: |
-          cmake --build build --target package || true
-
-      - name: Upload macOS Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-release
-          path: |
-            build/*.dmg
-            build/*.zip
-
   publish-release:
     name: Publish GitHub Release
-    # macOS is intentionally excluded: macos-13 runners never get scheduled on
-    # this account, which would block publishing forever. The macos job still
-    # runs opportunistically; when it produces a DMG it can be added to the
-    # release manually.
+    # Windows x64 (portable ZIP + NSIS installer) and Linux x86_64 AppImage
+    # are the supported release targets. macOS builds are intentionally not
+    # part of the release pipeline.
     timeout-minutes: 30
     needs: [windows, linux]
     runs-on: ubuntu-latest
