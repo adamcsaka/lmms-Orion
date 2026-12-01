@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 > Fixes for v15.3 issues: all effects now available as channel defaults, limiter persistence confirmed, and controller modulation values now survive "Edit connection" reopen.
 
+### Docs
+- **README overhaul:** Rewrote the feature summary to cover every milestone from v1 through v15.3 in detail (previously stopped at v7), updated build/deploy instructions to `deploy-v15.3.ps1`, and added a Releases section pointing at the tag-driven GitHub Actions pipeline.
+
 ### Fixed
 - **Default channel effects excluded sub-plugin plugins:** Removed the `hasSubPluginFeatures` filter from the default-FX picker; now EQ, LADSPA, and all other sub-plugin-based effects can be selected as defaults. (v15.3 bug)
 - **Controller connection modulation reset on reopen:** The dialog constructor now loads the modulation models **before** setting the user controller index, preventing the `userSelected()` live-apply from overwriting with defaults. (v15.3 bug)
