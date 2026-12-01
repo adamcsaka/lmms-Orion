@@ -149,22 +149,25 @@ AppShortcuts::Entry AppShortcuts::makeEntry( QShortcut* shortcut,
 	e.kind = QStringLiteral( "shortcut" );
 	e.shortcutObj = shortcut;
 
+	// NB: QShortcut::parentWidget() is a static_cast of parent() in Qt6 -
+	// it is NOT safe for shortcuts whose parent is not a QWidget (e.g.
+	// application-level QShortcuts parented to QCoreApplication). Always
+	// resolve through qobject_cast instead.
+	QWidget* sw = qobject_cast<QWidget*>( shortcut->parent() );
+
 	QString base = shortcut->objectName();
-	if( base.isEmpty() )
+	if( base.isEmpty() && sw != nullptr )
 	{
 		// fall back to the owner widget's name
-		if( auto* pw = shortcut->parentWidget() )
+		base = sw->objectName();
+		if( base.isEmpty() )
 		{
-			base = pw->objectName();
-			if( base.isEmpty() )
-			{
-				base = QString::fromLatin1( pw->metaObject()->className() );
-			}
+			base = QString::fromLatin1( sw->metaObject()->className() );
 		}
 	}
 	if( base.isEmpty() ) { base = QStringLiteral( "shortcut" ); }
 
-	const QString path = widgetPathId( shortcut->parentWidget() );
+	const QString path = widgetPathId( sw );
 	e.id = path.isEmpty() ? base : path + QLatin1Char( '/' ) + base;
 
 	QString id = e.id;
@@ -175,14 +178,14 @@ AppShortcuts::Entry AppShortcuts::makeEntry( QShortcut* shortcut,
 	usedIds.insert( id );
 	e.id = id;
 
-	e.title = shortcut->parentWidget() != nullptr
-		? shortcut->parentWidget()->windowTitle() : QString();
-	if( e.title.isEmpty() && shortcut->parentWidget() != nullptr )
+	e.title = sw != nullptr ? sw->windowTitle() : QString();
+	if( e.title.isEmpty() && sw != nullptr )
 	{
-		e.title = QString::fromLatin1( shortcut->parentWidget()->metaObject()->className() );
+		e.title = QString::fromLatin1( sw->metaObject()->className() );
 	}
-	if( auto* pw = shortcut->parentWidget() )
+	if( sw != nullptr )
 	{
+		QWidget* pw = sw;
 		while( pw->parentWidget() != nullptr ) { pw = pw->parentWidget(); }
 		e.owner = pw->windowTitle();
 	}
@@ -220,6 +223,8 @@ QList<AppShortcuts::Entry> AppShortcuts::scan()
 	}
 	for( auto* sc : qApp->findChildren<QShortcut*>() )
 	{
+		// per-control value shortcuts are managed by ControlShortcuts
+		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
 		out << makeEntry( sc, usedIds );
 	}
 	return out;
@@ -243,6 +248,7 @@ void AppShortcuts::applyTo( QWidget* root )
 	}
 	for( auto* sc : root->findChildren<QShortcut*>() )
 	{
+		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
 		Entry e = makeEntry( sc, usedIds );
 		if( !m_records.contains( e.id ) )
 		{
@@ -282,20 +288,20 @@ AppShortcuts::Entry AppShortcuts::entryFor( const QString& id ) const
 	// non-const so duplicate the lookup logic here via const_cast-free path:
 	// callers should use scan() when they need entries. This convenience
 	// method performs a light-weight lookup on demand.
-	for( auto* top : qApp->topLevelWidgets() )
+	// NB: must cover the same scope as scan() (all app children, not just
+	// top-level widget subtrees) or entries found by scan() become
+	// uneditable.
+	QSet<QString> tmp;
+	for( auto* a : qApp->findChildren<QAction*>() )
 	{
-		for( auto* a : top->findChildren<QAction*>() )
-		{
-			QSet<QString> tmp;
-			Entry e = makeEntry( a, tmp );
-			if( e.id == id ) { return e; }
-		}
-		for( auto* sc : top->findChildren<QShortcut*>() )
-		{
-			QSet<QString> tmp;
-			Entry e = makeEntry( sc, tmp );
-			if( e.id == id ) { return e; }
-		}
+		Entry e = makeEntry( a, tmp );
+		if( e.id == id ) { return e; }
+	}
+	for( auto* sc : qApp->findChildren<QShortcut*>() )
+	{
+		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
+		Entry e = makeEntry( sc, tmp );
+		if( e.id == id ) { return e; }
 	}
 	return Entry{};
 }
@@ -330,26 +336,25 @@ bool AppShortcuts::isKeyUsed( const QString& keySequence,
 	const QKeySequence want( keySequence );
 	if( want.isEmpty() ) { return false; }
 
-	// compare against live application shortcuts
-	for( auto* top : qApp->topLevelWidgets() )
+	// compare against live application shortcuts - scan the whole
+	// application object tree, not just top-level widget subtrees,
+	// so shortcuts parented to non-widget objects are covered too
+	QSet<QString> tmp;
+	for( auto* a : qApp->findChildren<QAction*>() )
 	{
-		for( auto* a : top->findChildren<QAction*>() )
+		if( a->shortcut() == want )
 		{
-			if( a->shortcut() == want )
-			{
-				QSet<QString> tmp;
-				Entry e = makeEntry( a, tmp );
-				if( e.id != exceptId ) { return true; }
-			}
+			Entry e = makeEntry( a, tmp );
+			if( e.id != exceptId ) { return true; }
 		}
-		for( auto* sc : top->findChildren<QShortcut*>() )
+	}
+	for( auto* sc : qApp->findChildren<QShortcut*>() )
+	{
+		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
+		if( sc->key() == want )
 		{
-			if( sc->key() == want )
-			{
-				QSet<QString> tmp;
-				Entry e = makeEntry( sc, tmp );
-				if( e.id != exceptId ) { return true; }
-			}
+			Entry e = makeEntry( sc, tmp );
+			if( e.id != exceptId ) { return true; }
 		}
 	}
 
@@ -387,30 +392,27 @@ QString AppShortcuts::keyConflictDescription( const QString& keySequence,
 	if( !isKeyUsed( keySequence, exceptId ) ) { return QString(); }
 
 	const QKeySequence want( keySequence );
-	for( auto* top : qApp->topLevelWidgets() )
+	QSet<QString> tmp;
+	for( auto* a : qApp->findChildren<QAction*>() )
 	{
-		for( auto* a : top->findChildren<QAction*>() )
+		if( a->shortcut() == want )
 		{
-			if( a->shortcut() == want )
+			Entry e = makeEntry( a, tmp );
+			if( e.id != exceptId )
 			{
-				QSet<QString> tmp;
-				Entry e = makeEntry( a, tmp );
-				if( e.id != exceptId )
-				{
-					return e.title.isEmpty() ? e.owner : e.title;
-				}
+				return e.title.isEmpty() ? e.owner : e.title;
 			}
 		}
-		for( auto* sc : top->findChildren<QShortcut*>() )
+	}
+	for( auto* sc : qApp->findChildren<QShortcut*>() )
+	{
+		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
+		if( sc->key() == want )
 		{
-			if( sc->key() == want )
+			Entry e = makeEntry( sc, tmp );
+			if( e.id != exceptId )
 			{
-				QSet<QString> tmp;
-				Entry e = makeEntry( sc, tmp );
-				if( e.id != exceptId )
-				{
-					return e.title.isEmpty() ? e.owner : e.title;
-				}
+				return e.title.isEmpty() ? e.owner : e.title;
 			}
 		}
 	}

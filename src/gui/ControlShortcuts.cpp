@@ -86,6 +86,19 @@ void ControlShortcuts::registerTarget( QWidget* w )
 {
 	if( w == nullptr ) { return; }
 	const QString id = targetIdFor( w );
+	// drop stale ids that still point at this widget so re-registration
+	// after a hierarchy change does not leave duplicates behind
+	for( auto it = m_targets.begin(); it != m_targets.end(); )
+	{
+		if( it.key() != id && it.value() == w )
+		{
+			it = m_targets.erase( it );
+		}
+		else
+		{
+			++it;
+		}
+	}
 	m_targets.insert( id, QPointer<QWidget>( w ) );
 }
 
@@ -125,7 +138,17 @@ QList<ControlShortcuts::TargetInfo> ControlShortcuts::registeredTargets() const
 QWidget* ControlShortcuts::widgetForId( const QString& id ) const
 {
 	auto it = m_targets.constFind( id );
-	return it == m_targets.constEnd() ? nullptr : it.value();
+	if( it != m_targets.constEnd() && it.value() != nullptr )
+	{
+		return it.value();
+	}
+	// fall back to re-resolving the path id against live widgets
+	for( auto tit = m_targets.constBegin(); tit != m_targets.constEnd(); ++tit )
+	{
+		QWidget* w = tit.value();
+		if( w != nullptr && targetIdFor( w ) == id ) { return w; }
+	}
+	return nullptr;
 }
 
 
@@ -148,6 +171,11 @@ bool ControlShortcuts::setBinding( QWidget* w, const QString& keySequence,
 	const QVector<float>& values, StepMode mode )
 {
 	if( w == nullptr ) { return false; }
+
+	// refresh the target registry under the CURRENT path id - the id
+	// computed at construction time may have drifted as the widget
+	// hierarchy changed, which would orphan the binding
+	registerTarget( w );
 
 	AutomatableModel* model = modelFor( w );
 	const QString label = model != nullptr && !model->displayName().isEmpty()
@@ -240,6 +268,9 @@ void ControlShortcuts::rebuildShortcut( const QString& id )
 	const QKeySequence keySeq( it->keySequence );
 	auto* sc = new QShortcut( keySeq, QCoreApplication::instance() );
 	sc->setContext( Qt::ApplicationShortcut );
+	// mark as a control-value shortcut so the application-shortcut
+	// scanner does not list or re-bind it
+	sc->setProperty( "lmms.controlShortcut", true );
 	connect( sc, &QShortcut::activated, this, [this, id]() { triggerId( id ); } );
 	m_shortcuts.insert( id, sc );
 }
@@ -250,10 +281,28 @@ void ControlShortcuts::triggerId( const QString& id )
 	auto bit = m_bindings.find( id );
 	if( bit == m_bindings.end() || bit->values.isEmpty() ) { return; }
 
+	// resolve the widget: prefer the registry, but fall back to
+	// re-scanning live targets because path-based ids drift as the
+	// widget hierarchy changes
+	QWidget* target = nullptr;
 	auto tit = m_targets.constFind( id );
-	if( tit == m_targets.constEnd() || tit.value() == nullptr ) { return; }
+	if( tit != m_targets.constEnd() ) { target = tit.value(); }
 
-	AutomatableModel* model = modelFor( tit.value() );
+	if( target == nullptr )
+	{
+		for( auto it = m_targets.constBegin(); it != m_targets.constEnd(); ++it )
+		{
+			QWidget* w = it.value();
+			if( w != nullptr && targetIdFor( w ) == id )
+			{
+				target = w;
+				break;
+			}
+		}
+	}
+	if( target == nullptr ) { return; }
+
+	AutomatableModel* model = modelFor( target );
 	if( model == nullptr ) { return; }
 
 	Binding& b = *bit;
