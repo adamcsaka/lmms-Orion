@@ -36,6 +36,7 @@
 #include "AutomationTrack.h"
 #include "AutomationEditor.h"
 #include "ConfigManager.h"
+#include "ControlShortcuts.h"
 #include "ControllerRackView.h"
 #include "ControllerConnection.h"
 #include "EnvelopeAndLfoParameters.h"
@@ -988,6 +989,8 @@ void Song::createNewProject()
 
 	clearProject();
 
+	gui::controlShortcuts()->newProjectData();
+
 	Engine::projectJournal()->setJournalling( false );
 
 	m_oldFileName = "";
@@ -1255,6 +1258,13 @@ void Song::loadProject( const QString & fileName )
 
 	Engine::projectJournal()->setJournalling( true );
 
+	// Restore per-control keyboard shortcuts saved with the project.
+	// Older projects (and the first project after upgrading) fall back
+	// to the legacy lmms.conf bindings once, then the global key is
+	// dropped so future projects start clean.
+	gui::controlShortcuts()->loadProjectData(
+		dataFile.head().attribute( "ctrlshortcuts", "" ) );
+
 	emit projectLoaded();
 
 	if( isCancelled() )
@@ -1310,6 +1320,8 @@ bool Song::saveProjectFile(const QString & filename, bool withResources)
 		dataFile.head().setAttribute( "masterlimitdb", QString::number( ae->limiterThresholdDb() ) );
 		dataFile.head().setAttribute( "masterlimitsoft", QString::number( ae->limiterSoftness() ) );
 	}
+
+	dataFile.head().setAttribute( "ctrlshortcuts", gui::controlShortcuts()->serializeAll() );
 
 	saveState( dataFile, dataFile.content() );
 

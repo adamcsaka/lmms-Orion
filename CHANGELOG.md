@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.5.0] - Unreleased
+
+> Per-control keyboard shortcuts are now project-scoped (saved in the project file), a unified Keyboard Shortcuts manager lists all application shortcuts (with editing and reset-to-default), and the embedded version string is bumped to 15.5.0.
+
+### Added
+- **Control shortcuts saved per-project:** Bindings from the per-control shortcut system are now stored inside the `.mmpz` project file (`ctrlshortcuts` head attribute) instead of the global `lmms.conf`. On first load of a project without stored shortcuts, any legacy global bindings from `lmms.conf` are migrated once and the global key is cleared so future projects start clean. New projects start with an empty control-shortcut set.
+- **Full application shortcut list:** The Keyboard Shortcuts window now shows every `QAction`/`QShortcut` in the application (including actions without default keys), separators are skipped, and every entry can be re-bound or reset to its built-in default at any time.
+- **Control shortcut list filtered to bound controls:** The "Control shortcuts" section only lists controls that actually have a custom key binding; unbound controls are hidden to keep the list focused.
+
+### Changed
+- **Version bump:** The fallback version in `CMakeLists.txt` is now `15.5.0`; the Git tag `v15.5.0` will drive the exact build metadata via `VersionInfo.cmake`.
+- **Legacy control-shortcut migration:** On the first project load after upgrade, any `ctrlshortcuts/bindings` entries from `lmms.conf` are adopted into the project and the global key is deleted, preventing duplicate migrations.
+
+### Fixed
+- **Keyboard Shortcuts window no longer shows unbound control rows:** The list was previously merged with all registered targets, causing many "—" entries; now it only displays controls with an actual binding.
+- **Application shortcuts no longer omits actions without default keys:** The filter that skipped entries with neither default nor override was relaxed (separators remain filtered).
+
+
 ## [v15.4.0] - Unreleased
 
 > Per-control keyboard shortcuts with multi-step values, a unified Keyboard Shortcuts manager (control + application shortcuts), per-channel mixer oscilloscope, and fixes for the v15.3 default-FX crash.

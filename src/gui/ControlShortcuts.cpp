@@ -37,7 +37,9 @@
 #include "AutomatableModel.h"
 #include "AutomatableModelView.h"
 #include "ConfigManager.h"
+#include "Engine.h"
 #include "ProjectJournal.h"
+#include "Song.h"
 
 
 namespace lmms::gui
@@ -72,7 +74,7 @@ ControlShortcuts* ControlShortcuts::instance()
 ControlShortcuts::ControlShortcuts( QObject* parent ) :
 	QObject( parent )
 {
-	loadBindings();
+	loadLegacyBindings();
 	// Re-register controls whenever they are reparented or shown, so their
 	// id always reflects the final widget hierarchy. Widgets are often
 	// created with a temporary parent and only later placed in their real
@@ -539,31 +541,99 @@ bool ControlShortcuts::deserialize( const QString& line, QString* id, Binding* b
 }
 
 
-void ControlShortcuts::loadBindings()
+void ControlShortcuts::loadLegacyBindings()
 {
 	const QString data = ConfigManager::inst()->value( "ctrlshortcuts", "bindings" );
-	for( const QString& line : data.split( '\n', Qt::SkipEmptyParts ) )
-	{
-		QString id;
-		Binding b;
-		if( deserialize( line, &id, &b ) )
-		{
-			m_bindings.insert( id, b );
-			rebuildShortcut( id );
-		}
-	}
+	if( data.isEmpty() ) { return; }
+	m_legacyData = data;
+	m_legacyPending = true;
 }
 
+void ControlShortcuts::clearAll()
+{
+	for( auto* sc : m_shortcuts )
+	{
+		sc->deleteLater();
+	}
+	m_shortcuts.clear();
+	m_bindings.clear();
+}
 
-void ControlShortcuts::saveBindings() const
+QString ControlShortcuts::serializeAll() const
 {
 	QStringList lines;
 	for( auto it = m_bindings.constBegin(); it != m_bindings.constEnd(); ++it )
 	{
 		lines << it.key() + QLatin1Char( '\t' ) + serialize( it.value() );
 	}
-	ConfigManager::inst()->setValue( "ctrlshortcuts", "bindings", lines.join( '\n' ) );
-	ConfigManager::inst()->saveConfigFile();
+	return lines.join( '\n' );
+}
+
+void ControlShortcuts::loadProjectData( const QString& data )
+{
+	clearAll();
+
+	if( !data.isEmpty() )
+	{
+		for( const QString& line : data.split( '\n', Qt::SkipEmptyParts ) )
+		{
+			QString id;
+			Binding b;
+			if( deserialize( line, &id, &b ) )
+			{
+				m_bindings.insert( id, b );
+				rebuildShortcut( id );
+			}
+		}
+	}
+	else if( m_legacyPending && !m_legacyData.isEmpty() )
+	{
+		// First project without stored data: adopt the legacy global
+		// bindings once, then drop the global key so they are not
+		// re-migrated into every future project.
+		for( const QString& line : m_legacyData.split( '\n', Qt::SkipEmptyParts ) )
+		{
+			QString id;
+			Binding b;
+			if( deserialize( line, &id, &b ) )
+			{
+				m_bindings.insert( id, b );
+				rebuildShortcut( id );
+			}
+		}
+		m_legacyPending = false;
+		m_legacyData.clear();
+		ConfigManager::inst()->deleteValue( "ctrlshortcuts", "bindings" );
+		ConfigManager::inst()->saveConfigFile();
+	}
+}
+
+void ControlShortcuts::newProjectData()
+{
+	clearAll();
+	m_legacyPending = false;
+	m_legacyData.clear();
+}
+
+void ControlShortcuts::syncToProject()
+{
+	if( Engine::getSong() != nullptr )
+	{
+		Engine::getSong()->setModified();
+	}
+}
+
+void ControlShortcuts::loadBindings()
+{
+	// Kept for compatibility; project loading now uses loadProjectData().
+	loadProjectData( ConfigManager::inst()->value( "ctrlshortcuts", "bindings" ) );
+}
+
+void ControlShortcuts::saveBindings() const
+{
+	// The live bindings are serialized into the project file by
+	// Song::saveProjectFile(); this only marks the project modified.
+	const_cast<ControlShortcuts*>( this )->syncToProject();
 }
 
 

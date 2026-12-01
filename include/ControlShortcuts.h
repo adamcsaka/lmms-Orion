@@ -108,6 +108,16 @@ public:
 
 	QList<QPair<QString, Binding>> allBindings() const;
 
+	//! Serialized form stored in the project file (empty when no bindings).
+	QString serializeAll() const;
+	//! Replaces the whole binding set with the project's stored data. When
+	//! the project predates project-scoped control shortcuts, the bindings
+	//! migrated from lmms.conf are adopted once instead of being dropped.
+	void loadProjectData( const QString& data );
+	//! Starts a fresh binding set for a new project (adopts a pending
+	//! legacy migration once).
+	void newProjectData();
+
 protected:
 	bool eventFilter( QObject* watched, QEvent* event ) override;
 
@@ -117,8 +127,11 @@ private slots:
 private:
 	explicit ControlShortcuts( QObject* parent = nullptr );
 	void rebuildShortcut( const QString& id );
-	void loadBindings();
-	void saveBindings() const;
+	void loadLegacyBindings();
+	void clearAll();
+	//! Marks the current project modified after a binding edit; the data
+	//! itself is serialized from the live bindings when the project saves.
+	void syncToProject();
 	QString serialize( const Binding& b ) const;
 	bool deserialize( const QString& line, QString* id, Binding* b ) const;
 
@@ -133,6 +146,8 @@ private:
 	QHash<QString, QPointer<QWidget>> m_targets;   //!< targetId -> live widget
 	QHash<QString, Binding> m_bindings;            //!< targetId -> binding
 	QHash<QString, QShortcut*> m_shortcuts;        //!< targetId -> active QShortcut
+	QString m_legacyData;                          //!< lmms.conf bindings awaiting first project
+	bool m_legacyPending = false;                  //!< true until migrated or cleared
 };
 
 //! Convenience accessor

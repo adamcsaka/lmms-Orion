@@ -243,6 +243,9 @@ void ShortcutsDialog::rebuildControlList()
 		const QString& label = it->first;
 		const auto& binding = it->second;
 
+		// list only controls that actually have a custom shortcut bound
+		if( binding.keySequence.isEmpty() ) { continue; }
+
 		auto* item = new QTreeWidgetItem( m_controlTree );
 		item->setText( 0, label.isEmpty() ? id : label );
 		item->setText( 1, binding.keySequence.isEmpty()
@@ -259,15 +262,6 @@ void ShortcutsDialog::rebuildControlList()
 			item->setText( 2, QString() );
 		}
 		item->setData( 0, Qt::UserRole, id );
-		// dim unbound rows
-		if( binding.keySequence.isEmpty() )
-		{
-			for( int c = 0; c < 3; ++c )
-			{
-				item->setForeground( c,
-					m_controlTree->palette().color( QPalette::Disabled, QPalette::Text ) );
-			}
-		}
 	}
 }
 
@@ -279,8 +273,8 @@ void ShortcutsDialog::rebuildAppList()
 	const auto entries = appShortcuts()->scan();
 	for( const auto& e : entries )
 	{
-		// skip entries with neither default nor override (pure noise)
-		if( e.defaultKey.isEmpty() && e.overrideKey.isEmpty() ) { continue; }
+		// skip separators (e.g. the "—" placeholder for actions without a key)
+		if( e.action != nullptr && e.action->isSeparator() ) { continue; }
 
 		auto* item = new QTreeWidgetItem( m_appTree );
 		item->setText( 0, e.title.isEmpty() ? e.id : e.title );
