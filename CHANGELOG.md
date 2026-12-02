@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
-## [v15.5.0] - Unreleased
+## [v15.5.0] - 2026-12-02
 
 > Per-control keyboard shortcuts are now project-scoped (saved in the project file), a unified Keyboard Shortcuts manager lists all application shortcuts (with editing and reset-to-default), and the embedded version string is bumped to 15.5.0.
 
