@@ -128,6 +128,9 @@ private:
 	explicit ControlShortcuts( QObject* parent = nullptr );
 	void rebuildShortcut( const QString& id );
 	void loadLegacyBindings();
+	//! Marks the owning project modified after a binding edit; the data
+	//! itself is serialized from the live bindings on project save.
+	void saveBindings() const;
 	void clearAll();
 	//! Marks the current project modified after a binding edit; the data
 	//! itself is serialized from the live bindings when the project saves.

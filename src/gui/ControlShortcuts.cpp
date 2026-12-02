@@ -623,12 +623,6 @@ void ControlShortcuts::syncToProject()
 	}
 }
 
-void ControlShortcuts::loadBindings()
-{
-	// Kept for compatibility; project loading now uses loadProjectData().
-	loadProjectData( ConfigManager::inst()->value( "ctrlshortcuts", "bindings" ) );
-}
-
 void ControlShortcuts::saveBindings() const
 {
 	// The live bindings are serialized into the project file by
