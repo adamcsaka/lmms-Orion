@@ -30,6 +30,7 @@
 
 #include "EffectChain.h"
 #include "ModelView.h"
+#include "Plugin.h"
 
 class QScrollArea;
 
@@ -62,6 +63,10 @@ public slots:
 	// Inserts the named plugin into the chain, updates the view and opens its
 	// control dialog. Returns the created effect or nullptr on failure.
 	Effect* addEffectByName(const QString& pluginName);
+	// Same as addEffectByName, but instantiates the effect with the given
+	// sub-plugin key name and attributes (e.g. for mixer channel FX slots).
+	Effect* addEffectWithKey(const QString& pluginName, const QString& keyName,
+		const Plugin::Descriptor::SubPluginFeatures::Key::AttributeMap& attributes);
 	// Opens (or toggles) the control dialog of the view belonging to the given effect.
 	void editEffectControls(Effect* effect);
 	// Returns the first effect in the chain whose plugin name matches, or nullptr.

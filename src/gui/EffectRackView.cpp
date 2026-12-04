@@ -572,6 +572,41 @@ void EffectRackView::randomizeEffects()
 }
 
 
+Effect* EffectRackView::addEffectWithKey(const QString& pluginName, const QString& keyName,
+		const Plugin::Descriptor::SubPluginFeatures::Key::AttributeMap& attributes)
+{
+	if (!fxChain()) { return nullptr; }
+
+	EffectKey key(nullptr, keyName, attributes);
+	Effect* fx = Effect::instantiate(pluginName, fxChain(), &key);
+	if (fx == nullptr || !fx->isOkay())
+	{
+		delete fx;
+		return nullptr;
+	}
+
+	fxChain()->addJournalCheckPoint();
+	fxChain()->appendEffect(fx);
+	update();
+
+	if (Engine::getSong())
+	{
+		Engine::getSong()->setModified();
+	}
+
+	for (const auto& effectView : m_effectViews)
+	{
+		if (effectView->effect() == fx)
+		{
+			effectView->editControls();
+			break;
+		}
+	}
+
+	return fx;
+}
+
+
 Effect* EffectRackView::addEffectByName(const QString& pluginName)
 {
 	if (!fxChain()) { return nullptr; }

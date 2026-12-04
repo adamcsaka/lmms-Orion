@@ -177,6 +177,7 @@ protected slots:
 	void updatePositionLinePos();
 	void updatePositionLineHeight();
 	void updatePositionAccompany();
+	void updateLoopAutoFitRange();
 
 	void zoomingXChanged();
 	void zoomingYChanged();

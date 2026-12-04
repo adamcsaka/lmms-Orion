@@ -47,7 +47,7 @@
 namespace lmms::gui
 {
 
-EffectSelectDialog::EffectSelectDialog(QWidget* parent) :
+EffectSelectDialog::EffectSelectDialog(QWidget* parent, const QStringList& excludedPluginPrefixes) :
 	QDialog(parent),
 	m_effectEntries(),
 	m_currentEntry(),
@@ -63,9 +63,20 @@ EffectSelectDialog::EffectSelectDialog(QWidget* parent) :
 	setWindowIcon(embed::getIconPixmap("setup_audio"));
 
 	// Query effects from cached plugin metadata (no DLLs loaded yet)
+	const auto isExcluded = [&excludedPluginPrefixes](const QString& pluginName) {
+		for (const auto& prefix : excludedPluginPrefixes)
+		{
+			if (pluginName.startsWith(prefix, Qt::CaseInsensitive)) { return true; }
+		}
+		return false;
+	};
 	for (const auto& info : getPluginFactory()->pluginInfos())
 	{
 		if (info.type != Plugin::Type::Effect)
+		{
+			continue;
+		}
+		if (isExcluded(info.name()))
 		{
 			continue;
 		}

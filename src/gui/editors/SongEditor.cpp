@@ -890,10 +890,12 @@ void SongEditor::updatePosition()
 							- trackOpWidth
 							- contentWidget()->verticalScrollBar()->width(); // width of right scrollbar
 		
-		if (m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Stepped)
+		if (m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Stepped
+			|| (m_scrollBack
+				&& m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Disabled))
 		{
 			const auto nextPosition = m_currentPosition + w * TimePos::ticksPerBar() / pixelsPerBar();
-			if (t > nextPosition || t < m_currentPosition) 
+			if (t > nextPosition || t < m_currentPosition)
 			{
 				animateScroll(m_leftRightScroll, t.getTicks(), m_smoothScroll);
 			}
@@ -1284,6 +1286,13 @@ void SongEditorWindow::recordAccompany()
 
 void SongEditorWindow::stop()
 {
+	// Arm the scroll-back before stopping so the position update emitted
+	// while the song stops can already return the view to the position at
+	// which playing was started.
+	if (m_editor->m_song->playMode() != Song::PlayMode::None)
+	{
+		m_editor->m_scrollBack = true;
+	}
 	m_editor->m_song->stop();
 	getGUI()->pianoRoll()->stopRecording();
 	m_editor->m_timeLine->setRecording(false);

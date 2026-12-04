@@ -26,6 +26,7 @@
 
 #include <QCheckBox>
 #include <QFont>
+#include <QGridLayout>
 #include <QGraphicsProxyWidget>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -43,7 +44,9 @@
 #include "ColorChooser.h"
 #include "ConfigManager.h"
 #include "Effect.h"
+#include "EffectChain.h"
 #include "EffectRackView.h"
+#include "EffectSelectDialog.h"
 #include "Fader.h"
 #include "FontHelper.h"
 #include "GuiApplication.h"
@@ -146,13 +149,33 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	m_stereoMatrixButton->setFocusPolicy(Qt::NoFocus);
 	connect(m_stereoMatrixButton, &QToolButton::clicked, this, &MixerChannelView::toggleChannelStereoMatrix);
 
+	for (int i = 0; i < FX_SLOT_COUNT; ++i)
+	{
+		m_fxSlotButtons[i] = new QToolButton(this);
+		m_fxSlotButtons[i]->setAutoRaise(true);
+		m_fxSlotButtons[i]->setFocusPolicy(Qt::NoFocus);
+		m_fxSlotButtons[i]->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(m_fxSlotButtons[i], &QToolButton::clicked, this, [this, i] { onFxSlotClicked(i); });
+		connect(m_fxSlotButtons[i], &QWidget::customContextMenuRequested, this,
+			[this, i](const QPoint& pos) { onFxSlotContextMenu(i, pos); });
+	}
+
+	auto fxSlotGrid = new QGridLayout();
+	fxSlotGrid->setContentsMargins(0, 0, 0, 0);
+	fxSlotGrid->setSpacing(2);
+	fxSlotGrid->addWidget(m_fxSlotButtons[0], 0, 0, Qt::AlignHCenter);
+	fxSlotGrid->addWidget(m_eqButton, 0, 1, Qt::AlignHCenter);
+	fxSlotGrid->addWidget(m_fxSlotButtons[1], 0, 2, Qt::AlignHCenter);
+	fxSlotGrid->addWidget(m_fxSlotButtons[2], 1, 0, Qt::AlignHCenter);
+	fxSlotGrid->addWidget(m_stereoMatrixButton, 1, 1, Qt::AlignHCenter);
+	fxSlotGrid->addWidget(m_fxSlotButtons[3], 1, 2, Qt::AlignHCenter);
+
 	auto soloMuteLayout = new QVBoxLayout();
 	soloMuteLayout->setContentsMargins(0, 2, 0, 2);
 	soloMuteLayout->setSpacing(2);
 	soloMuteLayout->addWidget(m_soloButton, 0, Qt::AlignHCenter);
 	soloMuteLayout->addWidget(m_muteButton, 0, Qt::AlignHCenter);
-	soloMuteLayout->addWidget(m_eqButton, 0, Qt::AlignHCenter);
-	soloMuteLayout->addWidget(m_stereoMatrixButton, 0, Qt::AlignHCenter);
+	soloMuteLayout->addLayout(fxSlotGrid);
 
 	m_fader = new Fader{&mixerChannel->m_volumeModel, tr("Fader %1").arg(channelIndex), this};
 
@@ -164,6 +187,7 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 
 	m_effectRackView = new EffectRackView{&mixerChannel->m_fxChain, mixerView->m_racksWidget};
 	m_effectRackView->setFixedWidth(EffectRackView::DEFAULT_WIDTH);
+	connect(&mixerChannel->m_fxChain, &EffectChain::dataChanged, this, &MixerChannelView::updateFxSlotButtons);
 
 	auto mainLayout = new QVBoxLayout{this};
 	mainLayout->setContentsMargins(4, 4, 4, 4);
@@ -184,6 +208,8 @@ MixerChannelView::MixerChannelView(QWidget* parent, MixerView* mixerView, int ch
 	mainLayout->addLayout(faderRow, 1);
 
 	connect(m_renameLineEdit, &QLineEdit::editingFinished, this, &MixerChannelView::renameFinished);
+
+	updateFxSlotButtons();
 
 	setFocusPolicy(Qt::StrongFocus);
 }
@@ -491,6 +517,148 @@ MixerChannel* MixerChannelView::mixerChannel() const
 {
 	return Engine::mixer()->mixerChannel(m_channelIndex);
 }
+
+QString MixerChannelView::fxSlotLabel(const Effect* effect)
+{
+	if (effect == nullptr) { return QStringLiteral("··"); }
+
+	QString label;
+	const QString name = effect->displayName();
+	for (const QChar& c : name)
+	{
+		if (c.isLetterOrNumber())
+		{
+			label += c.toUpper();
+			if (label.size() == 2) { break; }
+		}
+	}
+	return label.isEmpty() ? QStringLiteral("··") : label;
+}
+
+
+Effect* MixerChannelView::fxSlotEffect(int slot) const
+{
+	const auto* channel = mixerChannel();
+	if (channel == nullptr) { return nullptr; }
+
+	const QString slotAttribute = QStringLiteral("fxslot");
+	const QString slotValue = QString::number(slot);
+	for (Effect* effect : channel->m_fxChain.effects())
+	{
+		if (effect != nullptr
+			&& effect->key().attributes.value(slotAttribute) == slotValue)
+		{
+			return effect;
+		}
+	}
+	return nullptr;
+}
+
+
+void MixerChannelView::updateFxSlotButtons()
+{
+	for (int i = 0; i < FX_SLOT_COUNT; ++i)
+	{
+		Effect* effect = fxSlotEffect(i);
+		auto* button = m_fxSlotButtons[i];
+		button->setText(fxSlotLabel(effect));
+		button->setToolTip(effect != nullptr
+			? tr("%1 — click to open controls, right-click for more options").arg(effect->displayName())
+			: tr("FX slot %1 — click to assign an effect").arg(i + 1));
+	}
+}
+
+
+void MixerChannelView::onFxSlotClicked(int slot)
+{
+	if (Effect* effect = fxSlotEffect(slot))
+	{
+		openFxSlotEffectControls(slot);
+		return;
+	}
+	assignFxSlotEffect(slot);
+}
+
+
+void MixerChannelView::onFxSlotContextMenu(int slot, const QPoint& pos)
+{
+	auto* button = m_fxSlotButtons[slot];
+	if (button == nullptr) { return; }
+
+	QMenu menu(this);
+	Effect* effect = fxSlotEffect(slot);
+	if (effect != nullptr)
+	{
+		menu.addAction(tr("Open &controls"), this, [this, slot] { openFxSlotEffectControls(slot); });
+		menu.addAction(tr("&Change effect..."), this, [this, slot] {
+			clearFxSlotEffect(slot);
+			assignFxSlotEffect(slot);
+		});
+		menu.addSeparator();
+		menu.addAction(tr("&Remove from slot"), this, [this, slot] { clearFxSlotEffect(slot); });
+	}
+	else
+	{
+		menu.addAction(tr("&Assign effect..."), this, [this, slot] { assignFxSlotEffect(slot); });
+	}
+	menu.exec(button->mapToGlobal(pos));
+}
+
+
+void MixerChannelView::openFxSlotEffectControls(int slot)
+{
+	Effect* effect = fxSlotEffect(slot);
+	if (effect == nullptr || m_effectRackView == nullptr) { return; }
+	m_effectRackView->editEffectControls(effect);
+}
+
+
+void MixerChannelView::clearFxSlotEffect(int slot)
+{
+	auto* channel = mixerChannel();
+	Effect* effect = fxSlotEffect(slot);
+	if (channel == nullptr || effect == nullptr) { return; }
+
+	channel->m_fxChain.addJournalCheckPoint();
+	channel->m_fxChain.removeEffect(effect);
+	effect->deleteLater();
+
+	if (Engine::getSong())
+	{
+		Engine::getSong()->setModified();
+	}
+}
+
+
+void MixerChannelView::assignFxSlotEffect(int slot)
+{
+	if (m_effectRackView == nullptr) { return; }
+
+	// External plugin hosts that have crashed LMMS in the past are
+	// deliberately excluded from the quick FX slots.
+	const QStringList excludedPlugins{
+		QStringLiteral("lv2"), QStringLiteral("vst"), QStringLiteral("vestige"),
+		QStringLiteral("carla"), QStringLiteral("zynaddsubfx")
+	};
+	EffectSelectDialog esd(this, excludedPlugins);
+	if (esd.exec() != QDialog::Accepted) { return; }
+
+	const auto& entry = esd.selectedEntry();
+	if (entry.pluginName.isEmpty()) { return; }
+
+	auto attributes = entry.attributes;
+	attributes[QStringLiteral("fxslot")] = QString::number(slot);
+
+	Effect* effect = m_effectRackView->addEffectWithKey(
+		entry.pluginName, entry.keyName, attributes);
+	if (effect == nullptr) { return; }
+
+	if (Engine::getSong())
+	{
+		Engine::getSong()->setModified();
+	}
+}
+
 
 void MixerChannelView::reset()
 {

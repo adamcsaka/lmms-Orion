@@ -35,6 +35,7 @@
 
 #include "AutomationTrack.h"
 #include "AutomationEditor.h"
+#include "Clip.h"
 #include "ConfigManager.h"
 #include "ControlShortcuts.h"
 #include "ControllerRackView.h"
@@ -597,6 +598,7 @@ void Song::updateLength()
 	if (m_loadingProject) { return; }
 
 	m_length = 0;
+	tick_t contentEndTicks = 0;
 	m_tracksMutex.lockForRead();
 	for (auto track : tracks())
 	{
@@ -610,8 +612,22 @@ void Song::updateLength()
 		{
 			m_length = cur;
 		}
+
+		// Determine the exact end of the song's content (MIDI notes and
+		// automation included) for auto-fitting loop points.
+		for (const auto& clip : track->getClips())
+		{
+			if (clip)
+			{
+				contentEndTicks = std::max(contentEndTicks,
+					static_cast<tick_t>(clip->endPosition()));
+			}
+		}
 	}
 	m_tracksMutex.unlock();
+
+	getTimeline(PlayMode::Song).setLoopAutoFitRange(
+		TimePos{0}, TimePos{contentEndTicks});
 
 	emit lengthChanged( m_length );
 }

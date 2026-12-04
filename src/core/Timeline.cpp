@@ -28,7 +28,31 @@
 
 #include <QDomElement>
 
+#include "ConfigManager.h"
+
 namespace lmms {
+
+auto Timeline::loopBegin() const -> TimePos
+{
+	return loopAutoFit() ? m_autoFitLoopBegin : m_loopBegin;
+}
+
+auto Timeline::loopEnd() const -> TimePos
+{
+	return loopAutoFit() ? m_autoFitLoopEnd : m_loopEnd;
+}
+
+auto Timeline::loopAutoFit() const -> bool
+{
+	return m_autoFitLoopEnd.getTicks() >= 0
+		&& ConfigManager::inst()->value("app", "autofitlooppoints", "1").toInt() != 0;
+}
+
+void Timeline::setLoopAutoFitRange(const TimePos& begin, const TimePos& end)
+{
+	m_autoFitLoopBegin = begin;
+	m_autoFitLoopEnd = end;
+}
 
 void Timeline::setLoopBegin(TimePos begin)
 {

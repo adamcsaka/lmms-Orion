@@ -346,6 +346,7 @@ private:
 	void updateScrollbars();
 	void updatePositionLinePos();
 	void updatePositionLineHeight();
+	void updateLoopAutoFitRange();
 
 	QList<int> getAllOctavesForKey( int keyToMirror ) const;
 

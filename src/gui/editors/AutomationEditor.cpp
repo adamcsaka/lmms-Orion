@@ -187,10 +187,13 @@ void AutomationEditor::setCurrentClip(AutomationClip * new_clip )
 
 	m_clip = new_clip;
 
+	updateLoopAutoFitRange();
+
 	if (m_clip != nullptr)
 	{
 		connect(m_clip, SIGNAL(dataChanged()), this, SLOT(update()));
 		connect(m_clip, &AutomationClip::lengthChanged, this, qOverload<>(&QWidget::update));
+		connect(m_clip, &AutomationClip::lengthChanged, this, &AutomationEditor::updateLoopAutoFitRange);
 	}
 
 	emit currentClipChanged();
@@ -1994,13 +1997,32 @@ void AutomationEditor::stop()
 	}
 	if (m_clip->getTrack() && inPatternEditor())
 	{
+		m_scrollBack = true;
 		Engine::patternStore()->stop();
 	}
 	else
 	{
+		m_scrollBack = true;
 		Engine::getSong()->stop();
 	}
-	m_scrollBack = true;
+}
+
+void AutomationEditor::updateLoopAutoFitRange()
+{
+	auto* timeline = &Engine::getSong()->getTimeline(Song::PlayMode::AutomationClip);
+
+	if (m_clip == nullptr)
+	{
+		timeline->setLoopAutoFitRange(TimePos{-1}, TimePos{-1});
+		return;
+	}
+
+	// Use the same bounds the playhead is clamped to, so the auto-fitted
+	// loop points cover the whole automation clip content.
+	const auto offset = m_clip->startTimeOffset().getTicks();
+	timeline->setLoopAutoFitRange(
+		TimePos{std::max<tick_t>(0, -offset)},
+		m_clip->length() - m_clip->startTimeOffset());
 }
 
 

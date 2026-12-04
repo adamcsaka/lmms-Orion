@@ -119,7 +119,8 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 	m_applyProjectThemes(ConfigManager::inst()->applyProjectThemes()),
 	m_detachBehavior{ConfigManager::inst()->value("ui", "detachbehavior", "show")},
 	m_loopMarkerMode{ConfigManager::inst()->value("app", "loopmarkermode", "dual")},
-	m_autoScroll(ConfigManager::inst()->value("ui", "autoscroll", "stepped")),
+	m_autoFitLoopPoints(ConfigManager::inst()->value("app", "autofitlooppoints", "1").toInt()),
+	m_autoScroll(ConfigManager::inst()->value("ui", "autoscroll", "disabled")),
 	m_lang(ConfigManager::inst()->value(
 			"app", "language")),
 	m_saveInterval(	ConfigManager::inst()->value(
@@ -283,6 +284,9 @@ SetupDialog::SetupDialog(ConfigTab tab_to_open) :
 
 	guiGroupLayout->addWidget(new QLabel{tr("Loop edit mode"), guiGroupBox});
 	guiGroupLayout->addWidget(m_loopMarkerComboBox);
+
+	addCheckBox(tr("Automatically fit loop points to the song/clip content"), guiGroupBox, guiGroupLayout,
+		m_autoFitLoopPoints, SLOT(toggleAutoFitLoopPoints(bool)), false);
 
 	m_autoScrollComboBox = new QComboBox{guiGroupBox};
 	m_autoScrollComboBox->addItem(tr("Disabled"), TimeLineWidget::AutoScrollDisabledString);
@@ -995,6 +999,8 @@ void SetupDialog::accept()
 	ConfigManager::inst()->setApplyProjectThemes(m_applyProjectThemes);
 	ConfigManager::inst()->setValue("ui", "detachbehavior", m_detachBehavior);
 	ConfigManager::inst()->setValue("app", "loopmarkermode", m_loopMarkerMode);
+	ConfigManager::inst()->setValue("app", "autofitlooppoints",
+					QString::number(m_autoFitLoopPoints));
 	ConfigManager::inst()->setValue("app", "language", m_lang);
 	ConfigManager::inst()->setValue("ui", "autoscroll", m_autoScroll);
 	ConfigManager::inst()->setValue("ui", "saveinterval",
@@ -1149,6 +1155,12 @@ void SetupDialog::detachBehaviorChanged()
 void SetupDialog::loopMarkerModeChanged()
 {
 	m_loopMarkerMode = m_loopMarkerComboBox->currentData().toString();
+}
+
+
+void SetupDialog::toggleAutoFitLoopPoints(bool enabled)
+{
+	m_autoFitLoopPoints = enabled;
 }
 
 

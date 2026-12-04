@@ -125,6 +125,17 @@ endif()
 get_filename_component(QTBIN "${CPACK_QMAKE_EXECUTABLE}" DIRECTORY)
 set(ENV{PATH} "${QTBIN}:$ENV{PATH}")
 
+# linuxdeploy-plugin-qt locates Qt by searching for a "qmake" (or "qmake6")
+# executable on PATH. On systems shipping both Qt5 and Qt6 (e.g. Ubuntu
+# 24.04) the bare "qmake" name may resolve to Qt5, which makes the plugin
+# deploy the wrong Qt libraries into the AppImage. Link the Qt version used
+# for this build under both names in a dedicated directory placed first.
+set(QMAKE_BIN_DIR "${CMAKE_CURRENT_BINARY_DIR}/.qt-qmake-bin")
+file(MAKE_DIRECTORY "${QMAKE_BIN_DIR}")
+file(CREATE_LINK "${CPACK_QMAKE_EXECUTABLE}" "${QMAKE_BIN_DIR}/qmake" SYMBOLIC)
+file(CREATE_LINK "${CPACK_QMAKE_EXECUTABLE}" "${QMAKE_BIN_DIR}/qmake6" SYMBOLIC)
+set(ENV{PATH} "${QMAKE_BIN_DIR}:$ENV{PATH}")
+
 # Promote finding our own libraries first
 set(ENV{LD_LIBRARY_PATH} "${APP}/usr/lib/${lmms}/:${APP}/usr/lib/${lmms}/optional:$ENV{LD_LIBRARY_PATH}")
 

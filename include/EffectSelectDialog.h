@@ -98,9 +98,13 @@ class EffectSelectDialog : public QDialog
 {
 	Q_OBJECT
 public:
-	EffectSelectDialog(QWidget* parent);
+	//! @param excludedPluginPrefixes internal plugin names (prefix match,
+	//! case-insensitive) to hide from the list, e.g. unstable external
+	//! plugin hosts that may crash the application.
+	EffectSelectDialog(QWidget* parent, const QStringList& excludedPluginPrefixes = {});
 
 	Effect* instantiateSelectedPlugin(EffectChain* parent);
+	const EffectSelectEntry& selectedEntry() const { return m_currentEntry; }
 
 protected slots:
 	void acceptSelection();

@@ -88,6 +88,7 @@ private slots:
 	void toggleApplyProjectThemes(bool enabled);
 	void detachBehaviorChanged();
 	void loopMarkerModeChanged();
+	void toggleAutoFitLoopPoints(bool enabled);
 	void setLanguage(int lang);
 
 	// Performance settings widget.
@@ -155,6 +156,7 @@ private:
 	QComboBox* m_detachBehaviorComboBox;
 	QString m_loopMarkerMode;
 	QComboBox* m_loopMarkerComboBox;
+	bool m_autoFitLoopPoints;
 	QString m_autoScroll;
 	QComboBox* m_autoScrollComboBox;
 	QString m_lang;

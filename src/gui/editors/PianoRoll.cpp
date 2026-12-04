@@ -895,6 +895,8 @@ void PianoRoll::setCurrentMidiClip( MidiClip* newMidiClip )
 	m_currentNote = nullptr;
 	m_startKey = INITIAL_START_KEY;
 
+	updateLoopAutoFitRange();
+
 	m_stepRecorder.setCurrentMidiClip(newMidiClip);
 
 	if( ! hasValidMidiClip() )
@@ -952,10 +954,32 @@ void PianoRoll::setCurrentMidiClip( MidiClip* newMidiClip )
 	connect(m_midiClip->instrumentTrack()->microtuner()->keyRangeImportModel(), SIGNAL(dataChanged()),
 		this, SLOT(update()));
 	connect(m_midiClip, &MidiClip::lengthChanged, this, qOverload<>(&QWidget::update));
+	connect(m_midiClip, &MidiClip::lengthChanged, this, &PianoRoll::updateLoopAutoFitRange);
 
 	update();
 	emit currentMidiClipChanged();
 }
+
+
+
+void PianoRoll::updateLoopAutoFitRange()
+{
+	auto* timeline = &Engine::getSong()->getTimeline(Song::PlayMode::MidiClip);
+
+	if (!hasValidMidiClip())
+	{
+		timeline->setLoopAutoFitRange(TimePos{-1}, TimePos{-1});
+		return;
+	}
+
+	// Use the same bounds the playhead is clamped to, so the auto-fitted
+	// loop points cover the whole MIDI clip content.
+	const auto offset = m_midiClip->startTimeOffset().getTicks();
+	timeline->setLoopAutoFitRange(
+		TimePos{std::max<tick_t>(0, -offset)},
+		m_midiClip->length() - m_midiClip->startTimeOffset());
+}
+
 
 
 
@@ -4540,9 +4564,15 @@ bool PianoRoll::toggleStepRecording()
 
 void PianoRoll::stop()
 {
+	// Arm the scroll-back before stopping so the position update emitted
+	// while the song stops can already return the view to the position at
+	// which playing was started.
+	if (Engine::getSong()->playMode() != Song::PlayMode::None)
+	{
+		m_scrollBack = true;
+	}
 	Engine::getSong()->stop();
 	m_recording = false;
-	m_scrollBack = m_timeLine->autoScroll() != TimeLineWidget::AutoScrollState::Disabled;
 
 	auto* songEditor = GuiApplication::instance()->songEditor()->m_editor;
 
@@ -4974,6 +5004,12 @@ void PianoRoll::autoScroll( const TimePos & t )
 	else if (m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Continuous)
 	{
 		m_leftRightScroll->setValue(std::max(t.getTicks() - w * TimePos::ticksPerBar() / m_ppb / 2, 0));
+	}
+	else if (m_scrollBack)
+	{
+		// Auto scrolling is disabled, but the view should still return to
+		// the position at which playing was started after stopping.
+		m_leftRightScroll->setValue(std::max(t.getTicks() - w * TimePos::ticksPerBar() / m_ppb / 2, static_cast<tick_t>(0)));
 	}
 	m_scrollBack = false;
 }

@@ -71,9 +71,17 @@ public:
 	auto frameOffset() const -> float { return m_frameOffset; }
 	void setFrameOffset(const float frame) { m_frameOffset = frame; }
 
-	auto loopBegin() const -> TimePos { return m_loopBegin; }
-	auto loopEnd() const -> TimePos { return m_loopEnd; }
+	auto loopBegin() const -> TimePos;
+	auto loopEnd() const -> TimePos;
 	auto loopEnabled() const -> bool { return m_loopEnabled; }
+
+	//! Whether loop points automatically fit the content bounds.
+	//! Controlled globally via the "autofitlooppoints" setting; the
+	//! content bounds are supplied by setLoopAutoFitRange().
+	auto loopAutoFit() const -> bool;
+	//! Sets the content bounds the loop points snap to while loopAutoFit()
+	//! is active. An end position < 0 disables auto-fitting.
+	void setLoopAutoFitRange(const TimePos& begin, const TimePos& end);
 
 	void setLoopBegin(TimePos begin);
 	void setLoopEnd(TimePos end);
@@ -104,6 +112,11 @@ private:
 	TimePos m_loopBegin = TimePos{0};
 	TimePos m_loopEnd = TimePos{DefaultTicksPerBar};
 	bool m_loopEnabled = false;
+
+	// Content bounds used while auto-fitting loop points. Negative end
+	// means no valid range has been provided (auto-fit inactive).
+	TimePos m_autoFitLoopBegin = TimePos{-1};
+	TimePos m_autoFitLoopEnd = TimePos{-1};
 	TimePos m_pos = TimePos{0};
 
 	float m_frameOffset = 0;

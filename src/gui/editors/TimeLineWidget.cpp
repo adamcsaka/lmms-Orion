@@ -232,6 +232,10 @@ auto TimeLineWidget::getClickedTime(const int xPosition) const -> TimePos
 
 auto TimeLineWidget::getLoopAction(QMouseEvent* event) const -> TimeLineWidget::Action
 {
+	// Loop points are automatically fitted to the content; manual
+	// adjustment is only possible with auto-fit disabled.
+	if (m_timeline->loopAutoFit()) { return Action::NoAction; }
+
 	const auto pos = position(event);
 
 	const auto mode = ConfigManager::inst()->value("app", "loopmarkermode");
@@ -413,6 +417,8 @@ void TimeLineWidget::contextMenuEvent(QContextMenuEvent* event)
 
 	auto menu = QMenu{};
 
+	const auto loopAutoFit = m_timeline->loopAutoFit();
+
 	menu.addAction(tr("Set loop begin here"), [this, event] {
 		auto begin = getClickedTime(event->x());
 		const auto end = m_timeline->loopEnd();
@@ -420,7 +426,7 @@ void TimeLineWidget::contextMenuEvent(QContextMenuEvent* event)
 		if (begin == end) { m_timeline->setLoopEnd(end + m_snapSize * TimePos::ticksPerBar()); }
 		m_timeline->setLoopBegin(begin);
 		update();
-	});
+	})->setEnabled(!loopAutoFit);
 	menu.addAction(tr("Set loop end here"), [this, event] {
 		const auto begin = m_timeline->loopBegin();
 		auto end = getClickedTime(event->x());
@@ -428,7 +434,7 @@ void TimeLineWidget::contextMenuEvent(QContextMenuEvent* event)
 		if (begin == end) { m_timeline->setLoopBegin(begin - m_snapSize * TimePos::ticksPerBar()); }
 		m_timeline->setLoopEnd(end);
 		update();
-	});
+	})->setEnabled(!loopAutoFit);
 
 	menu.addSeparator();
 
@@ -455,7 +461,7 @@ TimeLineWidget::AutoScrollState TimeLineWidget::defaultAutoScrollState()
 	if (autoScrollState == AutoScrollSteppedString) { return AutoScrollState::Stepped; }
 	else if (autoScrollState == AutoScrollContinuousString) { return AutoScrollState::Continuous; }
 	else if (autoScrollState == AutoScrollDisabledString) { return AutoScrollState::Disabled; }
-	else { return AutoScrollState::Stepped; }
+	else { return AutoScrollState::Disabled; }
 }
 
 

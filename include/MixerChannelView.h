@@ -30,10 +30,12 @@
 class QGraphicsView;
 class QLabel;
 class QLineEdit;
+class QPoint;
 class QStackedWidget;
 class QToolButton;
 
 namespace lmms {
+class Effect;
 class MixerChannel;
 }
 
@@ -94,6 +96,7 @@ public slots:
 	void randomizeColor();
 	void toggleChannelEq();
 	void toggleChannelStereoMatrix();
+	void updateFxSlotButtons();
 
 private slots:
 	void renameFinished();
@@ -101,12 +104,21 @@ private slots:
 	void removeUnusedChannels();
 	void moveChannelLeft();
 	void moveChannelRight();
+	void onFxSlotClicked(int slot);
+	void onFxSlotContextMenu(int slot, const QPoint& pos);
 
 private:
 	bool confirmRemoval(int index);
 	QString elideName(const QString& name);
 	MixerChannel* mixerChannel() const;
 	auto isMasterChannel() const -> bool { return m_channelIndex == 0; }
+
+	static constexpr int FX_SLOT_COUNT = 4;
+	Effect* fxSlotEffect(int slot) const;
+	void assignFxSlotEffect(int slot);
+	void clearFxSlotEffect(int slot);
+	void openFxSlotEffectControls(int slot);
+	static QString fxSlotLabel(const Effect* effect);
 
 private:
 	SendButtonIndicator* m_sendButton;
@@ -119,6 +131,7 @@ private:
 	Knob* m_panKnob;
 	QToolButton* m_eqButton;
 	QToolButton* m_stereoMatrixButton;
+	QToolButton* m_fxSlotButtons[FX_SLOT_COUNT] = {};
 	LcdWidget* m_channelNumberLcd;
 	QLineEdit* m_renameLineEdit;
 	QGraphicsView* m_renameLineEditView;

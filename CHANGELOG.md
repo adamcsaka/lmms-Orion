@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.6.0] - Unreleased
+
+> Autoscroll disabled by default, playback now returns to the position where play was started, loop points auto-fit to all project content (toggleable), four per-channel mixer FX slots beside the EQ/StereoMatrix buttons, and an AppImage fix that ensures the correct Qt6 libraries are bundled.
+
+### Added
+- **Mixer channel FX slots:** Every mixer channel strip (including Master) now shows four small FX slot buttons arranged two on each side of the EQ and StereoMatrix buttons, labelled with two-letter abbreviations derived from the effect name. Click an empty slot to pick an effect, click a filled slot to open its controls, right-click for Open controls / Change effect / Remove from slot / Assign effect. Slot assignments are stored in the project's `fxslot` effect attribute and saved with the project. External plugin hosts known to crash LMMS (`lv2`, `vst`, `vestige`, `carla`, `zynaddsubfx`) are excluded from the quick-pick dialog.
+- **Loop points auto-fit:** Loop points can now automatically snap to the full extent of project content — MIDI notes, automation clips, and everything else that extends track length — so loops always cover the whole song. Enabled by default via the new "Auto-fit loop points to content" option in Setup; disabling it restores the classic manual loop-point behavior.
+
+### Changed
+- **Autoscroll disabled by default:** The default follow-playhead behavior is now "Disabled" instead of "Stepped". Users who want the old behavior can re-enable it in Setup → Audio/Misc settings (the `ui`/`autoscroll` config key is only overridden when explicitly changed, so existing installs keep their saved preference).
+- **Stop returns to play-start position:** Stopping playback in the Song Editor and Piano Rolls now defaults to the timeline's "Back to start" stop behavior, returning the playhead to where playback was started instead of staying at the stop position.
+- **AppImage Qt dependency fix:** The CPack linuxdeploy script now links the Qt `qmake` executable used by the build under both `qmake` and `qmake6` names in a dedicated PATH directory. Previously, on systems with both Qt5 and Qt6 installed (e.g. Ubuntu 24.04), linuxdeploy-plugin-qt resolved the bare `qmake` name to Qt5 and bundled `libQt5DBus`/Qt5-era libraries, producing an AppImage that could not start on machines without the matching Qt5 runtime.
+
+---
+
 ## [v15.5.0] - 2026-12-02
 
 > Per-control keyboard shortcuts are now project-scoped (saved in the project file), a unified Keyboard Shortcuts manager lists all application shortcuts (with editing and reset-to-default), and the embedded version string is bumped to 15.5.0.
