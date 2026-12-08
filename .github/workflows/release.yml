@@ -159,6 +159,15 @@ jobs:
             cpack --config build/CPackConfig.cmake -G TGZ -B build || true
           fi
 
+      - name: Export AppDir & portable tarball
+        run: |
+          APPIMAGE=$(ls build/*.AppImage | head -1)
+          mkdir -p appdir-out
+          "$APPIMAGE" --appimage-extract
+          mv squashfs-root appdir-out/appdir
+          tar -czf "build/LMMS-Orion-linux-x86_64-portable.tar.gz" -C appdir-out/appdir .
+          ls -la build/*.tar.gz
+
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -166,14 +175,63 @@ jobs:
           path: |
             build/*.AppImage
             build/*.tar.gz
+            appdir-out/appdir
+
+  flatpak:
+    name: Build Linux Flatpak bundle
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # Experimental: a failure here must not block the GitHub Release publish.
+    continue-on-error: true
+    env:
+      FLATPAK_ARCH: x86_64
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          path: linux-artifacts
+
+      - name: Install flatpak toolchain
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder xz-utils
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
+
+      - name: Stage Flatpak sources
+        run: |
+          mkdir -p flatpak-work/appdir flatpak-work/packaging
+          cp -a linux-artifacts/appdir/. flatpak-work/appdir/
+          cp packaging/flatpak/com.github.adamcsaka.lmms-orion.metainfo.xml flatpak-work/packaging/
+          cp packaging/flatpak/com.github.adamcsaka.lmms-orion.json flatpak-work/manifest.json
+          ls flatpak-work/appdir | head
+
+      - name: Build Flatpak
+        run: |
+          cd flatpak-work
+          flatpak-builder --repo=repo --force-clean build-dir manifest.json
+          flatpak build-bundle repo "../lmms-orion-${{ github.ref_name }}.flatpak" com.github.adamcsaka.lmms-orion
+          ls -la ../*.flatpak
+
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flatpak-release
+          path: lmms-orion-*.flatpak
 
   publish-release:
     name: Publish GitHub Release
-    # Windows x64 (portable ZIP + NSIS installer) and Linux x86_64 AppImage
-    # are the supported release targets. macOS builds are intentionally not
-    # part of the release pipeline.
+    # Windows x64 (portable ZIP + NSIS installer), Linux x86_64 AppImage and
+    # the experimental Flatpak bundle are the supported release targets.
+    # macOS builds are intentionally not part of the release pipeline.
     timeout-minutes: 30
-    needs: [windows, linux]
+    needs: [windows, linux, flatpak]
     runs-on: ubuntu-latest
     steps:
       - name: Download all build artifacts
