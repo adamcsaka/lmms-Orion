@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.7.0] - Unreleased
+
+> Per-note pitch bend now survives pattern loops, live automation recording into patterns starts at tick 0 and spans only the gesture, track/pattern/automation deletion is undoable, and the AppImage packaging strips any stray Qt5 libraries.
+
+### Fixed
+- **Per-note pitch bend dropped in Pattern Editor:** In `InstrumentTrack::play`, clips played by index (Pattern Editor playback and clip preview) loop on their own length while the detuning lookup used the unwrapped playhead position. Once the pattern length (LCM of clip lengths) exceeded a clip's length, pitch-bend/detuning curves froze or dropped out on subsequent loops. The detuning anchor (`songGlobalParentOffset`) is now set to the start of the current loop iteration, so curves apply correctly on every pass. Song Editor playback is unchanged.
+- **"Record automation into pattern" no longer depends on playback position:** Live automation recording now anchors each manipulation gesture to tick 0 of the pattern and records only for as long as the control is actually being turned. Previously the recorded position was derived from the current playhead modulo the (possibly huge, LCM-based) pattern length, so after long playback the curve could start hundreds of steps in. A per-control session (`PatternStore::m_liveAutomationSessions`) accumulates elapsed ticks between model changes, wraps correctly at the pattern loop boundary, and is reset when the control is released (`AutomatableModel::setIsBeingManipulated`).
+- **Track/pattern/automation deletion is undoable:** `TrackContainerView::deleteTrackView` now takes a journal checkpoint of the whole track container before the track and its clips are destroyed, so deleting tracks (including `PatternTrack`s and `AutomationTrack`s) can be restored with Ctrl+Z. Pattern-content clips are additionally checkpointed via `PatternStore::removePattern`.
+- **AppImage Qt dependency hardening:** `LinuxDeploy.cmake` now removes any `libQt5*` libraries that end up in the AppDir (e.g. `libQt5DBus` pulled in transitively), on top of the existing qmake/qmake6 PATH fix — the shipped AppImage should only ever contain Qt6 libraries.
+
+---
+
 ## [v15.6.0] - Unreleased
 
 > Autoscroll disabled by default, playback now returns to the position where play was started, loop points auto-fit to all project content (toggleable), four per-channel mixer FX slots beside the EQ/StereoMatrix buttons, and an AppImage fix that ensures the correct Qt6 libraries are bundled.

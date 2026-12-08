@@ -331,10 +331,7 @@ public:
 	{
 		return m_isBeingManipulated;
 	}
-	void setIsBeingManipulated( const bool b )
-	{
-		m_isBeingManipulated = b;
-	}
+	void setIsBeingManipulated( const bool b );
 
 public slots:
 	virtual void reset();

@@ -292,6 +292,17 @@ void AutomatableModel::loadSettings( const QDomElement& element, const QString& 
 
 
 
+void AutomatableModel::setIsBeingManipulated(const bool b)
+{
+	if (m_isBeingManipulated == b) { return; }
+	m_isBeingManipulated = b;
+	if (!b && Engine::patternStore())
+	{
+		Engine::patternStore()->endLiveAutomation(this);
+	}
+}
+
+
 void AutomatableModel::setValue(const float value, const bool isAutomated)
 {
 	if (isAutomated && m_isBeingManipulated)

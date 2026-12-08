@@ -28,6 +28,7 @@
 #include "TrackContainer.h"
 #include <QDomDocument>
 #include <QDomElement>
+#include <QHash>
 #include <QTimer>
 #include <optional>
 #include "ComboBoxModel.h"
@@ -112,6 +113,7 @@ public:
 	bool isRecordingAutomation() const { return m_recordAutomation; }
 	void setRecordingAutomation(bool record);
 	void handleLiveAutomation(class AutomatableModel* model);
+	void endLiveAutomation(class AutomatableModel* model);
 
 	AutomatedValueMap automatedValuesAt(TimePos time, int clipNum) const override;
 
@@ -130,6 +132,16 @@ private:
 	bool m_recordAutomation = false;
 	RecordMode m_recordMode = RecordMode::Touch;
 	QTimer m_automationIdleTimer;
+
+	// Per-control live-automation recording session: tracks how many ticks
+	// have elapsed since the user started manipulating the control so the
+	// recorded curve always begins at tick 0 and spans only the gesture.
+	struct LiveAutomationSession
+	{
+		tick_t lastPlayPos = -1;
+		tick_t elapsedTicks = 0;
+	};
+	QHash<AutomatableModel*, LiveAutomationSession> m_liveAutomationSessions;
 
 
 	// Where the pattern selection combo box is

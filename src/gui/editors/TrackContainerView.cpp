@@ -303,9 +303,15 @@ TrackView * TrackContainerView::createTrackView( Track * _t )
 
 void TrackContainerView::deleteTrackView( TrackView * _tv )
 {
-	//m_tc->addJournalCheckPoint();
-
 	Track * t = _tv->getTrack();
+
+	// Checkpoint the whole container BEFORE the track (and its clips) is
+	// destroyed, so track/pattern/automation deletion can be undone.
+	if (t != nullptr && m_tc != nullptr)
+	{
+		m_tc->addJournalCheckPoint();
+	}
+
 	removeTrackView( _tv );
 	delete _tv;
 

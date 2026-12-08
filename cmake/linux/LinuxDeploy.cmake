@@ -187,6 +187,12 @@ file(GLOB EXCLUDE_LIBS
 	"${APP}/usr/lib/${lmms}/optional/libcarla*"
 	"${APP}/usr/lib/libjack*")
 
+# Never ship Qt5 libraries: the binary is built against Qt6, and a stray
+# Qt5 lib (e.g. libQt5DBus pulled in transitively) makes the AppImage fail
+# to start on Qt6-only systems.
+file(GLOB_RECURSE QT5_LIBS "${APP}/usr" "libQt5*")
+list(APPEND EXCLUDE_LIBS ${QT5_LIBS})
+
 list(SORT EXCLUDE_LIBS)
 foreach(_lib IN LISTS EXCLUDE_LIBS)
 	if(EXISTS "${_lib}")

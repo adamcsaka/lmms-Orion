@@ -164,6 +164,9 @@ int PatternStore::numOfPatterns() const
 
 void PatternStore::removePattern(int pattern)
 {
+	// Add journal checkpoint for undo/redo support
+	addJournalCheckPoint();
+
 	const TrackList& tl = tracks();
 	for (Track * t : tl)
 	{
@@ -339,9 +342,24 @@ void PatternStore::handleLiveAutomation(AutomatableModel* model)
 			targetClip->setProgressionType(AutomationClip::ProgressionType::Linear);
 		}
 
-		TimePos curPos = Engine::getSong()->getPlayPos(Song::PlayMode::Pattern);
-		const tick_t patLenTicks = std::max(TimePos::ticksPerBar(), static_cast<tick_t>(lengthOfCurrentPattern() * DefaultTicksPerBar));
-		curPos = TimePos(curPos.getTicks() % patLenTicks);
+		// Recording is anchored to the start of the manipulation gesture,
+		// not to the playhead: the first recorded node always lands on tick 0
+		// and the curve only spans the time the control is actually being
+		// turned, regardless of how long playback has been running.
+		const tick_t playTicks = Engine::getSong()->getPlayPos(Song::PlayMode::Pattern).getTicks();
+		auto& session = m_liveAutomationSessions[model];
+		if (session.lastPlayPos >= 0)
+		{
+			tick_t delta = playTicks - session.lastPlayPos;
+			if (delta < 0)
+			{
+				// playhead wrapped around the pattern loop
+				delta += static_cast<tick_t>(lengthOfCurrentPattern()) * TimePos::ticksPerBar();
+			}
+			session.elapsedTicks += std::max<tick_t>(0, delta);
+		}
+		session.lastPlayPos = playTicks;
+		const TimePos curPos(session.elapsedTicks);
 
 		if (isNewClip && targetClip->steps() == 0)
 		{
@@ -365,6 +383,13 @@ void PatternStore::handleLiveAutomation(AutomatableModel* model)
 			m_automationIdleTimer.start(4000);
 		}
 	}
+}
+
+void PatternStore::endLiveAutomation(AutomatableModel* model)
+{
+	// Gesture finished: drop the session so the next manipulation starts
+	// recording from tick 0 again.
+	m_liveAutomationSessions.remove(model);
 }
 
 
