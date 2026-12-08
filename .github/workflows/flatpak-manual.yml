@@ -1,0 +1,68 @@
+name: Build Flatpak bundle (manual)
+
+# Builds the experimental Flatpak bundle from the linux-release artifact of a
+# previous workflow run (e.g. a tag-push Release run), without rebuilding
+# Windows/Linux. Uploads the .flatpak as a workflow artifact; attach it to the
+# GitHub Release afterwards (or it can be added to a future release run).
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Workflow run ID that produced the linux-release artifact'
+        required: true
+      tag_name:
+        description: 'Release tag to name the bundle after'
+        required: true
+        default: 'v15.7.0'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  flatpak:
+    name: Build Linux Flatpak bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download Linux artifacts from run
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-release
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: linux-artifacts
+
+      - name: Install flatpak toolchain
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder xz-utils
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y flathub org.kde.Platform//6.11 org.kde.Sdk//6.11
+
+      - name: Stage Flatpak sources
+        run: |
+          APPDIR_SRC=$(find linux-artifacts -type d -name appdir | head -1)
+          if [ -z "$APPDIR_SRC" ]; then echo "appdir not found in artifact"; find linux-artifacts -maxdepth 4 -type d; exit 1; fi
+          echo "Using appdir: $APPDIR_SRC"
+          mkdir -p flatpak-work/appdir flatpak-work/packaging
+          cp -a "$APPDIR_SRC"/. flatpak-work/appdir/
+          cp packaging/flatpak/com.github.adamcsaka.lmms-orion.metainfo.xml flatpak-work/packaging/
+          cp packaging/flatpak/com.github.adamcsaka.lmms-orion.json flatpak-work/manifest.json
+          ls flatpak-work/appdir | head
+
+      - name: Build Flatpak
+        run: |
+          cd flatpak-work
+          flatpak-builder --repo=repo --force-clean build-dir manifest.json
+          flatpak build-bundle repo "../lmms-orion-${{ inputs.tag_name }}.flatpak" com.github.adamcsaka.lmms-orion
+          ls -la ../*.flatpak
+
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-release
+          path: lmms-orion-*.flatpak

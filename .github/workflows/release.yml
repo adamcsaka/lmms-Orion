@@ -205,8 +205,11 @@ jobs:
 
       - name: Stage Flatpak sources
         run: |
+          APPDIR_SRC=$(find linux-artifacts -type d -name appdir | head -1)
+          if [ -z "$APPDIR_SRC" ]; then echo "appdir not found in artifact"; find linux-artifacts -maxdepth 3 -type d; exit 1; fi
+          echo "Using appdir: $APPDIR_SRC"
           mkdir -p flatpak-work/appdir flatpak-work/packaging
-          cp -a linux-artifacts/appdir/. flatpak-work/appdir/
+          cp -a "$APPDIR_SRC"/. flatpak-work/appdir/
           cp packaging/flatpak/com.github.adamcsaka.lmms-orion.metainfo.xml flatpak-work/packaging/
           cp packaging/flatpak/com.github.adamcsaka.lmms-orion.json flatpak-work/manifest.json
           ls flatpak-work/appdir | head
