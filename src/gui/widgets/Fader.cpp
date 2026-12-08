@@ -224,6 +224,7 @@ void Fader::mousePressEvent(QMouseEvent* mouseEvent)
 		AutomatableModel* thisModel = model();
 		if (thisModel)
 		{
+			thisModel->setIsBeingManipulated(true);
 			thisModel->addJournalCheckPoint();
 			thisModel->saveJournallingState(false);
 		}
@@ -284,6 +285,7 @@ void Fader::mouseReleaseEvent(QMouseEvent* mouseEvent)
 		AutomatableModel* thisModel = model();
 		if (thisModel)
 		{
+			thisModel->setIsBeingManipulated(false);
 			thisModel->restoreJournallingState();
 		}
 	}

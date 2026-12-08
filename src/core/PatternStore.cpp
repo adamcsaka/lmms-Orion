@@ -164,9 +164,6 @@ int PatternStore::numOfPatterns() const
 
 void PatternStore::removePattern(int pattern)
 {
-	// Add journal checkpoint for undo/redo support
-	addJournalCheckPoint();
-
 	const TrackList& tl = tracks();
 	for (Track * t : tl)
 	{
@@ -336,10 +333,10 @@ void PatternStore::handleLiveAutomation(AutomatableModel* model)
 
 	if (targetClip)
 	{
-		// Ensure recorded automation uses smooth Linear curves instead of blocky/stepped Discrete mode
-		if (targetClip->progressionType() == AutomationClip::ProgressionType::Discrete)
+		// Recorded automation defaults to smooth cubic-hermite curves.
+		if (targetClip->progressionType() != AutomationClip::ProgressionType::CubicHermite)
 		{
-			targetClip->setProgressionType(AutomationClip::ProgressionType::Linear);
+			targetClip->setProgressionType(AutomationClip::ProgressionType::CubicHermite);
 		}
 
 		// Recording is anchored to the start of the manipulation gesture,
