@@ -166,6 +166,10 @@ jobs:
           "$APPIMAGE" --appimage-extract
           mv squashfs-root appdir-out/appdir
           tar -czf "build/LMMS-Orion-linux-x86_64-portable.tar.gz" -C appdir-out/appdir .
+          # NOTE: the portable tarball IS the AppDir — the flatpak job
+          # reuses it. Do not upload the raw directory as an artifact:
+          # it would flood the release publish step with thousands of
+          # individual asset files.
           ls -la build/*.tar.gz
 
       - name: Upload Linux Artifacts
@@ -175,7 +179,6 @@ jobs:
           path: |
             build/*.AppImage
             build/*.tar.gz
-            appdir-out/appdir
 
   flatpak:
     name: Build Linux Flatpak bundle
@@ -205,11 +208,11 @@ jobs:
 
       - name: Stage Flatpak sources
         run: |
-          APPDIR_SRC=$(find linux-artifacts -type d -name appdir | head -1)
-          if [ -z "$APPDIR_SRC" ]; then echo "appdir not found in artifact"; find linux-artifacts -maxdepth 3 -type d; exit 1; fi
-          echo "Using appdir: $APPDIR_SRC"
+          APPDIR_TGZ=$(find linux-artifacts -name "LMMS-Orion-linux-x86_64-portable.tar.gz" | head -1)
+          if [ -z "$APPDIR_TGZ" ]; then echo "appdir tarball not found in artifact"; find linux-artifacts -maxdepth 4 -type f | head -30; exit 1; fi
+          echo "Using appdir tarball: $APPDIR_TGZ"
           mkdir -p flatpak-work/appdir flatpak-work/packaging
-          cp -a "$APPDIR_SRC"/. flatpak-work/appdir/
+          tar -xzf "$APPDIR_TGZ" -C flatpak-work/appdir
           cp packaging/flatpak/com.github.adamcsaka.lmms-orion.metainfo.xml flatpak-work/packaging/
           cp packaging/flatpak/com.github.adamcsaka.lmms-orion.json flatpak-work/manifest.json
           ls flatpak-work/appdir | head

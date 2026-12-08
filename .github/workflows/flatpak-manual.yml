@@ -45,11 +45,18 @@ jobs:
 
       - name: Stage Flatpak sources
         run: |
+          APPDIR_TGZ=$(find linux-artifacts -name "LMMS-Orion-linux-x86_64-portable.tar.gz" | head -1)
           APPDIR_SRC=$(find linux-artifacts -type d -name appdir | head -1)
-          if [ -z "$APPDIR_SRC" ]; then echo "appdir not found in artifact"; find linux-artifacts -maxdepth 4 -type d; exit 1; fi
-          echo "Using appdir: $APPDIR_SRC"
           mkdir -p flatpak-work/appdir flatpak-work/packaging
-          cp -a "$APPDIR_SRC"/. flatpak-work/appdir/
+          if [ -n "$APPDIR_TGZ" ]; then
+            echo "Using appdir tarball: $APPDIR_TGZ"
+            tar -xzf "$APPDIR_TGZ" -C flatpak-work/appdir
+          elif [ -n "$APPDIR_SRC" ]; then
+            echo "Using appdir dir: $APPDIR_SRC"
+            cp -a "$APPDIR_SRC"/. flatpak-work/appdir/
+          else
+            echo "no appdir found in artifact"; find linux-artifacts -maxdepth 4 | head -40; exit 1
+          fi
           cp packaging/flatpak/com.github.adamcsaka.lmms-orion.metainfo.xml flatpak-work/packaging/
           cp packaging/flatpak/com.github.adamcsaka.lmms-orion.json flatpak-work/manifest.json
           ls flatpak-work/appdir | head

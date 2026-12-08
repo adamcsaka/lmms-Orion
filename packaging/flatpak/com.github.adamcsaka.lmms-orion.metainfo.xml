@@ -5,6 +5,7 @@
   <summary>Digital audio workstation — LMMS Orion fork</summary>
   <developer_name>adamcsaka</developer_name>
   <launchable type="desktop-id">com.github.adamcsaka.lmms-orion.desktop</launchable>
+  <icon type="stock">com.github.adamcsaka.lmms-orion</icon>
   <description>
     <p>
       LMMS Orion is a fork of LMMS (Linux MultiMedia Studio), a digital audio
