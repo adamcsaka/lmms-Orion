@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.7.0] - Unreleased
+
+> Per-note pitch bend now survives pattern loops, live automation recording into patterns defaults to cubic hermite curves and covers mixer fader/pan movement, and the AppImage packaging strips any stray Qt5 libraries.
+
+### Fixed
+- **Per-note pitch bend dropped in Pattern Editor:** In `InstrumentTrack::play`, clips played by index (Pattern Editor playback and clip preview) loop on their own length while the detuning lookup used the unwrapped playhead position. Once the pattern length (LCM of clip lengths) exceeded a clip's length, pitch-bend/detuning curves froze or dropped out on subsequent loops. The detuning anchor (`songGlobalParentOffset`) is now set to the start of the current loop iteration, so curves apply correctly on every pass. Song Editor playback is unchanged.
+- **"Record automation into pattern" no longer depends on playback position:** Live automation recording now anchors each manipulation gesture to tick 0 of the pattern and records only for as long as the control is actually being turned. Previously the recorded position was derived from the current playhead modulo the (possibly huge, LCM-based) pattern length, so after long playback the curve could start hundreds of steps in. A per-control session (`PatternStore::m_liveAutomationSessions`) accumulates elapsed ticks between model changes, wraps correctly at the pattern loop boundary, and is reset when the control is released (`AutomatableModel::setIsBeingManipulated`).
+- **Recorded automation defaults to cubic hermite:** `handleLiveAutomation` now forces `AutomationClip::ProgressionType::CubicHermite` on the target clip instead of only upgrading `Discrete` to `Linear`, so recorded curves are smooth by default (v2).
+- **Mixer strip movement is recordable:** `Fader` now sets `setIsBeingManipulated(true/false)` around drag gestures like `AutomatableSlider`/`FloatModelEditorBase`, so mixer channel volume (fader) and pan (knob, already via `FloatModelEditorBase`) movements are captured by "record automation into pattern" (v2).
+- **Track deletion undo reverted for stability:** the journal checkpoints added for track/pattern deletion were removed — restoring a container-level checkpoint rebuilds the entire track container (`clearAllTracks` + full deserialization), which crashed on Ctrl+Z. Deletion of tracks/patterns once again cannot be undone, matching upstream behavior, rather than risking a crash (v2).
+- **AppImage Qt dependency hardening:** `LinuxDeploy.cmake` now removes any `libQt5*` libraries that end up in the AppDir (e.g. `libQt5DBus` pulled in transitively), on top of the existing qmake/qmake6 PATH fix — the shipped AppImage should only ever contain Qt6 libraries.
+
+---
+
 ## [v15.6.0] - Unreleased
 
 > Autoscroll disabled by default, playback now returns to the position where play was started, loop points auto-fit to all project content (toggleable), four per-channel mixer FX slots beside the EQ/StereoMatrix buttons, and an AppImage fix that ensures the correct Qt6 libraries are bundled.

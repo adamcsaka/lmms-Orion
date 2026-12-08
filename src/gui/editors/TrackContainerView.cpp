@@ -303,7 +303,9 @@ TrackView * TrackContainerView::createTrackView( Track * _t )
 
 void TrackContainerView::deleteTrackView( TrackView * _tv )
 {
-	//m_tc->addJournalCheckPoint();
+	// NOTE: track/pattern deletion is intentionally NOT journaled. A
+	// container-level checkpoint would require clearAllTracks()+full
+	// re-creation on undo, which is not reliable in this codebase.
 
 	Track * t = _tv->getTrack();
 	removeTrackView( _tv );

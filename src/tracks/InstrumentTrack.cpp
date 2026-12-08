@@ -914,6 +914,16 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 				// properly perform the note detuning
 				notePlayHandle->setSongGlobalParentOffset( c->startPosition() + c->startTimeOffset());
 			}
+			else if( c->length() > 0 )
+			{
+				// Clips played by index (Pattern Editor / clip preview) loop
+				// on their own length via cur_start. Anchor the detuning
+				// lookup to the start of the current loop iteration so
+				// per-note pitch-bend curves keep applying on every pass
+				// instead of freezing once the playhead passes the clip end.
+				notePlayHandle->setSongGlobalParentOffset(
+					TimePos(_start.getTicks() - cur_start.getTicks()));
+			}
 
 			Engine::audioEngine()->addPlayHandle( notePlayHandle );
 
@@ -938,6 +948,11 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 								if( _clip_num < 0 )
 								{
 									peerHandle->setSongGlobalParentOffset( c->startPosition() + c->startTimeOffset());
+								}
+								else if( c->length() > 0 )
+								{
+									peerHandle->setSongGlobalParentOffset(
+										TimePos(_start.getTicks() - cur_start.getTicks()));
 								}
 								Engine::audioEngine()->addPlayHandle( peerHandle );
 							}
