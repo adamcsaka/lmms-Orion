@@ -8,7 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [v15.7.0] - Unreleased
 
-> Per-note pitch bend now survives pattern loops, live automation recording into patterns defaults to cubic hermite curves and covers mixer fader/pan movement, and the AppImage packaging strips any stray Qt5 libraries.
+> Per-note pitch bend now survives pattern loops, live automation recording into patterns defaults to cubic hermite curves and covers mixer fader/pan movement, the AppImage packaging strips any stray Qt5 libraries, and Linux releases now also ship a portable tarball and an experimental Flatpak bundle.
+
+### Added
+- **Linux portable tarball:** the release pipeline extracts the AppDir from the built AppImage and ships it as `LMMS-Orion-linux-x86_64-portable.tar.gz` — extract and run `AppRun`, no FUSE required.
+- **Experimental Flatpak bundle:** new `packaging/flatpak/` manifest repackages the tested AppDir into a `com.github.adamcsaka.lmms-orion.flatpak` single-file bundle (KDE runtime, PulseAudio/PipeWire sockets, home filesystem access). Built by a non-blocking CI job so a failure never delays the GitHub Release.
 
 ### Fixed
 - **Per-note pitch bend dropped in Pattern Editor:** In `InstrumentTrack::play`, clips played by index (Pattern Editor playback and clip preview) loop on their own length while the detuning lookup used the unwrapped playhead position. Once the pattern length (LCM of clip lengths) exceeded a clip's length, pitch-bend/detuning curves froze or dropped out on subsequent loops. The detuning anchor (`songGlobalParentOffset`) is now set to the start of the current loop iteration, so curves apply correctly on every pass. Song Editor playback is unchanged.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.github.adamcsaka.lmms-orion</id>
+  <name>LMMS Orion</name>
+  <summary>Digital audio workstation — LMMS Orion fork</summary>
+  <developer_name>adamcsaka</developer_name>
+  <launchable type="desktop-id">com.github.adamcsaka.lmms-orion.desktop</launchable>
+  <description>
+    <p>
+      LMMS Orion is a fork of LMMS (Linux MultiMedia Studio), a digital audio
+      workstation for creating music with MIDI, synthesis, sampling and
+      mixing. This package bundles the AppImage build inside a Flatpak
+      sandbox so it runs on any Linux distribution with Flatpak support.
+    </p>
+  </description>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0+</project_license>
+  <url type="homepage">https://github.com/adamcsaka/lmms-Orion</url>
+  <url type="bugtracker">https://github.com/adamcsaka/lmms-Orion/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>
