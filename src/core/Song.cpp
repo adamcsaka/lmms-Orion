@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "AutomationClip.h"
 #include "AutomationTrack.h"
 #include "AutomationEditor.h"
 #include "Clip.h"
@@ -119,6 +120,10 @@ Song::Song() :
 
 	qRegisterMetaType<lmms::Note>( "lmms::Note" );
 	setType( Type::Song );
+
+	m_automationIdleTimer.setSingleShot( true );
+	connect( &m_automationIdleTimer, &QTimer::timeout, this,
+		[this]() { setRecordingAutomation( false ); } );
 
 	for (auto& scale : m_scales) {scale = std::make_shared<Scale>();}
 	for (auto& keymap : m_keymaps) {keymap = std::make_shared<Keymap>();}
@@ -450,6 +455,93 @@ void Song::processAutomations(const TrackList &tracklist, TimePos timeStart, f_c
 		}
 	}
 }
+
+void Song::setRecordingAutomation( bool record )
+{
+	if ( m_recordAutomation == record ) { return; }
+
+	m_recordAutomation = record;
+	if ( !m_recordAutomation ) { m_automationIdleTimer.stop(); }
+	emit recordingAutomationChanged( m_recordAutomation );
+}
+
+
+
+
+void Song::handleLiveAutomation( AutomatableModel* model )
+{
+	if ( !m_recordAutomation || !model || !model->isBeingManipulated()
+		|| !isPlaying() || playMode() != PlayMode::Song )
+	{
+		return;
+	}
+
+	// Look for an existing automation clip in the song controlling this model.
+	AutomationClip* targetClip = nullptr;
+	for ( Track* track : tracks() )
+	{
+		if ( track->type() != Track::Type::Automation ) { continue; }
+
+		for ( const auto& clip : track->getClips() )
+		{
+			auto ac = dynamic_cast<AutomationClip*>( clip );
+			if ( !ac ) { continue; }
+
+			const auto& objects = ac->objects();
+			if ( std::find( objects.begin(), objects.end(), model ) != objects.end() )
+			{
+				targetClip = ac;
+				break;
+			}
+		}
+		if ( targetClip ) { break; }
+	}
+
+	const TimePos playPos = getPlayPos( PlayMode::Song );
+
+	// No clip yet: create an automation track whose clip starts where the
+	// recording begins, so the recorded curve lands at the playhead.
+	if ( !targetClip )
+	{
+		auto track = dynamic_cast<AutomationTrack*>( Track::create( Track::Type::Automation, this ) );
+		if ( !track ) { return; }
+
+		track->setName( model->fullDisplayName() );
+		targetClip = dynamic_cast<AutomationClip*>( track->createClip( playPos ) );
+		if ( !targetClip ) { return; }
+
+		targetClip->addObject( model );
+		targetClip->setSteps( TimePos::stepsPerBar() );
+	}
+
+	// Recorded automation defaults to smooth cubic-hermite curves.
+	if ( targetClip->progressionType() != AutomationClip::ProgressionType::CubicHermite )
+	{
+		targetClip->setProgressionType( AutomationClip::ProgressionType::CubicHermite );
+	}
+
+	const TimePos relPos = playPos - targetClip->startPosition();
+	if ( relPos < 0 ) { return; }
+
+	// Grow the clip so the recorded position always fits.
+	if ( relPos >= targetClip->length() )
+	{
+		targetClip->changeLength( relPos + TimePos( 1, 0 ) );
+		const int stepsNeeded = static_cast<int>( ( relPos.getTicks() / ( DefaultTicksPerBar / 16 ) ) + 1 );
+		if ( stepsNeeded > targetClip->steps() ) { targetClip->setSteps( stepsNeeded ); }
+	}
+
+	targetClip->recordValue( relPos, model->inverseScaledValue( model->value<float>() ) );
+	emit targetClip->dataChanged();
+
+	if ( m_recordAutomationMode == RecordMode::Touch )
+	{
+		m_automationIdleTimer.start( 4000 );
+	}
+}
+
+
+
 
 void Song::processMetronome(size_t bufferOffset)
 {

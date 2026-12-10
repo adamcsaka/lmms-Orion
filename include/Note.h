@@ -41,6 +41,7 @@ namespace lmms
 
 
 class DetuningHelper;
+class VolumeHelper;
 class AutomationClip;
 
 
@@ -105,7 +106,8 @@ public:
 		int key = DefaultKey,
 		volume_t volume = DefaultVolume,
 		panning_t panning = DefaultPanning,
-		std::shared_ptr<DetuningHelper> detuning = nullptr);
+		std::shared_ptr<DetuningHelper> detuning = nullptr,
+		std::shared_ptr<VolumeHelper> volumeAutomation = nullptr);
 	Note( const Note & note );
 	~Note() override;
 
@@ -124,12 +126,13 @@ public:
 	Type type() const { return m_type; }
 	inline void setType(Type t) { m_type = t; }
 
-	//! Types of per-note automation. Currently only detuning/pitch bending is supported.
+	//! Types of per-note automation that can be drawn as a curve.
 	enum class ParameterType
 	{
-		Detuning = 0
+		Detuning = 0,
+		Volume
 	};
-	AutomationClip* parameterCurve(ParameterType paramType);
+	AutomationClip* parameterCurve(ParameterType paramType) const;
 
 	// used by GUI
 	inline void setSelected( const bool selected ) { m_selected = selected; }
@@ -249,11 +252,19 @@ public:
 	static TimePos quantized( const TimePos & m, const int qGrid );
 
 	const std::shared_ptr<DetuningHelper>& detuning() const { return m_detuning; }
+	const std::shared_ptr<VolumeHelper>& volumeAutomation() const { return m_volumeAutomation; }
+	void setVolumeAutomation( const std::shared_ptr<VolumeHelper>& helper ) { m_volumeAutomation = helper; }
 
 	bool hasDetuningInfo() const;
+	bool hasVolumeInfo() const;
+	//! Whether \a paramType has a drawn curve on this note.
+	bool hasParameterInfo( ParameterType paramType ) const;
 	bool withinRange(int tickStart, int tickEnd) const;
 
 	void createDetuning();
+	void createVolumeAutomation();
+	//! Creates the curve helper for \a paramType if it does not exist yet.
+	void createParameterCurve( ParameterType paramType );
 
 
 protected:
@@ -275,6 +286,7 @@ private:
 	TimePos m_length;
 	TimePos m_pos;
 	std::shared_ptr<DetuningHelper> m_detuning;
+	std::shared_ptr<VolumeHelper> m_volumeAutomation;
 
 	Type m_type = Type::Regular;
 };

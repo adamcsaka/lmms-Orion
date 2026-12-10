@@ -29,6 +29,7 @@
 
 #include "Note.h"
 #include "DetuningHelper.h"
+#include "VolumeHelper.h"
 
 namespace lmms
 {
@@ -36,7 +37,8 @@ namespace lmms
 
 Note::Note( const TimePos & length, const TimePos & pos,
 		int key, volume_t volume, panning_t panning,
-						std::shared_ptr<DetuningHelper> detuning ) :
+						std::shared_ptr<DetuningHelper> detuning,
+						std::shared_ptr<VolumeHelper> volumeAutomation ) :
 	m_selected( false ),
 	m_oldKey(std::clamp(key, 0, NumKeys)),
 	m_oldPos( pos ),
@@ -47,7 +49,8 @@ Note::Note( const TimePos & length, const TimePos & pos,
 	m_panning(std::clamp(panning, PanningLeft, PanningRight)),
 	m_length( length ),
 	m_pos(pos),
-	m_detuning(std::move(detuning))
+	m_detuning(std::move(detuning)),
+	m_volumeAutomation(std::move(volumeAutomation))
 {
 }
 
@@ -67,6 +70,7 @@ Note::Note( const Note & note ) :
 	m_length( note.m_length ),
 	m_pos( note.m_pos ),
 	m_detuning(note.m_detuning),
+	m_volumeAutomation(note.m_volumeAutomation),
 	m_type(note.m_type)
 {
 }
@@ -85,6 +89,7 @@ Note& Note::operator=(const Note& note)
 	m_pos = note.m_pos;
 	m_type = note.m_type;
 	m_detuning = note.m_detuning;
+	m_volumeAutomation = note.m_volumeAutomation;
 
 	return *this;
 }
@@ -96,6 +101,10 @@ Note* Note::clone() const
 	if (newNote->m_detuning != nullptr)
 	{
 		newNote->m_detuning = std::make_shared<DetuningHelper>(*newNote->m_detuning);
+	}
+	if (newNote->m_volumeAutomation != nullptr)
+	{
+		newNote->m_volumeAutomation = std::make_shared<VolumeHelper>(*newNote->m_volumeAutomation);
 	}
 	return newNote;
 }
@@ -198,6 +207,10 @@ void Note::saveSettings( QDomDocument & doc, QDomElement & parent )
 	{
 		m_detuning->saveSettings( doc, parent );
 	}
+	if( m_volumeAutomation && m_length )
+	{
+		m_volumeAutomation->saveSettings( doc, parent );
+	}
 }
 
 
@@ -215,27 +228,73 @@ void Note::loadSettings( const QDomElement & _this )
 	static_assert(0 == static_cast<int>(Type::Regular));
 	m_type = static_cast<Type>(_this.attribute("type", "0").toInt());
 
-	if( _this.hasChildNodes() )
+	// Each inline curve is stored as <automationclip><detuning|volume>...</...></...>.
+	// Only create the helpers whose curve is actually present in the file, so
+	// old projects with a detuning curve do not gain an empty volume one.
+	for( QDomElement autoClip = _this.firstChildElement( "automationclip" );
+		!autoClip.isNull(); autoClip = autoClip.nextSiblingElement( "automationclip" ) )
 	{
-		createDetuning();
-		m_detuning->loadSettings( _this );
+		const QDomElement detuningElement = autoClip.firstChildElement( "detuning" );
+		if( !detuningElement.isNull() )
+		{
+			createDetuning();
+			m_detuning->automationClip()->loadSettings( detuningElement );
+		}
+		const QDomElement volumeElement = autoClip.firstChildElement( "volume" );
+		if( !volumeElement.isNull() )
+		{
+			createVolumeAutomation();
+			m_volumeAutomation->automationClip()->loadSettings( volumeElement );
+		}
 	}
 }
 
 
-AutomationClip* Note::parameterCurve(ParameterType paramType)
+AutomationClip* Note::parameterCurve(ParameterType paramType) const
 {
 	switch (paramType)
 	{
-	// TODO: In the future, more per-note parameters which can be automated are planned. Perhaps velocity, panning, and/or some other plugin-specific parameter.
 	case ParameterType::Detuning:
 		if (detuning() != nullptr)
 		{
 			return detuning()->automationClip();
 		}
-	default:
-		return nullptr;
+		break;
+	case ParameterType::Volume:
+		if (volumeAutomation() != nullptr)
+		{
+			return volumeAutomation()->automationClip();
+		}
+		break;
 	}
+	return nullptr;
+}
+
+
+void Note::createParameterCurve( ParameterType paramType )
+{
+	switch (paramType)
+	{
+	case ParameterType::Detuning:
+		createDetuning();
+		break;
+	case ParameterType::Volume:
+		createVolumeAutomation();
+		break;
+	}
+}
+
+
+bool Note::hasParameterInfo( ParameterType paramType ) const
+{
+	switch (paramType)
+	{
+	case ParameterType::Detuning:
+		return hasDetuningInfo();
+	case ParameterType::Volume:
+		return hasVolumeInfo();
+	}
+	return false;
 }
 
 
@@ -256,6 +315,28 @@ void Note::createDetuning()
 bool Note::hasDetuningInfo() const
 {
 	return m_detuning && m_detuning->hasAutomation();
+}
+
+
+
+
+void Note::createVolumeAutomation()
+{
+	if( m_volumeAutomation == nullptr )
+	{
+		m_volumeAutomation = std::make_shared<VolumeHelper>();
+		(void) m_volumeAutomation->automationClip();
+		m_volumeAutomation->setRange( MinVolume, MaxVolume, 1.0f );
+		m_volumeAutomation->automationClip()->setProgressionType( AutomationClip::ProgressionType::Linear );
+	}
+}
+
+
+
+
+bool Note::hasVolumeInfo() const
+{
+	return m_volumeAutomation && m_volumeAutomation->hasAutomation();
 }
 
 

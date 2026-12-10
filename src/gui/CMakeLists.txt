@@ -82,6 +82,7 @@ SET(LMMS_SRCS
 	gui/modals/AboutDialog.cpp
 	gui/modals/ColorChooser.cpp
 	gui/modals/ControlShortcutDialog.cpp
+	gui/modals/ControlSurfaceDialog.cpp
 	gui/modals/ShortcutsDialog.cpp
 	gui/modals/ElementStyleDialog.cpp
 	gui/modals/ControllerConnectionDialog.cpp

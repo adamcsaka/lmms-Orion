@@ -31,6 +31,7 @@
 #include "InstrumentTrack.h"
 #include "Instrument.h"
 #include "Song.h"
+#include "VolumeHelper.h"
 #include "lmms_math.h"
 
 namespace lmms
@@ -654,6 +655,27 @@ void NotePlayHandle::processTimePos(const TimePos& time, float pitchValue, bool 
 			m_baseDetuning->setValue(v);
 			updateFrequency();
 		}
+	}
+}
+
+
+
+
+void NotePlayHandle::processVolumePos( const TimePos& time )
+{
+	if ( !volumeAutomation() || time < songGlobalParentOffset() + pos() ) { return; }
+
+	const float curve = volumeAutomation()->automationClip()->valueAt( time - songGlobalParentOffset() - pos() );
+	const auto newVolume = static_cast<volume_t>( qBound(
+		static_cast<int>( MinVolume ),
+		static_cast<int>( std::lround( curve ) ),
+		static_cast<int>( MaxVolume ) ) );
+
+	if ( newVolume != getVolume() )
+	{
+		// Update the audio-path volume only. Sending MIDI key pressure every
+		// buffer would flood the MIDI output; MIDI velocity is taken at note-on.
+		Note::setVolume( newVolume );
 	}
 }
 

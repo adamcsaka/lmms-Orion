@@ -28,7 +28,9 @@
 #include <cmath>
 
 #include <QAction>
+#include <QActionGroup>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -68,6 +70,7 @@
 #include "Effect.h"
 #include "EffectChain.h"
 #include "PatternStore.h"
+#include "Song.h"
 #include <cmath>
 #include <cstdlib>
 
@@ -1145,6 +1148,32 @@ SongEditorWindow::SongEditorWindow(Song* song) :
 	editActionsToolBar->addAction( m_drawModeAction );
 	editActionsToolBar->addAction( m_knifeModeAction );
 	editActionsToolBar->addAction( m_selectModeAction );
+
+	// Automation recording (mirrors the Pattern Editor's record action)
+	auto recordAutomationAction = editActionsToolBar->addAction(
+		embed::getIconPixmap( "record" ), tr( "Record automation (records moved knobs/sliders)" ) );
+	recordAutomationAction->setCheckable( true );
+	recordAutomationAction->setChecked( song->isRecordingAutomation() );
+	connect( recordAutomationAction, &QAction::toggled, song, &Song::setRecordingAutomation );
+
+	auto recordMenu = new QMenu( m_toolBar );
+	auto touchAction = recordMenu->addAction( tr( "Touch mode (Auto-disarm after 4s idle)" ) );
+	touchAction->setCheckable( true );
+	touchAction->setChecked( song->recordMode() == Song::RecordMode::Touch );
+	auto writeAction = recordMenu->addAction( tr( "Write mode (Continuous recording)" ) );
+	writeAction->setCheckable( true );
+	writeAction->setChecked( song->recordMode() == Song::RecordMode::Write );
+	auto recordModeGroup = new QActionGroup( recordMenu );
+	recordModeGroup->addAction( touchAction );
+	recordModeGroup->addAction( writeAction );
+	connect( touchAction, &QAction::triggered, [song]() { song->setRecordMode( Song::RecordMode::Touch ); } );
+	connect( writeAction, &QAction::triggered, [song]() { song->setRecordMode( Song::RecordMode::Write ); } );
+	recordAutomationAction->setMenu( recordMenu );
+
+	connect( song, &Song::recordingAutomationChanged, recordAutomationAction, [recordAutomationAction]( bool rec ) {
+		if ( recordAutomationAction->isChecked() != rec ) { recordAutomationAction->setChecked( rec ); }
+	} );
+	connect( song, &Song::recordingAutomationChanged, m_editor->m_timeLine, &TimeLineWidget::setRecording );
 
 	DropToolBar *timeLineToolBar = addDropToolBarToTop(tr("Timeline controls"));
 	m_editor->m_timeLine->addToolButtons(timeLineToolBar);

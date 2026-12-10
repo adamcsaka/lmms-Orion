@@ -1149,8 +1149,29 @@ void PianoRoll::drawNoteRect( QPainter & p, int x, int y,
 
 
 
-void PianoRoll::drawDetuningInfo( QPainter & _p, const Note * _n, int _x,
-								int _y ) const
+// Number of volume units represented by one key line when drawing or
+// dragging the per-note volume curve.
+static constexpr int VolumePerKeyLine = 10;
+
+//! Converts a stored per-note parameter value into vertical key lines.
+static float parameterValueToKeyLines( Note::ParameterType paramType, float value )
+{
+	return paramType == Note::ParameterType::Volume
+		? ( value - DefaultVolume ) / VolumePerKeyLine
+		: value;
+}
+
+//! Converts vertical key lines into a per-note parameter value.
+static float keyLinesToParameterValue( Note::ParameterType paramType, float keyLines )
+{
+	return paramType == Note::ParameterType::Volume
+		? std::clamp( DefaultVolume + keyLines * VolumePerKeyLine,
+			static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) )
+		: keyLines;
+}
+
+void PianoRoll::drawParameterInfo( QPainter & _p, const Note * _n, int _x,
+								int _y, Note::ParameterType paramType ) const
 {
 	int middle_y = _y + m_keyLineHeight / 2;
 	_p.setBrush(QBrush(m_noteColor));
@@ -1161,19 +1182,27 @@ void PianoRoll::drawDetuningInfo( QPainter & _p, const Note * _n, int _x,
 		width() - m_whiteKeyWidth,
 		keyAreaBottom() - PR_TOP_MARGIN);
 
-	// Draw lines for the detuning automation, treating cubic hermit curves
+	AutomationClip* aClip = _n->parameterCurve( paramType );
+	if ( aClip == nullptr ) { return; }
+
+	// Draw lines for the parameter automation, treating cubic hermit curves
 	// as straight lines for now. Also draw discrete jumps.
 	int old_x = 0;
 	int old_y = 0;
 
-	timeMap & map = _n->detuning()->automationClip()->getTimeMap();
+	const auto levelToY = [this, middle_y, paramType]( float level ) {
+		return middle_y - static_cast<int>(
+			parameterValueToKeyLines( paramType, level ) * m_keyLineHeight );
+	};
+
+	timeMap & map = aClip->getTimeMap();
 	for (timeMap::const_iterator it = map.begin(); it != map.end(); ++it)
 	{
 		// Current node values
 		int cur_ticks = POS(it);
 		int cur_x = _x + cur_ticks * m_ppb / TimePos::ticksPerBar();
 		const float cur_level = INVAL(it);
-		int cur_y = middle_y - cur_level * m_keyLineHeight;
+		int cur_y = levelToY( cur_level );
 
 		// First line to represent the inValue of the first node
 		if (it == map.begin())
@@ -1192,7 +1221,7 @@ void PianoRoll::drawDetuningInfo( QPainter & _p, const Note * _n, int _x,
 			const auto nit = std::next(it);
 
 			const float pre_level = OUTVAL(pit);
-			int pre_y = middle_y - pre_level * m_keyLineHeight;
+			int pre_y = levelToY( pre_level );
 
 			// Draws the line representing the discrete jump if there's one
 			if (old_y != pre_y)
@@ -1202,7 +1231,7 @@ void PianoRoll::drawDetuningInfo( QPainter & _p, const Note * _n, int _x,
 
 			// Now draw the lines representing the actual progression from one
 			// node to the other
-			switch (_n->detuning()->automationClip()->progressionType())
+			switch (aClip->progressionType())
 			{
 				case AutomationClip::ProgressionType::Discrete:
 					_p.drawLine(old_x, pre_y, cur_x, pre_y);
@@ -1221,7 +1250,7 @@ void PianoRoll::drawDetuningInfo( QPainter & _p, const Note * _n, int _x,
 				const float last_level = OUTVAL(it);
 				if (cur_level != last_level)
 				{
-					int last_y = middle_y - last_level * m_keyLineHeight;
+					int last_y = levelToY( last_level );
 					_p.drawLine(cur_x, cur_y, cur_x, last_y);
 				}
 			}
@@ -1231,14 +1260,14 @@ void PianoRoll::drawDetuningInfo( QPainter & _p, const Note * _n, int _x,
 		old_y = cur_y;
 	}
 
-	if (m_editMode == EditMode::Detuning && _n->selected())
+	if (m_editMode == ( paramType == Note::ParameterType::Volume ? EditMode::Volume : EditMode::Detuning ) && _n->selected())
 	{
 		for (timeMap::const_iterator it = map.begin(); it != map.end(); ++it)
 		{
 			int curTicks = POS(it);
 			int curX = _x + curTicks * m_ppb / TimePos::ticksPerBar();
 			const float curLevel = INVAL(it);
-			int curY = middle_y - curLevel * m_keyLineHeight;
+			int curY = levelToY( curLevel );
 			_p.drawEllipse(
 				curX - DETUNING_HANDLE_RADIUS,
 				curY - DETUNING_HANDLE_RADIUS,
@@ -1831,47 +1860,51 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 		return;
 	}
 
-	if (m_editMode == EditMode::Detuning)
+	if (m_editMode == EditMode::Detuning || m_editMode == EditMode::Volume)
 	{
+		const Note::ParameterType paramType = m_editMode == EditMode::Volume
+			? Note::ParameterType::Volume : Note::ParameterType::Detuning;
+
 		// Let users access automation editor with shift-click, if they want the old functionality
 		Note* clickedNote = noteUnderMouse();
 		if (clickedNote && me->modifiers() & Qt::ShiftModifier)
 		{
-			if (clickedNote->detuning() == nullptr)
+			if (clickedNote->parameterCurve(paramType) == nullptr)
 			{
-				clickedNote->createDetuning();
-				AutomationClip* detuningClip = clickedNote->detuning()->automationClip();
-				connect(detuningClip, SIGNAL(dataChanged()), this, SLOT(update()));
+				clickedNote->createParameterCurve(paramType);
+				AutomationClip* paramClip = clickedNote->parameterCurve(paramType);
+				connect(paramClip, SIGNAL(dataChanged()), this, SLOT(update()));
 			}
 			getGUI()->automationEditor()->setGhostMidiClip(m_midiClip);
-			getGUI()->automationEditor()->open(clickedNote->detuning()->automationClip());
+			getGUI()->automationEditor()->open(clickedNote->parameterCurve(paramType));
 			return;
 		}
 
-		// Only the currently selected notes are used for detuning
+		// Only the currently selected notes are used for the parameter curve
 		// If the user is clicking on a note without any others selected, make that note selected so that it will be counted
 		if (clickedNote && !clickedNote->selected() && getSelectedNotes().empty())
 		{
 			clickedNote->setSelected(true);
-			// If there are already automation nodes in the detuning curve, don't immediately place a new when the user clicks on the note to select it
-			if (clickedNote->detuning() && clickedNote->detuning()->hasAutomation()) { return; }
+			// If there are already automation nodes in the curve, don't immediately place a new one when the user clicks on the note to select it
+			AutomationClip* clickedClip = clickedNote->parameterCurve(paramType);
+			if (clickedClip && !clickedClip->getTimeMap().isEmpty()) { return; }
 		}
 
-		// Create detuning curves for each note if they don't have them already
+		// Create curves for each note if they don't have them already
 		for (Note* note: getSelectedNotes())
 		{
-			if (note->detuning() == nullptr)
+			if (note->parameterCurve(paramType) == nullptr)
 			{
-				note->createDetuning();
-				AutomationClip* detuningClip = note->detuning()->automationClip();
-				connect(detuningClip, SIGNAL(dataChanged()), this, SLOT(update()));
+				note->createParameterCurve(paramType);
+				AutomationClip* paramClip = note->parameterCurve(paramType);
+				connect(paramClip, SIGNAL(dataChanged()), this, SLOT(update()));
 			}
 		}
 
 		m_midiClip->addJournalCheckPoint();
 
 		// Perform the dragging/adding/removing of automation nodes
-		updateParameterEditPos(me, Note::ParameterType::Detuning);
+		updateParameterEditPos(me, paramType);
 		return;
 	}
 
@@ -2561,9 +2594,13 @@ void PianoRoll::mouseReleaseEvent( QMouseEvent * me )
 		}
 	}
 
-	if (m_editMode == EditMode::Detuning || m_ctrlMode == EditMode::Detuning)
+	if (m_editMode == EditMode::Detuning || m_editMode == EditMode::Volume)
 	{
-		applyParameterEditPos(Note::ParameterType::Detuning);
+		applyParameterEditPos( m_editMode == EditMode::Volume ? Note::ParameterType::Volume : Note::ParameterType::Detuning );
+	}
+	else if (m_ctrlMode == EditMode::Detuning || m_ctrlMode == EditMode::Volume)
+	{
+		applyParameterEditPos( m_ctrlMode == EditMode::Volume ? Note::ParameterType::Volume : Note::ParameterType::Detuning );
 	}
 
 	if( me->button() & Qt::RightButton )
@@ -2661,10 +2698,11 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 	{
 		updateKnifePos(me, false);
 	}
-	else if (m_editMode == EditMode::Detuning && (m_parameterEditDownLeft || m_parameterEditDownRight))
+	else if ((m_editMode == EditMode::Detuning || m_editMode == EditMode::Volume)
+		&& (m_parameterEditDownLeft || m_parameterEditDownRight))
 	{
-		// Update the current dragging/adding/removal of automation nodes in the detuning curves of the selected notes.
-		updateParameterEditPos(me, Note::ParameterType::Detuning);
+		// Update the current dragging/adding/removal of automation nodes in the parameter curves of the selected notes.
+		updateParameterEditPos(me, m_editMode == EditMode::Volume ? Note::ParameterType::Volume : Note::ParameterType::Detuning);
 	}
 	// Update Strum position if we are in strum mode
 	else if (m_editMode == EditMode::Strum && m_strumEnabled)
@@ -2995,6 +3033,8 @@ void PianoRoll::updateParameterEditPos(QMouseEvent* me, Note::ParameterType para
 	// Calculate the relative position of the mouse with respect to the note.
 	TimePos relativePos = Note::quantized(posTicks - m_parameterEditClickedNote->pos(), quantization());
 	int relativeKey = keyNum - m_parameterEditClickedNote->key();
+	// Map the vertical drag (in key lines) onto the parameter's own value range.
+	const float paramValue = keyLinesToParameterValue( paramType, relativeKey );
 
 	// Set the quantization of the automation editor to match the piano roll. This is not an ideal system, but it works.
 	AutomationClip::setQuantization(quantization());
@@ -3012,17 +3052,17 @@ void PianoRoll::updateParameterEditPos(QMouseEvent* me, Note::ParameterType para
 			if (m_lastParameterEditTick != std::nullopt && Note::quantized(m_lastParameterEditTick.value() - m_parameterEditClickedNote->pos(), quantization()) == 0 && relativePos != 0)
 			{
 				updateLastEditTick = false;
-				aClip->setDragValue(0, relativeKey);
+				aClip->setDragValue(0, paramValue);
 			}
 			// Also, don't let the user drag another node onto the first node, since that creates issues with the first node changing height without the user intending it to
 			else if (m_lastParameterEditTick != std::nullopt && Note::quantized(m_lastParameterEditTick.value() - m_parameterEditClickedNote->pos(), quantization()) > 0 && relativePos <= 0)
 			{
 				updateLastEditTick = false;
-				aClip->setDragValue(quantization(), relativeKey);
+				aClip->setDragValue(quantization(), paramValue);
 			}
 			else
 			{
-				aClip->setDragValue(relativePos, relativeKey);
+				aClip->setDragValue(relativePos, paramValue);
 			}
 		}
 		// If right-clicking, remove nodes.
@@ -3913,15 +3953,22 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 			int pos_ticks = note->pos();
 			int note_width = len_ticks * m_ppb / TimePos::ticksPerBar();
 
-			int detuningLength = note->detuning() != nullptr && !note->detuning()->automationClip()->getTimeMap().isEmpty()
-				? note->detuning()->automationClip()->getTimeMap().lastKey() * m_ppb / TimePos::ticksPerBar()
-				: note_width;
+			int parameterLength = note_width;
+			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume } )
+			{
+				AutomationClip* aClip = note->parameterCurve( paramType );
+				if ( aClip != nullptr && !aClip->getTimeMap().isEmpty() )
+				{
+					parameterLength = std::max( parameterLength,
+						aClip->getTimeMap().lastKey() * m_ppb / TimePos::ticksPerBar() );
+				}
+			}
 
 			const int x = ( pos_ticks - m_currentPosition ) *
 					m_ppb / TimePos::ticksPerBar();
 			// Skip this note if not in visible area at all
-			// But still draw the note if the detuning curve extends past the end of it.
-			if (!(x + std::max(note_width, detuningLength) >= 0 && x <= width() - m_whiteKeyWidth))
+			// But still draw the note if a parameter curve extends past the end of it.
+			if (!(x + parameterLength >= 0 && x <= width() - m_whiteKeyWidth))
 			{
 				continue;
 			}
@@ -3982,9 +4029,17 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 			editHandles << QPoint ( x + noteEditLeft(),
 						editHandleTop );
 
-			if( note->hasDetuningInfo() )
+			bool drewParameterInfo = false;
+			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume } )
 			{
-				drawDetuningInfo(p, note, x + m_whiteKeyWidth, noteYPos(note->key()));
+				if( note->hasParameterInfo( paramType ) )
+				{
+					drawParameterInfo(p, note, x + m_whiteKeyWidth, noteYPos(note->key()), paramType);
+					drewParameterInfo = true;
+				}
+			}
+			if( drewParameterInfo )
+			{
 				p.setClipRect(
 					m_whiteKeyWidth,
 					PR_TOP_MARGIN,
@@ -4139,6 +4194,7 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 				cursor = &m_toolSelect;
 				break;
 			case EditMode::Detuning:
+			case EditMode::Volume:
 				cursor = &m_toolOpen;
 				break;
 			case EditMode::Knife:
@@ -4690,6 +4746,12 @@ void PianoRoll::setEditMode(int mode)
 		TextFloat::displayMessage(tr("Pitch Bending"),
 			tr("Click and drag on a note or selection to edit its detuning curve\nShift-click to open the note in Automation Editor"),
 			embed::getIconPixmap("automation"), 4000);
+	}
+	else if (static_cast<EditMode>(mode) == EditMode::Volume)
+	{
+		TextFloat::displayMessage(tr("Note Volume"),
+			tr("Click and drag on a note or selection to edit its volume curve\nShift-click to open the note in Automation Editor"),
+			embed::getIconPixmap("master_volume"), 4000);
 	}
 	m_ctrlMode = m_editMode = (EditMode) mode;
 }
@@ -5310,7 +5372,9 @@ Note * PianoRoll::parameterEditNoteUnderMouse(Note::ParameterType paramType)
 		AutomationClip* aClip = note->parameterCurve(paramType);
 		if (aClip == nullptr) { continue; }
 
-		int differenceFromCurve = std::abs(relativeKey - aClip->valueAt(relativePos));
+		const int curveKeyLines = static_cast<int>( std::round(
+			parameterValueToKeyLines( paramType, aClip->valueAt(relativePos) ) ) );
+		int differenceFromCurve = std::abs(relativeKey - curveKeyLines);
 		int verticalPixelOffset = differenceFromCurve * m_keyLineHeight;
 
 		int lastNodeTime = !aClip->getTimeMap().isEmpty() ? aClip->getTimeMap().lastKey() : 0;
@@ -5356,6 +5420,7 @@ PianoRollWindow::PianoRollWindow() :
 	QAction* eraseAction = editModeGroup->addAction( embed::getIconPixmap( "edit_erase" ), tr("Erase mode (Shift+E)" ) );
 	QAction* selectAction = editModeGroup->addAction( embed::getIconPixmap( "edit_select" ), tr( "Select mode (Shift+S)" ) );
 	QAction* pitchBendAction = editModeGroup->addAction( embed::getIconPixmap( "automation" ), tr("Pitch Bend mode (Shift+T)" ) );
+	QAction* noteVolumeAction = editModeGroup->addAction( embed::getIconPixmap( "master_volume" ), tr("Note Volume mode (Shift+V)" ) );
 
 	drawAction->setChecked( true );
 
@@ -5363,6 +5428,7 @@ PianoRollWindow::PianoRollWindow() :
 	eraseAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_E));
 	selectAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_S));
 	pitchBendAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_T));
+	noteVolumeAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_V));
 
 	connect( editModeGroup, SIGNAL(triggered(int)), m_editor, SLOT(setEditMode(int)));
 
@@ -5388,6 +5454,7 @@ PianoRollWindow::PianoRollWindow() :
 	notesActionsToolBar->addAction( eraseAction );
 	notesActionsToolBar->addAction( selectAction );
 	notesActionsToolBar->addAction( pitchBendAction );
+	notesActionsToolBar->addAction( noteVolumeAction );
 	notesActionsToolBar->addSeparator();
 	notesActionsToolBar->addWidget(quantizeButton);
 
