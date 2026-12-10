@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.8.0] - Unreleased
+
+> Live automation recording in the Song Editor, mirroring the Pattern Editor's record action.
+
+### Added
+- **Song Editor automation recording:** a record action with Touch/Write modes in the Edit actions toolbar. While armed and playing, turning any knob or slider records the gesture into an automation clip at the playhead. If no clip controls the model yet, an automation track and a clip are created automatically at the current position. Recorded curves default to cubic hermite, and Touch mode auto-disarms after 4 seconds of idle time.
+- **Per-note volume automation:** notes can carry a drawable volume curve, edited in the Piano Roll's new Note Volume mode (Shift+V) the same way pitch bend is drawn. The curve is evaluated per audio buffer while the note plays (internal instruments), is applied to the note's MIDI velocity at note-on, is saved with the project, and is copied together with the note. The automation editor also opens volume curves with a ghost-note view.
+- **Control surface for shortcut-bound controls:** a "Control surface…" button in the Keyboard Shortcuts dialog opens a live panel that shows every control with a shortcut in one place - knobs for float models, draggable sliders for the rest - so they can be moved with the mouse without hunting down the original window. An option also lists every registered control, not only the bound ones.
+
+### Changed
+- **Qt6 is now the only supported Qt version:** the experimental `WANT_QT6` option was removed and Qt6 is always used. Qt5-only code paths (the Qt5 X11Extras VST embedding and the bundled qt5-x11embed) were dropped, together with their build flags in CI and the outdated Qt5 instructions in the documentation. Machines that still have Qt5 installed are unaffected: LMMS links only Qt6 libraries, and the AppImage/Windows bundles ship Qt6.
+
+---
+
 ## [v15.7.0] - Unreleased
 
 > Per-note pitch bend now survives pattern loops, live automation recording into patterns defaults to cubic hermite curves and covers mixer fader/pan movement, the AppImage packaging strips any stray Qt5 libraries, and Linux releases now also ship a portable tarball and an experimental Flatpak bundle.

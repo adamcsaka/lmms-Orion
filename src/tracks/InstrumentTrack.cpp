@@ -789,6 +789,7 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 	{
 		processHandle->processTimePos(
 			_start, m_pitchModel.value(), gui::getGUI() && gui::getGUI()->pianoRoll()->isRecording());
+		processHandle->processVolumePos( _start );
 	}
 
 	if ( clips.size() == 0 )

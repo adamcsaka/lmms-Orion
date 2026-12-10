@@ -1525,9 +1525,13 @@ void AutomationEditor::paintEvent(QPaintEvent * pe )
 			{
 				int noteKey = note->key();
 
-				if (note->detuning() != nullptr && note->detuning()->automationClip() == m_clip) {
-					detuningOffset = note->pos();
-					detuningNote = note;
+				for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume } )
+				{
+					AutomationClip* noteClip = note->parameterCurve( paramType );
+					if (noteClip != nullptr && noteClip == m_clip) {
+						detuningOffset = note->pos();
+						detuningNote = note;
+					}
 				}
 
 				maxKey = std::max(maxKey, noteKey);

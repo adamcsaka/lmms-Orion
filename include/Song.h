@@ -30,6 +30,7 @@
 
 #include <QString>
 #include <QHash>  // IWYU pragma: keep
+#include <QTimer>
 
 #include "AudioEngine.h"
 #include "Controller.h"
@@ -80,6 +81,13 @@ public:
 		Count
 	} ;
 	constexpr static auto PlayModeCount = static_cast<std::size_t>(PlayMode::Count);
+
+	//! How live automation recording behaves while the user turns a control.
+	enum class RecordMode
+	{
+		Touch, //!< Auto-disarm after a few seconds of idle time
+		Write  //!< Keep recording until switched off
+	};
 
 	struct SaveOptions {
 		/**
@@ -173,6 +181,13 @@ public:
 	{
 		m_exportLoop = exportLoop;
 	}
+
+	bool isRecordingAutomation() const { return m_recordAutomation; }
+	void setRecordingAutomation( bool record );
+	RecordMode recordMode() const { return m_recordAutomationMode; }
+	void setRecordMode( RecordMode mode ) { m_recordAutomationMode = mode; }
+	//! Records the manipulation of \a model into an automation clip during song playback.
+	void handleLiveAutomation( class AutomatableModel* model );
 
 	inline bool isRecording() const
 	{
@@ -436,6 +451,10 @@ private:
 	bool m_loadOnLaunch;
 
 	volatile bool m_recording;
+	bool m_recordAutomation = false;
+	RecordMode m_recordAutomationMode = RecordMode::Touch;
+	QTimer m_automationIdleTimer;
+
 	volatile bool m_exporting;
 	volatile bool m_exportLoop;
 	volatile bool m_renderBetweenMarkers;
@@ -484,6 +503,7 @@ private:
 
 signals:
 	void projectLoaded();
+	void recordingAutomationChanged( bool record );
 	void playbackStateChanged();
 	void playbackPositionJumped();
 	void lengthChanged( int bars );

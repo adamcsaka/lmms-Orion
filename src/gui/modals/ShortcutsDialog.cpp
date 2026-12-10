@@ -40,6 +40,7 @@
 
 #include "AppShortcuts.h"
 #include "ControlShortcutDialog.h"
+#include "ControlSurfaceDialog.h"
 #include "ControlShortcuts.h"
 #include "embed.h"
 
@@ -149,6 +150,13 @@ ShortcutsDialog::ShortcutsDialog( QWidget* parent ) :
 	auto* hintLabel = new QLabel(
 		tr( "Tip: right-click any control and choose “Keyboard shortcut…”" ), controlGroup );
 	controlBtnLayout->addWidget( hintLabel, 1 );
+	auto* surfaceBtn = new QPushButton( tr( "Control surface…" ), controlGroup );
+	surfaceBtn->setToolTip( tr( "See and move every bound knob/slider in one place" ) );
+	connect( surfaceBtn, &QPushButton::clicked, this, [this]() {
+		ControlSurfaceDialog dlg( this );
+		dlg.exec();
+	} );
+	controlBtnLayout->addWidget( surfaceBtn );
 	auto* removeBtn = new QPushButton( tr( "Remove" ), controlGroup );
 	connect( removeBtn, &QPushButton::clicked,
 		this, &ShortcutsDialog::onRemoveControlShortcut );

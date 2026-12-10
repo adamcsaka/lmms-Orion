@@ -266,7 +266,7 @@ void InstrumentFunctionNoteStacking::processNote( NotePlayHandle * _n )
 					break;
 				}
 				// create copy of base-note
-				Note note_copy( _n->length(), 0, sub_note_key, _n->getVolume(), _n->getPanning(), _n->detuning() );
+				Note note_copy( _n->length(), 0, sub_note_key, _n->getVolume(), _n->getPanning(), _n->detuning(), _n->volumeAutomation() );
 
 				// create sub-note-play-handle, only note is
 				// different
@@ -537,7 +537,7 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 							frames_processed,
 							gated_frames,
 							Note( TimePos( 0 ), TimePos( 0 ), sub_note_key, _n->getVolume(),
-									_n->getPanning(), _n->detuning() ),
+									_n->getPanning(), _n->detuning(), _n->volumeAutomation() ),
 							_n, -1, NotePlayHandle::Origin::Arpeggio )
 				);
 

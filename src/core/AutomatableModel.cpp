@@ -324,6 +324,10 @@ void AutomatableModel::setValue(const float value, const bool isAutomated)
 		{
 			Engine::patternStore()->handleLiveAutomation(this);
 		}
+		if (Engine::getSong() && Engine::getSong()->isRecordingAutomation())
+		{
+			Engine::getSong()->handleLiveAutomation(this);
+		}
 	}
 
 	// set value for this and the other linked models

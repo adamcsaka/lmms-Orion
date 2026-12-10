@@ -259,6 +259,9 @@ public:
 	/*! Process note detuning automation */
 	void processTimePos(const TimePos& time, float pitchValue, bool isRecording);
 
+	/*! Process the per-note volume automation curve */
+	void processVolumePos(const TimePos& time);
+
 	/*! Updates total length (m_frames) depending on a new tempo */
 	void resize( const bpm_t newTempo );
 
