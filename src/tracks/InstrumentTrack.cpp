@@ -23,6 +23,8 @@
  */
 #include "InstrumentTrack.h"
 
+#include <chrono>
+
 #include "AudioEngine.h"
 #include "AutomationClip.h"
 #include "ConfigManager.h"
@@ -218,8 +220,38 @@ InstrumentTrack::~InstrumentTrack()
 
 
 
+namespace
+{
+//! Measures and smooths the share of an audio period spent in a scope.
+struct TrackLoadMeasurement
+{
+	std::atomic<float>& load;
+	std::chrono::steady_clock::time_point start;
+	float periodSeconds;
+
+	~TrackLoadMeasurement()
+	{
+		if ( periodSeconds <= 0.0f ) { return; }
+		const float elapsed = std::chrono::duration<float>(
+			std::chrono::steady_clock::now() - start ).count();
+		const float ratio = elapsed / periodSeconds;
+		const float old = load.load( std::memory_order_relaxed );
+		load.store( old * 0.85f + ratio * 0.15f, std::memory_order_relaxed );
+	}
+};
+} // namespace
+
+
+
+
 void InstrumentTrack::processAudioBuffer( SampleFrame* buf, const f_cnt_t frames, NotePlayHandle* n )
 {
+	const auto* audioEngine = Engine::audioEngine();
+	const float periodSeconds = audioEngine && audioEngine->outputSampleRate() > 0
+		? static_cast<float>( audioEngine->framesPerPeriod() ) / static_cast<float>( audioEngine->outputSampleRate() )
+		: 0.0f;
+	TrackLoadMeasurement loadMeasurement{ m_cpuLoad, std::chrono::steady_clock::now(), periodSeconds };
+
 	// we must not play the sound if this InstrumentTrack is muted...
 	if( isMuted() || ( Engine::getSong()->playMode() != Song::PlayMode::MidiClip &&
 				n && n->isPatternTrackMuted() ) || ! m_instrument )

@@ -3,7 +3,9 @@
   <id>com.github.adamcsaka.lmms-orion</id>
   <name>LMMS Orion</name>
   <summary>Digital audio workstation — LMMS Orion fork</summary>
-  <developer_name>adamcsaka</developer_name>
+  <developer>
+    <name>adamcsaka</name>
+  </developer>
   <launchable type="desktop-id">com.github.adamcsaka.lmms-orion.desktop</launchable>
   <icon type="stock">com.github.adamcsaka.lmms-orion</icon>
   <description>
@@ -18,5 +20,12 @@
   <project_license>GPL-2.0+</project_license>
   <url type="homepage">https://github.com/adamcsaka/lmms-Orion</url>
   <url type="bugtracker">https://github.com/adamcsaka/lmms-Orion/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
   <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="15.8.0" date="2026-12-11"/>
+  </releases>
 </component>

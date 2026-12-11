@@ -40,6 +40,7 @@
 #include "InstrumentTrackView.h"
 #include "InstrumentTrackWindow.h"
 #include "PatternTrack.h"
+#include "ProjectJournal.h"
 #include "Song.h"
 #include "StringPairDrag.h"
 #include "TrackView.h"
@@ -303,16 +304,33 @@ TrackView * TrackContainerView::createTrackView( Track * _t )
 
 void TrackContainerView::deleteTrackView( TrackView * _tv )
 {
-	// NOTE: track/pattern deletion is intentionally NOT journaled. A
-	// container-level checkpoint would require clearAllTracks()+full
-	// re-creation on undo, which is not reliable in this codebase.
-
 	Track * t = _tv->getTrack();
+
+	int index = -1;
+	const TrackContainer::TrackList& tracks = m_tc->tracks();
+	const auto it = std::find( tracks.begin(), tracks.end(), t );
+	if( it != tracks.end() )
+	{
+		index = static_cast<int>( std::distance( tracks.begin(), it ) );
+	}
+
 	removeTrackView( _tv );
 	delete _tv;
 
 	Engine::audioEngine()->requestChangeInModel();
-	delete t;
+	m_tc->removeTrack( t );
+
+	// Keep the track around so Ctrl+Z can bring it back. The journal drops it
+	// for good as soon as another undoable action happens. Pattern tracks are
+	// deleted immediately: their pattern index bookkeeping cannot be restored.
+	if( Engine::projectJournal() && t->type() != Track::Type::Pattern )
+	{
+		Engine::projectJournal()->setPendingTrackDeletion( m_tc, t, index );
+	}
+	else
+	{
+		delete t;
+	}
 	Engine::audioEngine()->doneChangeInModel();
 }
 

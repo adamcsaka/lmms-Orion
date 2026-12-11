@@ -174,13 +174,20 @@ int TrackContainer::countTracks( Track::Type _tt ) const
 
 
 
-void TrackContainer::addTrack( Track * _track )
+void TrackContainer::addTrack( Track * _track, int index )
 {
 	if( _track->type() != Track::Type::HiddenAutomation )
 	{
 		_track->lock();
 		m_tracksMutex.lockForWrite();
-		m_tracks.push_back( _track );
+		if( index >= 0 && index <= static_cast<int>( m_tracks.size() ) )
+		{
+			m_tracks.insert( m_tracks.begin() + index, _track );
+		}
+		else
+		{
+			m_tracks.push_back( _track );
+		}
 		m_tracksMutex.unlock();
 		_track->unlock();
 		emit trackAdded( _track );

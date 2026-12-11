@@ -27,6 +27,8 @@
 #define LMMS_INSTRUMENT_TRACK_H
 
 
+#include <atomic>
+
 #include "AudioBusHandle.h"
 #include "InstrumentFunctions.h"
 #include "InstrumentSoundShaping.h"
@@ -69,6 +71,9 @@ public:
 	// used by instrument
 	void processAudioBuffer( SampleFrame* _buf, const f_cnt_t _frames,
 							NotePlayHandle * _n );
+
+	//! Smoothed share of the audio period spent processing this track (0..1).
+	float cpuLoad() const { return m_cpuLoad.load( std::memory_order_relaxed ); }
 
 	MidiEvent applyMasterKey( const MidiEvent& event );
 
@@ -344,6 +349,9 @@ private:
 	static InstrumentTrack *s_autoAssignedTrack;
 
 	NotePlayHandleList m_processHandles;
+
+	//! Written by the audio thread, read by the track view's load meter.
+	std::atomic<float> m_cpuLoad{0.0f};
 
 	FloatModel m_volumeModel;
 	FloatModel m_panningModel;

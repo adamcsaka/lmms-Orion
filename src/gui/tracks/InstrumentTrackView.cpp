@@ -33,8 +33,12 @@
 #include <QMdiArea>
 #include <QMdiSubWindow>
 #include <QMenu>
+#include <QPainter>
 #include <QSpacerItem>
+#include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 #include "AudioEngine.h"
 #include "ConfigManager.h"
@@ -56,6 +60,46 @@
 
 namespace lmms::gui
 {
+
+namespace
+{
+
+//! A thin bar showing how much of the audio period the track spends processing.
+class TrackLoadMeter : public QWidget
+{
+public:
+	explicit TrackLoadMeter( InstrumentTrack* track, QWidget* parent ) :
+		QWidget( parent ),
+		m_track( track )
+	{
+		setFixedWidth( 5 );
+		setToolTip( tr( "Audio processing load of this track" ) );
+
+		auto* timer = new QTimer( this );
+		connect( timer, &QTimer::timeout, this, [this]() { update(); } );
+		timer->start( 60 );
+	}
+
+protected:
+	void paintEvent( QPaintEvent* ) override
+	{
+		QPainter p( this );
+		const float load = m_track ? m_track->cpuLoad() : 0.0f;
+		const int filled = std::clamp( static_cast<int>( load * height() ), 0, height() );
+
+		QColor color( 90, 200, 90 );
+		if ( load >= 0.8f ) { color = QColor( 230, 70, 60 ); }
+		else if ( load >= 0.5f ) { color = QColor( 230, 200, 60 ); }
+
+		p.fillRect( rect(), palette().color( QPalette::Dark ) );
+		p.fillRect( 0, height() - filled, width(), filled, color );
+	}
+
+private:
+	InstrumentTrack* m_track;
+};
+
+} // namespace
 
 
 InstrumentTrackView::InstrumentTrackView( InstrumentTrack * _it, TrackContainerView* tcv ) :
@@ -147,6 +191,7 @@ InstrumentTrackView::InstrumentTrackView( InstrumentTrack * _it, TrackContainerV
 	layout->addWidget(m_tlb);
 	layout->addWidget(m_mixerChannelNumber);
 	layout->addWidget(m_activityIndicator);
+	layout->addWidget(new TrackLoadMeter(model(), getTrackSettingsWidget()));
 	layout->addWidget(m_volumeKnob);
 	layout->addWidget(m_panningKnob);
 	masterLayout->addLayout(layout);

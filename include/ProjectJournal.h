@@ -26,7 +26,9 @@
 #define LMMS_PROJECT_JOURNAL_H
 
 #include <QHash>
+#include <QPointer>
 #include <QStack>
+#include <optional>
 #include <set>
 
 #include "LmmsTypes.h"
@@ -38,6 +40,8 @@ namespace lmms
 
 
 class JournallingObject;
+class Track;
+class TrackContainer;
 
 
 //! @warning many parts of this class may be rewritten soon
@@ -56,6 +60,15 @@ public:
 	bool canRedo() const;
 
 	void addJournalCheckPoint( JournallingObject *jo );
+
+	//! Keeps a detached track on top of the undo stack, so that its deletion
+	//! can be undone with the next Ctrl+Z. Replaces any previous pending one.
+	void setPendingTrackDeletion( TrackContainer* container, Track* track, int index );
+	bool hasPendingTrackDeletion() const;
+	//! Restores the pending track (undo). Returns true if there was one.
+	bool undoPendingTrackDeletion();
+	//! Drops the pending track for good, deleting it.
+	void clearPendingTrackDeletion();
 
 	bool isJournalling() const
 	{
@@ -118,8 +131,16 @@ private:
 	} ;
 	using CheckPointStack = QStack<CheckPoint>;
 
+	struct PendingTrackDeletion
+	{
+		TrackContainer* container = nullptr;
+		QPointer<Track> track;
+		int index = -1;
+	};
+
 	JoIdMap m_joIDs;
 	std::set<jo_id_t> m_unregisteredIds;
+	std::optional<PendingTrackDeletion> m_pendingTrackDeletion;
 
 	CheckPointStack m_undoCheckPoints;
 	CheckPointStack m_redoCheckPoints;

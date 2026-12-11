@@ -66,7 +66,8 @@ public:
 	int countTracks( Track::Type _tt = Track::Type::Count ) const;
 
 
-	void addTrack( Track * _track );
+	//! Adds a track at the end, or at \a index when it is valid.
+	void addTrack( Track * _track, int index = -1 );
 	void removeTrack( Track * _track );
 	void moveTrack(Track* track, int indexTo);
 

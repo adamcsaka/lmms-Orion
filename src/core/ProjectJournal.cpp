@@ -31,6 +31,8 @@
 #include "lmms_math.h"
 #include "Song.h"
 #include "AutomationClip.h"
+#include "Track.h"
+#include "TrackContainer.h"
 
 namespace lmms
 {
@@ -122,6 +124,9 @@ void ProjectJournal::addJournalCheckPoint( JournallingObject *jo )
 {
 	if( isJournalling() )
 	{
+		// A newer undoable action makes an older pending track deletion
+		// impossible to undo in order: drop it for good.
+		clearPendingTrackDeletion();
 		m_redoCheckPoints.clear();
 
 		DataFile dataFile( DataFile::Type::JournalData );
@@ -133,6 +138,46 @@ void ProjectJournal::addJournalCheckPoint( JournallingObject *jo )
 			m_undoCheckPoints.remove( 0, m_undoCheckPoints.size() - MAX_UNDO_STATES );
 		}
 	}
+}
+
+
+void ProjectJournal::setPendingTrackDeletion( TrackContainer* container, Track* track, int index )
+{
+	clearPendingTrackDeletion();
+	m_pendingTrackDeletion = PendingTrackDeletion{ container, track, index };
+}
+
+
+bool ProjectJournal::hasPendingTrackDeletion() const
+{
+	return m_pendingTrackDeletion && m_pendingTrackDeletion->track.data() != nullptr;
+}
+
+
+bool ProjectJournal::undoPendingTrackDeletion()
+{
+	if ( !hasPendingTrackDeletion() )
+	{
+		m_pendingTrackDeletion.reset();
+		return false;
+	}
+
+	const PendingTrackDeletion deletion = *m_pendingTrackDeletion;
+	m_pendingTrackDeletion.reset();
+
+	// Re-adding the track re-creates its views through the trackAdded signal.
+	deletion.container->addTrack( deletion.track.data(), deletion.index );
+	return true;
+}
+
+
+void ProjectJournal::clearPendingTrackDeletion()
+{
+	if ( m_pendingTrackDeletion && m_pendingTrackDeletion->track.data() )
+	{
+		delete m_pendingTrackDeletion->track.data();
+	}
+	m_pendingTrackDeletion.reset();
 }
 
 
@@ -182,6 +227,7 @@ jo_id_t ProjectJournal::idFromSave( jo_id_t id )
 
 void ProjectJournal::clearJournal()
 {
+	clearPendingTrackDeletion();
 	m_undoCheckPoints.clear();
 	m_redoCheckPoints.clear();
 

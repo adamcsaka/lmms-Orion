@@ -24,6 +24,10 @@
 
 #include <QtTest>
 
+#include <memory>
+
+#include <QDomDocument>
+#include <QDomElement>
 
 #include "AutomationClip.h"
 #include "AutomationTrack.h"
@@ -170,6 +174,89 @@ private slots:
 		QCOMPARE(clip->valueAt(TimePos(1, 0)), 0.25f);
 		QCOMPARE(clip->valueAt(TimePos(2, 0)), 0.5f);
 		QCOMPARE(clip->valueAt(TimePos(4, 0)), 1.0f);
+	}
+
+	void testInlineParameterCurves()
+	{
+		using namespace lmms;
+
+		auto song = Engine::getSong();
+		InstrumentTrack instrumentTrack(song);
+		MidiClip midiClip(&instrumentTrack);
+		midiClip.changeLength(TimePos(4, 0));
+		Note* note = midiClip.addNote(Note(TimePos(4, 0)), false);
+
+		note->createVolumeAutomation();
+		auto* volumeClip = note->parameterCurve(Note::ParameterType::Volume);
+		QVERIFY(volumeClip != nullptr);
+		volumeClip->setProgressionType(AutomationClip::ProgressionType::Linear);
+		volumeClip->putValue(TimePos(0, 0), 20.0f);
+		volumeClip->putValue(TimePos(4, 0), 180.0f);
+		QCOMPARE(volumeClip->valueAt(TimePos(2, 0)), 100.0f);
+
+		note->createPanningAutomation();
+		auto* panningClip = note->parameterCurve(Note::ParameterType::Panning);
+		QVERIFY(panningClip != nullptr);
+		panningClip->setProgressionType(AutomationClip::ProgressionType::Linear);
+		panningClip->putValue(TimePos(0, 0), -100.0f);
+		panningClip->putValue(TimePos(4, 0), 100.0f);
+		QCOMPARE(panningClip->valueAt(TimePos(2, 0)), 0.0f);
+
+		// A clone deep-copies the curves, a plain copy shares them.
+		auto clone = std::unique_ptr<Note>( note->clone() );
+		QVERIFY(clone->hasVolumeInfo());
+		QVERIFY(clone->hasPanningInfo());
+		QVERIFY(clone->parameterCurve(Note::ParameterType::Volume) != volumeClip);
+	}
+
+	void testNoteParameterSerialization()
+	{
+		using namespace lmms;
+
+		auto song = Engine::getSong();
+		InstrumentTrack instrumentTrack(song);
+		MidiClip midiClip(&instrumentTrack);
+		midiClip.changeLength(TimePos(4, 0));
+		Note* note = midiClip.addNote(Note(TimePos(4, 0)), false);
+
+		note->createVolumeAutomation();
+		auto* volumeClip = note->parameterCurve(Note::ParameterType::Volume);
+		volumeClip->setProgressionType(AutomationClip::ProgressionType::Linear);
+		volumeClip->putValue(TimePos(0, 0), 20.0f);
+		volumeClip->putValue(TimePos(4, 0), 180.0f);
+
+		note->createPanningAutomation();
+		auto* panningClip = note->parameterCurve(Note::ParameterType::Panning);
+		panningClip->setProgressionType(AutomationClip::ProgressionType::Linear);
+		panningClip->putValue(TimePos(0, 0), -50.0f);
+		panningClip->putValue(TimePos(4, 0), 50.0f);
+
+		QDomDocument doc;
+		QDomElement root = doc.createElement("notes");
+		doc.appendChild( root );
+		const QDomElement noteElement = note->saveState( doc, root );
+
+		Note loaded;
+		loaded.restoreState( noteElement );
+
+		QVERIFY( loaded.hasVolumeInfo() );
+		QVERIFY( loaded.hasPanningInfo() );
+		QVERIFY( !loaded.hasDetuningInfo() );
+		QCOMPARE( loaded.parameterCurve(Note::ParameterType::Volume)->valueAt(TimePos(2, 0)), 100.0f );
+		QCOMPARE( loaded.parameterCurve(Note::ParameterType::Panning)->valueAt(TimePos(2, 0)), 0.0f );
+	}
+
+	void testRecordValue()
+	{
+		using namespace lmms;
+
+		AutomationClip c(nullptr);
+		c.setProgressionType(AutomationClip::ProgressionType::Linear);
+		c.recordValue( TimePos(0), 0.5f );
+		c.recordValue( TimePos(100), 0.75f );
+
+		QCOMPARE( c.valueAt(TimePos(0)), 0.5f );
+		QCOMPARE( c.valueAt(TimePos(100)), 0.75f );
 	}
 
 	void testPatternTrack()

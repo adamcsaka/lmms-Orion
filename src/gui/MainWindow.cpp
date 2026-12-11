@@ -1260,7 +1260,8 @@ void MainWindow::updateUndoRedoButtons()
 {
 	// when the edit menu is shown, grey out the undo/redo buttons if there's nothing to undo/redo
 	// else, un-grey them
-	m_undoAction->setEnabled(Engine::projectJournal()->canUndo());
+	m_undoAction->setEnabled(Engine::projectJournal()->canUndo()
+		|| Engine::projectJournal()->hasPendingTrackDeletion());
 	m_redoAction->setEnabled(Engine::projectJournal()->canRedo());
 }
 
@@ -1268,6 +1269,12 @@ void MainWindow::updateUndoRedoButtons()
 
 void MainWindow::undo()
 {
+	// A track deletion is the most recent action: bring the track back.
+	if ( Engine::projectJournal()->undoPendingTrackDeletion() )
+	{
+		Engine::getSong()->setModified();
+		return;
+	}
 	Engine::projectJournal()->undo();
 }
 

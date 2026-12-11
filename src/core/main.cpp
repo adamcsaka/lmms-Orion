@@ -27,7 +27,9 @@
 #include "lmmsversion.h"
 #include "versioninfo.h"
 
+#include <QDateTime>
 #include <QDebug>
+#include <QDir>
 #include <QFileInfo>
 #include <QLocale>
 #include <QTimer>
@@ -39,6 +41,7 @@
 
 #ifdef LMMS_BUILD_WIN32
 #include <windows.h>
+#include <DbgHelp.h>
 #endif
 
 #ifdef LMMS_HAVE_PROCESS_H
@@ -122,15 +125,51 @@ void consoleMessageHandler(QtMsgType type,
 
 static LONG WINAPI lmmsUnhandledExceptionFilter(EXCEPTION_POINTERS* ep)
 {
-	DWORD code = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionCode : 0;
-	void* addr = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionAddress : nullptr;
-	wchar_t msg[512];
-	swprintf_s(msg, 512,
+	const DWORD code = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionCode : 0;
+	const void* addr = (ep && ep->ExceptionRecord) ? ep->ExceptionRecord->ExceptionAddress : nullptr;
+
+	// Best effort: write a minidump next to the user configuration so the
+	// crash can be inspected later (e.g. with WinDbg or Visual Studio).
+	QString dumpPath;
+	const QString dumpDir = lmms::ConfigManager::inst()->workingDir() + "crashdumps";
+	if (QDir().mkpath(dumpDir))
+	{
+		dumpPath = dumpDir + QDir::separator() + "lmms-"
+			+ QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + ".dmp";
+		HANDLE file = CreateFileW(reinterpret_cast<LPCWSTR>(dumpPath.utf16()),
+			GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (file != INVALID_HANDLE_VALUE)
+		{
+			MINIDUMP_EXCEPTION_INFORMATION info;
+			info.ThreadId = GetCurrentThreadId();
+			info.ExceptionPointers = ep;
+			info.ClientPointers = FALSE;
+			const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(
+				MiniDumpWithIndirectlyReferencedMemory | MiniDumpScanMemory);
+			if (!MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+				type, ep ? &info : nullptr, nullptr, nullptr))
+			{
+				dumpPath.clear();
+			}
+			CloseHandle(file);
+		}
+		else
+		{
+			dumpPath.clear();
+		}
+	}
+
+	wchar_t msg[1024];
+	swprintf_s(msg, 1024,
 		L"LMMS Orion encountered an unhandled exception and had to terminate.\n\n"
 		L"Exception code: 0x%08X\n"
 		L"Fault address: %p\n\n"
-		L"The crash has been recorded in the Windows Event Log.",
-		code, addr);
+		L"%s\n\n"
+		L"The crash has also been recorded in the Windows Event Log.",
+		code, addr,
+		dumpPath.isEmpty()
+			? L"No crash dump could be written."
+			: reinterpret_cast<LPCWSTR>((QStringLiteral("Crash dump: ") + dumpPath).utf16()));
 	MessageBoxW(nullptr, msg, L"LMMS Orion - Crash Handler", MB_OK | MB_ICONERROR | MB_TASKMODAL);
 	return EXCEPTION_CONTINUE_SEARCH;
 }

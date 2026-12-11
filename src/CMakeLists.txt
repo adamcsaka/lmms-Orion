@@ -153,6 +153,11 @@ if(LMMS_HAVE_LIBRT)
 	list(APPEND EXTRA_LIBRARIES "rt")
 endif()
 
+if(WIN32)
+	# For MiniDumpWriteDump in the crash handler
+	list(APPEND EXTRA_LIBRARIES Dbghelp)
+endif()
+
 if(LMMS_HAVE_PORTAUDIO)
 	list(APPEND EXTRA_LIBRARIES portaudio::portaudio)
 endif()
