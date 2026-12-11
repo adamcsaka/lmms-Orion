@@ -41,6 +41,7 @@ SET(LMMS_SRCS
 	gui/SampleThumbnail.cpp
 	gui/SendButtonIndicator.cpp
 	gui/SideBar.cpp
+	gui/SharedEditorSettings.cpp
 	gui/SideBarWidget.cpp
 	gui/StringPairDrag.cpp
 	gui/SubWindow.cpp

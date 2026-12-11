@@ -30,6 +30,7 @@
 #include "Note.h"
 #include "DetuningHelper.h"
 #include "VolumeHelper.h"
+#include "PanningHelper.h"
 
 namespace lmms
 {
@@ -38,7 +39,8 @@ namespace lmms
 Note::Note( const TimePos & length, const TimePos & pos,
 		int key, volume_t volume, panning_t panning,
 						std::shared_ptr<DetuningHelper> detuning,
-						std::shared_ptr<VolumeHelper> volumeAutomation ) :
+						std::shared_ptr<VolumeHelper> volumeAutomation,
+						std::shared_ptr<PanningHelper> panningAutomation ) :
 	m_selected( false ),
 	m_oldKey(std::clamp(key, 0, NumKeys)),
 	m_oldPos( pos ),
@@ -50,7 +52,8 @@ Note::Note( const TimePos & length, const TimePos & pos,
 	m_length( length ),
 	m_pos(pos),
 	m_detuning(std::move(detuning)),
-	m_volumeAutomation(std::move(volumeAutomation))
+	m_volumeAutomation(std::move(volumeAutomation)),
+	m_panningAutomation(std::move(panningAutomation))
 {
 }
 
@@ -71,6 +74,7 @@ Note::Note( const Note & note ) :
 	m_pos( note.m_pos ),
 	m_detuning(note.m_detuning),
 	m_volumeAutomation(note.m_volumeAutomation),
+	m_panningAutomation(note.m_panningAutomation),
 	m_type(note.m_type)
 {
 }
@@ -90,6 +94,7 @@ Note& Note::operator=(const Note& note)
 	m_type = note.m_type;
 	m_detuning = note.m_detuning;
 	m_volumeAutomation = note.m_volumeAutomation;
+	m_panningAutomation = note.m_panningAutomation;
 
 	return *this;
 }
@@ -105,6 +110,10 @@ Note* Note::clone() const
 	if (newNote->m_volumeAutomation != nullptr)
 	{
 		newNote->m_volumeAutomation = std::make_shared<VolumeHelper>(*newNote->m_volumeAutomation);
+	}
+	if (newNote->m_panningAutomation != nullptr)
+	{
+		newNote->m_panningAutomation = std::make_shared<PanningHelper>(*newNote->m_panningAutomation);
 	}
 	return newNote;
 }
@@ -211,6 +220,10 @@ void Note::saveSettings( QDomDocument & doc, QDomElement & parent )
 	{
 		m_volumeAutomation->saveSettings( doc, parent );
 	}
+	if( m_panningAutomation && m_length )
+	{
+		m_panningAutomation->saveSettings( doc, parent );
+	}
 }
 
 
@@ -246,6 +259,12 @@ void Note::loadSettings( const QDomElement & _this )
 			createVolumeAutomation();
 			m_volumeAutomation->automationClip()->loadSettings( volumeElement );
 		}
+		const QDomElement panningElement = autoClip.firstChildElement( "panning" );
+		if( !panningElement.isNull() )
+		{
+			createPanningAutomation();
+			m_panningAutomation->automationClip()->loadSettings( panningElement );
+		}
 	}
 }
 
@@ -266,6 +285,12 @@ AutomationClip* Note::parameterCurve(ParameterType paramType) const
 			return volumeAutomation()->automationClip();
 		}
 		break;
+	case ParameterType::Panning:
+		if (panningAutomation() != nullptr)
+		{
+			return panningAutomation()->automationClip();
+		}
+		break;
 	}
 	return nullptr;
 }
@@ -281,6 +306,9 @@ void Note::createParameterCurve( ParameterType paramType )
 	case ParameterType::Volume:
 		createVolumeAutomation();
 		break;
+	case ParameterType::Panning:
+		createPanningAutomation();
+		break;
 	}
 }
 
@@ -293,6 +321,8 @@ bool Note::hasParameterInfo( ParameterType paramType ) const
 		return hasDetuningInfo();
 	case ParameterType::Volume:
 		return hasVolumeInfo();
+	case ParameterType::Panning:
+		return hasPanningInfo();
 	}
 	return false;
 }
@@ -337,6 +367,28 @@ void Note::createVolumeAutomation()
 bool Note::hasVolumeInfo() const
 {
 	return m_volumeAutomation && m_volumeAutomation->hasAutomation();
+}
+
+
+
+
+void Note::createPanningAutomation()
+{
+	if( m_panningAutomation == nullptr )
+	{
+		m_panningAutomation = std::make_shared<PanningHelper>();
+		(void) m_panningAutomation->automationClip();
+		m_panningAutomation->setRange( PanningLeft, PanningRight, 1.0f );
+		m_panningAutomation->automationClip()->setProgressionType( AutomationClip::ProgressionType::Linear );
+	}
+}
+
+
+
+
+bool Note::hasPanningInfo() const
+{
+	return m_panningAutomation && m_panningAutomation->hasAutomation();
 }
 
 

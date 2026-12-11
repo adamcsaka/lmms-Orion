@@ -262,6 +262,13 @@ public:
 	/*! Process the per-note volume automation curve */
 	void processVolumePos(const TimePos& time);
 
+	//! Volume at the start of the current audio buffer (for gain smoothing).
+	volume_t previousVolume() const { return m_previousVolume; }
+	void setPreviousVolume( volume_t volume ) { m_previousVolume = volume; }
+
+	/*! Process the per-note panning automation curve */
+	void processPanningPos(const TimePos& time);
+
 	/*! Updates total length (m_frames) depending on a new tempo */
 	void resize( const bpm_t newTempo );
 
@@ -346,6 +353,12 @@ private:
 	Origin m_origin;
 
 	bool m_frequencyNeedsUpdate;				// used to update pitch
+
+	//! Volume at the start of the current audio buffer, used to ramp the
+	//! gain smoothly instead of stepping at buffer boundaries.
+	volume_t m_previousVolume = DefaultVolume;
+	//! Counts buffers since the last MIDI key pressure event.
+	int m_volumeMidiThrottle = 0;
 } ;
 
 

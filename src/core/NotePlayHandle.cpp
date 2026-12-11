@@ -32,6 +32,7 @@
 #include "Instrument.h"
 #include "Song.h"
 #include "VolumeHelper.h"
+#include "PanningHelper.h"
 #include "lmms_math.h"
 
 namespace lmms
@@ -107,6 +108,8 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 	}
 
 	updateFrequency();
+
+	m_previousVolume = getVolume();
 
 	setFrames( _frames );
 
@@ -665,6 +668,9 @@ void NotePlayHandle::processVolumePos( const TimePos& time )
 {
 	if ( !volumeAutomation() || time < songGlobalParentOffset() + pos() ) { return; }
 
+	// Remember where this buffer starts, so the gain can be ramped across it.
+	m_previousVolume = getVolume();
+
 	const float curve = volumeAutomation()->automationClip()->valueAt( time - songGlobalParentOffset() - pos() );
 	const auto newVolume = static_cast<volume_t>( qBound(
 		static_cast<int>( MinVolume ),
@@ -673,9 +679,39 @@ void NotePlayHandle::processVolumePos( const TimePos& time )
 
 	if ( newVolume != getVolume() )
 	{
-		// Update the audio-path volume only. Sending MIDI key pressure every
-		// buffer would flood the MIDI output; MIDI velocity is taken at note-on.
+		// Update the audio-path volume only (the virtual override would send a
+		// MIDI event on every change).
 		Note::setVolume( newVolume );
+
+		// Forward the change as MIDI key pressure, throttled so a dense curve
+		// does not flood the MIDI output. MIDI velocity is also taken at note-on.
+		if ( m_instrumentTrack && m_instrumentTrack->midiPort() && ++m_volumeMidiThrottle >= 4 )
+		{
+			m_volumeMidiThrottle = 0;
+			const int baseVelocity = m_instrumentTrack->midiPort()->baseVelocity();
+			m_instrumentTrack->processOutEvent(
+				MidiEvent( MidiKeyPressure, midiChannel(), midiKey(), midiVelocity( baseVelocity ) ) );
+		}
+	}
+}
+
+
+
+
+void NotePlayHandle::processPanningPos( const TimePos& time )
+{
+	if ( !panningAutomation() || time < songGlobalParentOffset() + pos() ) { return; }
+
+	const float curve = panningAutomation()->automationClip()->valueAt( time - songGlobalParentOffset() - pos() );
+	const auto newPanning = static_cast<panning_t>( qBound(
+		static_cast<int>( PanningLeft ),
+		static_cast<int>( std::lround( curve ) ),
+		static_cast<int>( PanningRight ) ) );
+
+	if ( newPanning != getPanning() )
+	{
+		// Update the audio-path panning only; MIDI panning is taken at note-on.
+		Note::setPanning( newPanning );
 	}
 }
 

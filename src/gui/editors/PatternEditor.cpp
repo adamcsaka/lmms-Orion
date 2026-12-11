@@ -27,6 +27,10 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QCheckBox>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QScrollBar>
+#include <QSignalBlocker>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -34,7 +38,9 @@
 #include <QVBoxLayout>
 
 #include "RandomInstrumentationDialog.h"
+#include "AutomatableSlider.h"
 #include "ClipView.h"
+#include "SharedEditorSettings.h"
 #include "ComboBox.h"
 #include "ConfigManager.h"
 #include "DataFile.h"
@@ -64,7 +70,8 @@ PatternEditor::PatternEditor(PatternStore* ps) :
 	m_trackHeadWidth(ConfigManager::inst()->value("ui", "compacttrackbuttons").toInt() == 1
 		? DEFAULT_SETTINGS_WIDGET_WIDTH_COMPACT + TRACK_OP_WIDTH_COMPACT
 		: DEFAULT_SETTINGS_WIDGET_WIDTH + TRACK_OP_WIDTH),
-	m_maxClipLength(TimePos::ticksPerBar())
+	m_maxClipLength(TimePos::ticksPerBar()),
+	m_zoomingModel(0, 0, 1024, nullptr, tr("Zoom"))
 {
 	setModel(ps);
 
@@ -77,6 +84,18 @@ PatternEditor::PatternEditor(PatternStore* ps) :
 
 	connect(m_ps, &PatternStore::trackUpdated,
 		this, &PatternEditor::updateMaxSteps);
+
+	// Zoom: a manual value wins over fitting the pattern to the window.
+	connect( &m_zoomingModel, &IntModel::dataChanged, this, [this]() {
+		updatePixelsPerBar();
+		if ( sharedEditorSettings()->isZoomLinked() )
+		{
+			sharedEditorSettings()->setPixelsPerBar( pixelsPerBar() );
+		}
+	} );
+	connect( sharedEditorSettings(), &SharedEditorSettings::pixelsPerBarChanged, this, [this]() { syncZoomFromSharedSettings(); } );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged, this, [this]( bool linked ) { if ( linked ) { syncZoomFromSharedSettings(); } } );
+	if ( sharedEditorSettings()->isZoomLinked() ) { syncZoomFromSharedSettings(); }
 
 	setFocusPolicy(Qt::StrongFocus);
 	setFocus();
@@ -215,10 +234,30 @@ void PatternEditor::updatePosition()
 
 void PatternEditor::updatePixelsPerBar()
 {
-	setPixelsPerBar(m_maxClipLength != 0
+	const int fitPpb = m_maxClipLength != 0
 		? (width() - m_trackHeadWidth) * TimePos::ticksPerBar() / m_maxClipLength
-		: (width() - m_trackHeadWidth));
+		: (width() - m_trackHeadWidth);
+
+	setPixelsPerBar( m_zoomingModel.value() > 0
+		? m_zoomingModel.value()
+		: std::max( 16, fitPpb ) );
 	m_timeLine->setPixelsPerBar(pixelsPerBar());
+}
+
+
+
+
+void PatternEditor::syncZoomFromSharedSettings()
+{
+	if ( !sharedEditorSettings()->isZoomLinked() ) { return; }
+
+	const int ppb = sharedEditorSettings()->pixelsPerBar();
+	if ( m_zoomingModel.value() != ppb )
+	{
+		const QSignalBlocker blocker( &m_zoomingModel );
+		m_zoomingModel.setValue( ppb );
+		updatePixelsPerBar();
+	}
 }
 
 void PatternEditor::updateMaxSteps()
@@ -238,6 +277,115 @@ void PatternEditor::updateMaxSteps()
 	}
 	updatePixelsPerBar();
 }
+
+
+bool PatternEditor::allowRubberband() const
+{
+	return m_selectMode;
+}
+
+
+
+
+void PatternEditor::setSelectMode( bool selectMode )
+{
+	m_selectMode = selectMode;
+	if ( !m_selectMode ) { stopRubberBand(); }
+}
+
+
+
+
+int PatternEditor::trackIndexFromSelectionPoint( int yPos ) const
+{
+	const TrackView* tv = trackViewAt( yPos - m_timeLine->height() );
+	if ( tv ) { return trackViews().indexOf( const_cast<TrackView*>( tv ) ); }
+	return yPos < m_timeLine->height() ? 0 : trackViews().count();
+}
+
+
+
+
+void PatternEditor::mousePressEvent( QMouseEvent* me )
+{
+	const QPoint pos = me->position().toPoint();
+	if ( allowRubberband() )
+	{
+		m_rbScrollPos = QPoint( contentWidget()->horizontalScrollBar()->value(),
+			contentWidget()->verticalScrollBar()->value() );
+		m_rbOrigin = pos;
+		m_rbPixelsPerBar = pixelsPerBar();
+
+		rubberBand()->setEnabled( true );
+		rubberBand()->setGeometry( QRect( m_rbOrigin, QSize() ) );
+		rubberBand()->show();
+
+		m_rbStartTrackview = trackIndexFromSelectionPoint( pos.y() );
+		m_rbStartTimePos = TimePos( ( pos.x() - m_trackHeadWidth )
+			/ pixelsPerBar() * TimePos::ticksPerBar() ) + m_currentPosition;
+	}
+	QWidget::mousePressEvent( me );
+}
+
+
+
+
+void PatternEditor::mouseMoveEvent( QMouseEvent* me )
+{
+	m_rbMousePos = me->position().toPoint();
+	updateRubberband();
+	QWidget::mouseMoveEvent( me );
+}
+
+
+
+
+void PatternEditor::mouseReleaseEvent( QMouseEvent* me )
+{
+	stopRubberBand();
+	QWidget::mouseReleaseEvent( me );
+}
+
+
+
+
+void PatternEditor::updateRubberband()
+{
+	if ( !rubberBandActive() ) { return; }
+
+	int originX = m_rbOrigin.x();
+	if ( m_rbPixelsPerBar != pixelsPerBar() && m_rbPixelsPerBar > 0 )
+	{
+		originX = m_trackHeadWidth + ( originX - m_trackHeadWidth ) * pixelsPerBar() / m_rbPixelsPerBar;
+	}
+
+	const int hs = ( contentWidget()->horizontalScrollBar()->value() - m_rbScrollPos.x() )
+		* pixelsPerBar() / TimePos::ticksPerBar();
+	const int vs = contentWidget()->verticalScrollBar()->value() - m_rbScrollPos.y();
+
+	const QPoint origin( qMax( originX - hs, m_trackHeadWidth ), m_rbOrigin.y() - vs );
+
+	rubberBand()->setGeometry( QRect( origin,
+		contentWidget()->mapFromParent( QPoint( m_rbMousePos.x(), m_rbMousePos.y() ) ) ).normalized() );
+
+	const int rbTrackView = trackIndexFromSelectionPoint( m_rbMousePos.y() );
+	const TimePos rbTimePos = TimePos( ( qMin( m_rbMousePos.x(), width() ) - m_trackHeadWidth )
+		/ pixelsPerBar() * TimePos::ticksPerBar() ) + m_currentPosition;
+
+	for ( auto& it : findChildren<selectableObject*>() )
+	{
+		auto clip = dynamic_cast<ClipView*>( it );
+		if ( !clip ) { continue; }
+		const auto indexOfTrackView = trackViews().indexOf( clip->getTrackView() );
+		const bool betweenViews = indexOfTrackView >= qMin( m_rbStartTrackview, rbTrackView )
+			&& indexOfTrackView <= qMax( m_rbStartTrackview, rbTrackView );
+		const bool betweenTime = clip->getClip()->endPosition() >= qMin( m_rbStartTimePos, rbTimePos )
+			&& clip->getClip()->startPosition() <= qMax( m_rbStartTimePos, rbTimePos );
+		it->setSelected( betweenViews && betweenTime );
+	}
+}
+
+
 
 
 void PatternEditor::makeSteps( bool clone )
@@ -498,6 +646,40 @@ PatternEditorWindow::PatternEditorWindow(PatternStore* ps) :
 						m_editor, SLOT(addSteps()));
 	trackAndStepActionsToolBar->addAction( embed::getIconPixmap("step_btn_duplicate"), tr("Clone Steps"),
 						m_editor, SLOT(cloneSteps()));
+
+	trackAndStepActionsToolBar->addSeparator();
+	auto selectModeAction = trackAndStepActionsToolBar->addAction(
+		embed::getIconPixmap("edit_select"), tr("Select mode (rubber band selection)"));
+	selectModeAction->setCheckable(true);
+	selectModeAction->setChecked(m_editor->allowRubberband());
+	connect(selectModeAction, &QAction::toggled, m_editor, &PatternEditor::setSelectMode);
+
+	// Zoom controls
+	auto* zoomToolBar = addDropToolBarToTop( tr( "Zoom controls" ) );
+
+	auto* zoomLabel = new QLabel( m_toolBar );
+	zoomLabel->setPixmap( embed::getIconPixmap( "zoom" ) );
+
+	auto* zoomSlider = new AutomatableSlider( m_toolBar, tr( "Zoom" ) );
+	zoomSlider->setModel( &m_editor->zoomingModel() );
+	zoomSlider->setOrientation( Qt::Horizontal );
+	zoomSlider->setPageStep( 32 );
+	zoomSlider->setFocusPolicy( Qt::NoFocus );
+	zoomSlider->setFixedSize( 100, 26 );
+	zoomSlider->setToolTip( tr( "Zoom in pixels per bar (0 = fit the pattern to the width)" ) );
+
+	zoomToolBar->addWidget( zoomLabel );
+	zoomToolBar->addWidget( zoomSlider );
+
+	auto* fitAction = zoomToolBar->addAction( tr( "Fit" ) );
+	connect( fitAction, &QAction::triggered, [this]() { m_editor->zoomingModel().setValue( 0 ); } );
+
+	auto* linkZoomAction = zoomToolBar->addAction( tr( "Link zoom" ) );
+	linkZoomAction->setCheckable( true );
+	linkZoomAction->setChecked( sharedEditorSettings()->isZoomLinked() );
+	linkZoomAction->setToolTip( tr( "Use the same horizontal zoom as the Song Editor and Piano Roll.\nUncheck to zoom this window separately." ) );
+	connect( linkZoomAction, &QAction::toggled, sharedEditorSettings(), &SharedEditorSettings::setZoomLinked );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged, linkZoomAction, &QAction::setChecked );
 
 	connect(&ps->m_patternComboBoxModel, SIGNAL(dataChanged()),
 			m_editor, SLOT(updatePosition()));

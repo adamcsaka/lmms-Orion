@@ -87,6 +87,8 @@ public slots:
 	void selectRegionFromPixels(int xStart, int xEnd);
 	void stopSelectRegion();
 	void updateRubberband();
+	void syncSnapFromSharedSettings();
+	void syncZoomFromSharedSettings();
 
 	void setEditMode( lmms::gui::SongEditor::EditMode mode );
 	void setEditModeDraw();

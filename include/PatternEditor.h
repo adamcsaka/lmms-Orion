@@ -26,6 +26,7 @@
 #define LMMS_GUI_PATTERN_EDITOR_H
 
 #include "Editor.h"
+#include "AutomatableModel.h"
 #include "TrackContainerView.h"
 
 namespace lmms
@@ -51,6 +52,8 @@ public:
 		return true;
 	}
 
+	bool allowRubberband() const override;
+
 	void removeViewsForPattern(int pattern);
 
 	void saveSettings(QDomDocument& doc, QDomElement& element) override;
@@ -64,6 +67,12 @@ public slots:
 	void addAutomationTrack();
 	void cloneClip();
 	void updateMaxSteps();
+	void setSelectMode( bool selectMode );
+	void updateRubberband();
+	void syncZoomFromSharedSettings();
+
+	//! Zoom in pixels per bar; 0 means fit the pattern to the window width.
+	IntModel& zoomingModel() { return m_zoomingModel; }
 
 protected slots:
 	void dropEvent(QDropEvent * de ) override;
@@ -71,12 +80,30 @@ protected slots:
 	void updatePosition();
 	void updatePixelsPerBar();
 
+protected:
+	void mousePressEvent( QMouseEvent* me ) override;
+	void mouseMoveEvent( QMouseEvent* me ) override;
+	void mouseReleaseEvent( QMouseEvent* me ) override;
+
 private:
+	int trackIndexFromSelectionPoint( int yPos ) const;
+
 	PatternStore* m_ps;
 	TimeLineWidget* m_timeLine;
 	int m_trackHeadWidth;
 	tick_t m_maxClipLength;
 	void makeSteps( bool clone );
+
+	// Rubber band selection
+	bool m_selectMode = false;
+	QPoint m_rbOrigin;
+	QPoint m_rbScrollPos;
+	QPoint m_rbMousePos;
+	TimePos m_rbStartTimePos;
+	int m_rbStartTrackview = 0;
+	int m_rbPixelsPerBar = 0;
+
+	IntModel m_zoomingModel;
 };
 
 

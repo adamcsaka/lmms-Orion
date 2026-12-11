@@ -42,6 +42,7 @@ namespace lmms
 
 class DetuningHelper;
 class VolumeHelper;
+class PanningHelper;
 class AutomationClip;
 
 
@@ -107,7 +108,8 @@ public:
 		volume_t volume = DefaultVolume,
 		panning_t panning = DefaultPanning,
 		std::shared_ptr<DetuningHelper> detuning = nullptr,
-		std::shared_ptr<VolumeHelper> volumeAutomation = nullptr);
+		std::shared_ptr<VolumeHelper> volumeAutomation = nullptr,
+		std::shared_ptr<PanningHelper> panningAutomation = nullptr);
 	Note( const Note & note );
 	~Note() override;
 
@@ -130,7 +132,8 @@ public:
 	enum class ParameterType
 	{
 		Detuning = 0,
-		Volume
+		Volume,
+		Panning
 	};
 	AutomationClip* parameterCurve(ParameterType paramType) const;
 
@@ -254,15 +257,19 @@ public:
 	const std::shared_ptr<DetuningHelper>& detuning() const { return m_detuning; }
 	const std::shared_ptr<VolumeHelper>& volumeAutomation() const { return m_volumeAutomation; }
 	void setVolumeAutomation( const std::shared_ptr<VolumeHelper>& helper ) { m_volumeAutomation = helper; }
+	const std::shared_ptr<PanningHelper>& panningAutomation() const { return m_panningAutomation; }
+	void setPanningAutomation( const std::shared_ptr<PanningHelper>& helper ) { m_panningAutomation = helper; }
 
 	bool hasDetuningInfo() const;
 	bool hasVolumeInfo() const;
+	bool hasPanningInfo() const;
 	//! Whether \a paramType has a drawn curve on this note.
 	bool hasParameterInfo( ParameterType paramType ) const;
 	bool withinRange(int tickStart, int tickEnd) const;
 
 	void createDetuning();
 	void createVolumeAutomation();
+	void createPanningAutomation();
 	//! Creates the curve helper for \a paramType if it does not exist yet.
 	void createParameterCurve( ParameterType paramType );
 
@@ -287,6 +294,7 @@ private:
 	TimePos m_pos;
 	std::shared_ptr<DetuningHelper> m_detuning;
 	std::shared_ptr<VolumeHelper> m_volumeAutomation;
+	std::shared_ptr<PanningHelper> m_panningAutomation;
 
 	Type m_type = Type::Regular;
 };

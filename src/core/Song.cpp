@@ -461,7 +461,16 @@ void Song::setRecordingAutomation( bool record )
 	if ( m_recordAutomation == record ) { return; }
 
 	m_recordAutomation = record;
-	if ( !m_recordAutomation ) { m_automationIdleTimer.stop(); }
+	if ( !m_recordAutomation )
+	{
+		m_automationIdleTimer.stop();
+		// Finish any open gesture: re-enable undo checkpoints for its controls.
+		for (auto it = m_liveAutomationSessions.begin(); it != m_liveAutomationSessions.end(); ++it)
+		{
+			it.key()->setJournalling( true );
+		}
+		m_liveAutomationSessions.clear();
+	}
 	emit recordingAutomationChanged( m_recordAutomation );
 }
 
@@ -520,7 +529,30 @@ void Song::handleLiveAutomation( AutomatableModel* model )
 		targetClip->setProgressionType( AutomationClip::ProgressionType::CubicHermite );
 	}
 
-	const TimePos relPos = playPos - targetClip->startPosition();
+	const tick_t playTicks = playPos.getTicks();
+	auto& session = m_liveAutomationSessions[model];
+
+	if ( session.lastPlayPos < 0 )
+	{
+		// First change of this gesture: snapshot the target once, then stop
+		// the per-change checkpoints from flooding the undo stack, so the
+		// whole gesture is a single undo step for the recorded curve.
+		targetClip->getTrack()->addJournalCheckPoint();
+		model->setJournalling( false );
+	}
+	else if ( playTicks < session.lastPlayPos )
+	{
+		// The playhead wrapped around a loop: keep recording forward instead
+		// of overwriting what was just recorded.
+		const auto& timeline = getTimeline( PlayMode::Song );
+		if ( timeline.loopEnabled() )
+		{
+			session.offset += timeline.loopEnd().getTicks() - timeline.loopBegin().getTicks();
+		}
+	}
+	session.lastPlayPos = playTicks;
+
+	const TimePos relPos = playPos + TimePos( session.offset ) - targetClip->startPosition();
 	if ( relPos < 0 ) { return; }
 
 	// Grow the clip so the recorded position always fits.
@@ -531,12 +563,29 @@ void Song::handleLiveAutomation( AutomatableModel* model )
 		if ( stepsNeeded > targetClip->steps() ) { targetClip->setSteps( stepsNeeded ); }
 	}
 
+	// Record at the finest resolution, whatever grid the piano roll last set.
+	const int oldQuantization = AutomationClip::quantization();
+	AutomationClip::setQuantization( 1 );
 	targetClip->recordValue( relPos, model->inverseScaledValue( model->value<float>() ) );
+	AutomationClip::setQuantization( oldQuantization );
 	emit targetClip->dataChanged();
 
 	if ( m_recordAutomationMode == RecordMode::Touch )
 	{
 		m_automationIdleTimer.start( 4000 );
+	}
+}
+
+
+
+
+void Song::endLiveAutomation( AutomatableModel* model )
+{
+	// Gesture finished: restore undo checkpoints and drop the session so the
+	// next manipulation starts a fresh recording.
+	if ( m_liveAutomationSessions.remove( model ) )
+	{
+		model->setJournalling( true );
 	}
 }
 

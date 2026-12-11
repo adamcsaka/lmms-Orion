@@ -260,16 +260,24 @@ void InstrumentTrack::processAudioBuffer( SampleFrame* buf, const f_cnt_t frames
 	{
 		const f_cnt_t offset = n->noteOffset();
 		m_soundShaping.processAudioBuffer( buf + offset, frames - offset, n );
-		const float vol = ( (float) n->getVolume() * DefaultVolumeRatio );
+		// Ramp the gain from the value at the start of the buffer to the new
+		// one, so a per-note automation curve does not step at buffer
+		// boundaries (which is audible as crackle on fast curves).
+		const float endVol = ( (float) n->getVolume() * DefaultVolumeRatio );
+		const float startVol = ( (float) n->previousVolume() * DefaultVolumeRatio );
 		const panning_t pan = std::clamp(n->getPanning(), PanningLeft, PanningRight);
-		StereoVolumeVector vv = panningToVolumeVector( pan, vol );
+		const StereoVolumeVector panVol = panningToVolumeVector( pan, 1.0f );
+		const f_cnt_t framesToPlay = frames - offset;
 		for( f_cnt_t f = offset; f < frames; ++f )
 		{
-			for( int c = 0; c < 2; ++c )
-			{
-				buf[f][c] *= vv.vol[c];
-			}
+			const float mix = framesToPlay > 0
+				? static_cast<float>( f - offset ) / static_cast<float>( framesToPlay )
+				: 1.0f;
+			const float vol = startVol + ( endVol - startVol ) * mix;
+			buf[f][0] *= panVol.vol[0] * vol;
+			buf[f][1] *= panVol.vol[1] * vol;
 		}
+		n->setPreviousVolume( n->getVolume() );
 	}
 }
 
@@ -790,6 +798,7 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 		processHandle->processTimePos(
 			_start, m_pitchModel.value(), gui::getGUI() && gui::getGUI()->pianoRoll()->isRecording());
 		processHandle->processVolumePos( _start );
+		processHandle->processPanningPos( _start );
 	}
 
 	if ( clips.size() == 0 )

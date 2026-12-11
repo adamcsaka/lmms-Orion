@@ -36,6 +36,7 @@
 #include <QLabel>
 #include <QMdiArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QTimeLine>
 #include <QToolButton>
@@ -70,6 +71,7 @@
 #include "Effect.h"
 #include "EffectChain.h"
 #include "PatternStore.h"
+#include "SharedEditorSettings.h"
 #include "Song.h"
 #include <cmath>
 #include <cstdlib>
@@ -387,6 +389,28 @@ SongEditor::SongEditor( Song * song ) :
 	}
 	m_snappingModel->setInitValue(ConfigManager::inst()->value("ui", "songeditorsnap", QString::number(m_snappingModel->findText( "1/4 Bar" ))).toInt());
 
+	// Follow the shared editor grid while linked to the Piano Roll.
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridTicksChanged, this, [this]() { syncSnapFromSharedSettings(); } );
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridLinkedChanged, this, [this]( bool linked ) { if ( linked ) { syncSnapFromSharedSettings(); } } );
+	connect( m_snappingModel, &ComboBoxModel::dataChanged, this, [this]() {
+		if ( sharedEditorSettings()->isGridLinked() )
+		{
+			sharedEditorSettings()->setGridTicks( static_cast<int>( SNAP_SIZES[m_snappingModel->value()] * DefaultTicksPerBar ) );
+		}
+	} );
+	if ( sharedEditorSettings()->isGridLinked() ) { syncSnapFromSharedSettings(); }
+
+	// Follow the shared horizontal zoom while linked to the other editors.
+	connect( sharedEditorSettings(), &SharedEditorSettings::pixelsPerBarChanged, this, [this]() { syncZoomFromSharedSettings(); } );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged, this, [this]( bool linked ) { if ( linked ) { syncZoomFromSharedSettings(); } } );
+	connect( m_zoomingModel, &IntModel::dataChanged, this, [this]() {
+		if ( sharedEditorSettings()->isZoomLinked() )
+		{
+			sharedEditorSettings()->setPixelsPerBar( calculatePixelsPerBar() );
+		}
+	} );
+	if ( sharedEditorSettings()->isZoomLinked() ) { syncZoomFromSharedSettings(); }
+
 	setFocusPolicy( Qt::StrongFocus );
 	setFocus();
 }
@@ -406,6 +430,46 @@ void SongEditor::saveSettings( QDomDocument& doc, QDomElement& element )
 void SongEditor::loadSettings( const QDomElement& element )
 {
 	MainWindow::restoreWidgetState(parentWidget(), element);
+}
+
+
+
+
+void SongEditor::syncSnapFromSharedSettings()
+{
+	if ( !sharedEditorSettings()->isGridLinked() ) { return; }
+
+	const int ticks = sharedEditorSettings()->gridTicks();
+	int bestIndex = 0;
+	int bestDiff = std::numeric_limits<int>::max();
+	for ( int i = 0; i < static_cast<int>( SNAP_SIZES.size() ); ++i )
+	{
+		const int diff = std::abs( static_cast<int>( SNAP_SIZES[i] * DefaultTicksPerBar ) - ticks );
+		if ( diff < bestDiff ) { bestDiff = diff; bestIndex = i; }
+	}
+
+	if ( m_snappingModel->value() != bestIndex )
+	{
+		const QSignalBlocker blocker( m_snappingModel );
+		m_snappingModel->setValue( bestIndex );
+		m_timeLine->setSnapSize( getSnapSize() );
+	}
+}
+
+
+
+
+void SongEditor::syncZoomFromSharedSettings()
+{
+	if ( !sharedEditorSettings()->isZoomLinked() ) { return; }
+
+	const int sliderValue = calculateZoomSliderValue( sharedEditorSettings()->pixelsPerBar() );
+	if ( m_zoomingModel->value() != sliderValue )
+	{
+		const QSignalBlocker blocker( m_zoomingModel );
+		m_zoomingModel->setValue( sliderValue );
+		zoomingChanged();
+	}
 }
 
 
@@ -1205,6 +1269,13 @@ SongEditorWindow::SongEditorWindow(Song* song) :
 	zoomToolBar->addWidget( zoom_lbl );
 	zoomToolBar->addWidget(m_zoomingSlider);
 
+	auto linkZoomAction = zoomToolBar->addAction( tr( "Link zoom" ) );
+	linkZoomAction->setCheckable( true );
+	linkZoomAction->setChecked( sharedEditorSettings()->isZoomLinked() );
+	linkZoomAction->setToolTip( tr( "Use the same horizontal zoom as the Pattern Editor and Piano Roll.\nUncheck to zoom this window separately." ) );
+	connect( linkZoomAction, &QAction::toggled, sharedEditorSettings(), &SharedEditorSettings::setZoomLinked );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged, linkZoomAction, &QAction::setChecked );
+
 	DropToolBar *snapToolBar = addDropToolBarToTop(tr("Snap controls"));
 	auto snap_lbl = new QLabel(m_toolBar);
 	snap_lbl->setPixmap( embed::getIconPixmap( "quantize" ) );
@@ -1215,6 +1286,13 @@ SongEditorWindow::SongEditorWindow(Song* song) :
 	m_snappingComboBox->setModel(m_editor->m_snappingModel);
 	m_snappingComboBox->setToolTip(tr("Clip snapping size"));
 	connect(m_editor->snappingModel(), SIGNAL(dataChanged()), this, SLOT(updateSnapLabel()));
+
+	auto linkGridAction = snapToolBar->addAction( tr( "Link grid" ) );
+	linkGridAction->setCheckable( true );
+	linkGridAction->setChecked( sharedEditorSettings()->isGridLinked() );
+	linkGridAction->setToolTip( tr( "Use the same grid as the Piano Roll.\nUncheck to set this window's snap separately." ) );
+	connect( linkGridAction, &QAction::toggled, sharedEditorSettings(), &SharedEditorSettings::setGridLinked );
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridLinkedChanged, linkGridAction, &QAction::setChecked );
 
 	m_setProportionalSnapAction = new QAction(embed::getIconPixmap("proportional_snap"),
 											 tr("Toggle proportional snap on/off"), this);

@@ -111,6 +111,7 @@ public:
 		Select,
 		Detuning,
 		Volume,
+		Panning,
 		Knife,
 		Strum
 	};
@@ -262,6 +263,8 @@ protected slots:
 	void scaleNoteLengths(float factor);
 
 	void changeSnapMode();
+	void syncQuantizeFromSharedSettings();
+	void syncZoomFromSharedSettings();
 
 
 signals:

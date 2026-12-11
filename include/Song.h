@@ -188,6 +188,8 @@ public:
 	void setRecordMode( RecordMode mode ) { m_recordAutomationMode = mode; }
 	//! Records the manipulation of \a model into an automation clip during song playback.
 	void handleLiveAutomation( class AutomatableModel* model );
+	//! Ends a recording gesture, re-enabling undo checkpoints for \a model.
+	void endLiveAutomation( class AutomatableModel* model );
 
 	inline bool isRecording() const
 	{
@@ -454,6 +456,14 @@ private:
 	bool m_recordAutomation = false;
 	RecordMode m_recordAutomationMode = RecordMode::Touch;
 	QTimer m_automationIdleTimer;
+
+	//! Per-control state of the current recording gesture.
+	struct LiveAutomationSession
+	{
+		tick_t offset = 0;       //!< accumulated loop length after the playhead wrapped
+		tick_t lastPlayPos = -1;  //!< playhead at the previous recorded change
+	};
+	QHash<AutomatableModel*, LiveAutomationSession> m_liveAutomationSessions;
 
 	volatile bool m_exporting;
 	volatile bool m_exportLoop;

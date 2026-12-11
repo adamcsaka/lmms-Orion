@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v15.9.0] - Unreleased
+
+### Added
+- **Per-note panning automation:** notes now carry a drawable panning curve next to the volume curve, edited in the Piano Roll's Note Panning mode (Shift+P) and applied per audio buffer during playback. Every parameter curve has its own colour (volume orange, panning green, pitch bend in the note colour) so they can be told apart at a glance.
+- **Shared editor grid and zoom:** the Song Editor, Pattern Editor and Piano Roll can now share their editing grid and horizontal zoom. Grid and zoom are linked separately, each window can unlink and keep its own value (Link grid / Link zoom), and the shared values are remembered between sessions.
+- **Pattern Editor selection and zoom:** the Pattern Editor gained a Select mode with rubber band selection and its own zoom slider (0 fits the pattern to the window width).
+- **Continuous MIDI feedback for the volume curve:** volume changes are forwarded as throttled MIDI key pressure, so MIDI-driven instruments follow the curve after note-on too, not only through the initial velocity.
+
+### Fixed
+- **Crackle on fast per-note curves:** the note gain is now ramped across each audio buffer from its previous value to the new one instead of stepping at buffer boundaries.
+- **Automation recording in the Song Editor:** the whole recording gesture is now a single undo step for the recorded curve, a loop wrap-around keeps recording forward instead of overwriting, and points are recorded at the finest resolution regardless of the grid the Piano Roll last set.
+
+---
+
 ## [v15.8.0] - Unreleased
 
 > Live automation recording in the Song Editor, mirroring the Pattern Editor's record action.

@@ -68,6 +68,7 @@
 #include "PatternStore.h"
 #include "PianoView.h"
 #include "PositionLine.h"
+#include "SharedEditorSettings.h"
 #include "SimpleTextFloat.h"
 #include "SongEditor.h"
 #include "StepRecorderWidget.h"
@@ -346,6 +347,28 @@ PianoRoll::PianoRoll() :
 		m_quantizeModel.addItem(QString("1/%1").arg(q));
 	}
 	m_quantizeModel.setInitValue(ConfigManager::inst()->value("ui", "pianorollquantization", QString::number(m_quantizeModel.findText("1/16"))).toInt());
+
+	// Follow the shared editor grid while linked to the Song Editor.
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridTicksChanged, this, [this]() { syncQuantizeFromSharedSettings(); } );
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridLinkedChanged, this, [this]( bool linked ) { if ( linked ) { syncQuantizeFromSharedSettings(); } } );
+	connect( &m_quantizeModel, &ComboBoxModel::dataChanged, this, [this]() {
+		if ( sharedEditorSettings()->isGridLinked() && m_quantizeModel.value() > 0 )
+		{
+			sharedEditorSettings()->setGridTicks( quantization() );
+		}
+	} );
+	if ( sharedEditorSettings()->isGridLinked() ) { syncQuantizeFromSharedSettings(); }
+
+	// Follow the shared horizontal zoom while linked to the other editors.
+	connect( sharedEditorSettings(), &SharedEditorSettings::pixelsPerBarChanged, this, [this]() { syncZoomFromSharedSettings(); } );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged, this, [this]( bool linked ) { if ( linked ) { syncZoomFromSharedSettings(); } } );
+	connect( &m_zoomingModel, &ComboBoxModel::dataChanged, this, [this]() {
+		if ( sharedEditorSettings()->isZoomLinked() )
+		{
+			sharedEditorSettings()->setPixelsPerBar( m_ppb );
+		}
+	} );
+	if ( sharedEditorSettings()->isZoomLinked() ) { syncZoomFromSharedSettings(); }
 
 	connect( &m_quantizeModel, SIGNAL(dataChanged()),
 					this, SLOT(quantizeChanged()));
@@ -1149,33 +1172,101 @@ void PianoRoll::drawNoteRect( QPainter & p, int x, int y,
 
 
 
-// Number of volume units represented by one key line when drawing or
-// dragging the per-note volume curve.
+// Number of parameter units represented by one key line when drawing or
+// dragging the per-note curves.
 static constexpr int VolumePerKeyLine = 10;
+static constexpr int PanningPerKeyLine = 10;
 
 //! Converts a stored per-note parameter value into vertical key lines.
 static float parameterValueToKeyLines( Note::ParameterType paramType, float value )
 {
-	return paramType == Note::ParameterType::Volume
-		? ( value - DefaultVolume ) / VolumePerKeyLine
-		: value;
+	switch ( paramType )
+	{
+	case Note::ParameterType::Volume:
+		return ( value - DefaultVolume ) / VolumePerKeyLine;
+	case Note::ParameterType::Panning:
+		return value / PanningPerKeyLine;
+	case Note::ParameterType::Detuning:
+	default:
+		return value;
+	}
 }
 
 //! Converts vertical key lines into a per-note parameter value.
 static float keyLinesToParameterValue( Note::ParameterType paramType, float keyLines )
 {
-	return paramType == Note::ParameterType::Volume
-		? std::clamp( DefaultVolume + keyLines * VolumePerKeyLine,
-			static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) )
-		: keyLines;
+	switch ( paramType )
+	{
+	case Note::ParameterType::Volume:
+		return std::clamp( DefaultVolume + keyLines * VolumePerKeyLine,
+			static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) );
+	case Note::ParameterType::Panning:
+		return std::clamp( keyLines * PanningPerKeyLine,
+			static_cast<float>( PanningLeft ), static_cast<float>( PanningRight ) );
+	case Note::ParameterType::Detuning:
+	default:
+		return keyLines;
+	}
+}
+
+//! Whether \a mode draws/edits a per-note parameter curve.
+static bool isParameterEditMode( PianoRoll::EditMode mode )
+{
+	return mode == PianoRoll::EditMode::Detuning
+		|| mode == PianoRoll::EditMode::Volume
+		|| mode == PianoRoll::EditMode::Panning;
+}
+
+//! The curve edited in \a mode (only meaningful for parameter edit modes).
+static Note::ParameterType parameterTypeForMode( PianoRoll::EditMode mode )
+{
+	switch ( mode )
+	{
+	case PianoRoll::EditMode::Volume:
+		return Note::ParameterType::Volume;
+	case PianoRoll::EditMode::Panning:
+		return Note::ParameterType::Panning;
+	default:
+		return Note::ParameterType::Detuning;
+	}
+}
+
+//! The edit mode that edits \a paramType.
+static PianoRoll::EditMode editModeForParameter( Note::ParameterType paramType )
+{
+	switch ( paramType )
+	{
+	case Note::ParameterType::Volume:
+		return PianoRoll::EditMode::Volume;
+	case Note::ParameterType::Panning:
+		return PianoRoll::EditMode::Panning;
+	default:
+		return PianoRoll::EditMode::Detuning;
+	}
+}
+
+//! Each parameter curve gets its own colour so they can be told apart.
+static QColor parameterCurveColor( Note::ParameterType paramType, const QColor& noteColor )
+{
+	switch ( paramType )
+	{
+	case Note::ParameterType::Volume:
+		return QColor( 255, 165, 60 );
+	case Note::ParameterType::Panning:
+		return QColor( 80, 210, 130 );
+	case Note::ParameterType::Detuning:
+	default:
+		return noteColor;
+	}
 }
 
 void PianoRoll::drawParameterInfo( QPainter & _p, const Note * _n, int _x,
 								int _y, Note::ParameterType paramType ) const
 {
 	int middle_y = _y + m_keyLineHeight / 2;
-	_p.setBrush(QBrush(m_noteColor));
-	_p.setPen(m_noteColor);
+	const QColor curveColor = parameterCurveColor( paramType, m_noteColor );
+	_p.setBrush(QBrush(curveColor));
+	_p.setPen(curveColor);
 	_p.setClipRect(
 		m_whiteKeyWidth,
 		PR_TOP_MARGIN,
@@ -1260,7 +1351,7 @@ void PianoRoll::drawParameterInfo( QPainter & _p, const Note * _n, int _x,
 		old_y = cur_y;
 	}
 
-	if (m_editMode == ( paramType == Note::ParameterType::Volume ? EditMode::Volume : EditMode::Detuning ) && _n->selected())
+	if (m_editMode == editModeForParameter( paramType ) && _n->selected())
 	{
 		for (timeMap::const_iterator it = map.begin(); it != map.end(); ++it)
 		{
@@ -1860,10 +1951,9 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 		return;
 	}
 
-	if (m_editMode == EditMode::Detuning || m_editMode == EditMode::Volume)
+	if (isParameterEditMode(m_editMode))
 	{
-		const Note::ParameterType paramType = m_editMode == EditMode::Volume
-			? Note::ParameterType::Volume : Note::ParameterType::Detuning;
+		const Note::ParameterType paramType = parameterTypeForMode(m_editMode);
 
 		// Let users access automation editor with shift-click, if they want the old functionality
 		Note* clickedNote = noteUnderMouse();
@@ -2594,13 +2684,13 @@ void PianoRoll::mouseReleaseEvent( QMouseEvent * me )
 		}
 	}
 
-	if (m_editMode == EditMode::Detuning || m_editMode == EditMode::Volume)
+	if (isParameterEditMode(m_editMode))
 	{
-		applyParameterEditPos( m_editMode == EditMode::Volume ? Note::ParameterType::Volume : Note::ParameterType::Detuning );
+		applyParameterEditPos( parameterTypeForMode(m_editMode) );
 	}
-	else if (m_ctrlMode == EditMode::Detuning || m_ctrlMode == EditMode::Volume)
+	else if (isParameterEditMode(m_ctrlMode))
 	{
-		applyParameterEditPos( m_ctrlMode == EditMode::Volume ? Note::ParameterType::Volume : Note::ParameterType::Detuning );
+		applyParameterEditPos( parameterTypeForMode(m_ctrlMode) );
 	}
 
 	if( me->button() & Qt::RightButton )
@@ -2698,11 +2788,11 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 	{
 		updateKnifePos(me, false);
 	}
-	else if ((m_editMode == EditMode::Detuning || m_editMode == EditMode::Volume)
+	else if (isParameterEditMode(m_editMode)
 		&& (m_parameterEditDownLeft || m_parameterEditDownRight))
 	{
 		// Update the current dragging/adding/removal of automation nodes in the parameter curves of the selected notes.
-		updateParameterEditPos(me, m_editMode == EditMode::Volume ? Note::ParameterType::Volume : Note::ParameterType::Detuning);
+		updateParameterEditPos(me, parameterTypeForMode(m_editMode));
 	}
 	// Update Strum position if we are in strum mode
 	else if (m_editMode == EditMode::Strum && m_strumEnabled)
@@ -3954,7 +4044,8 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 			int note_width = len_ticks * m_ppb / TimePos::ticksPerBar();
 
 			int parameterLength = note_width;
-			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume } )
+			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume,
+				Note::ParameterType::Panning } )
 			{
 				AutomationClip* aClip = note->parameterCurve( paramType );
 				if ( aClip != nullptr && !aClip->getTimeMap().isEmpty() )
@@ -4030,7 +4121,8 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 						editHandleTop );
 
 			bool drewParameterInfo = false;
-			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume } )
+			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume,
+				Note::ParameterType::Panning } )
 			{
 				if( note->hasParameterInfo( paramType ) )
 				{
@@ -4195,6 +4287,7 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 				break;
 			case EditMode::Detuning:
 			case EditMode::Volume:
+			case EditMode::Panning:
 				cursor = &m_toolOpen;
 				break;
 			case EditMode::Knife:
@@ -4753,6 +4846,12 @@ void PianoRoll::setEditMode(int mode)
 			tr("Click and drag on a note or selection to edit its volume curve\nShift-click to open the note in Automation Editor"),
 			embed::getIconPixmap("master_volume"), 4000);
 	}
+	else if (static_cast<EditMode>(mode) == EditMode::Panning)
+	{
+		TextFloat::displayMessage(tr("Note Panning"),
+			tr("Click and drag on a note or selection to edit its panning curve\nShift-click to open the note in Automation Editor"),
+			embed::getIconPixmap("automation"), 4000);
+	}
 	m_ctrlMode = m_editMode = (EditMode) mode;
 }
 
@@ -5222,6 +5321,50 @@ int PianoRoll::quantization() const
 }
 
 
+void PianoRoll::syncQuantizeFromSharedSettings()
+{
+	if ( !sharedEditorSettings()->isGridLinked() ) { return; }
+
+	const int ticks = sharedEditorSettings()->gridTicks();
+	constexpr int quantizationCount = sizeof( Quantizations ) / sizeof( Quantizations[0] );
+	int bestIndex = m_quantizeModel.value();
+	int bestDiff = std::numeric_limits<int>::max();
+	for ( int i = 1; i <= static_cast<int>( m_quantizeModel.size() ) && i - 1 < quantizationCount; ++i )
+	{
+		const int diff = std::abs( DefaultTicksPerBar / Quantizations[i - 1] - ticks );
+		if ( diff < bestDiff ) { bestDiff = diff; bestIndex = i; }
+	}
+
+	if ( m_quantizeModel.value() != bestIndex )
+	{
+		const QSignalBlocker blocker( &m_quantizeModel );
+		m_quantizeModel.setValue( bestIndex );
+	}
+}
+
+
+void PianoRoll::syncZoomFromSharedSettings()
+{
+	if ( !sharedEditorSettings()->isZoomLinked() ) { return; }
+
+	const int ppb = sharedEditorSettings()->pixelsPerBar();
+	int bestIndex = m_zoomingModel.value();
+	int bestDiff = std::numeric_limits<int>::max();
+	for ( int i = 0; i < static_cast<int>( m_zoomLevels.size() ); ++i )
+	{
+		const int diff = std::abs( static_cast<int>( m_zoomLevels[i] * DEFAULT_PR_PPB ) - ppb );
+		if ( diff < bestDiff ) { bestDiff = diff; bestIndex = i; }
+	}
+
+	if ( m_zoomingModel.value() != bestIndex )
+	{
+		const QSignalBlocker blocker( &m_zoomingModel );
+		m_zoomingModel.setValue( bestIndex );
+		zoomingChanged();
+	}
+}
+
+
 void PianoRoll::quantizeNotes(QuantizeAction mode)
 {
 	if( ! hasValidMidiClip() )
@@ -5421,6 +5564,7 @@ PianoRollWindow::PianoRollWindow() :
 	QAction* selectAction = editModeGroup->addAction( embed::getIconPixmap( "edit_select" ), tr( "Select mode (Shift+S)" ) );
 	QAction* pitchBendAction = editModeGroup->addAction( embed::getIconPixmap( "automation" ), tr("Pitch Bend mode (Shift+T)" ) );
 	QAction* noteVolumeAction = editModeGroup->addAction( embed::getIconPixmap( "master_volume" ), tr("Note Volume mode (Shift+V)" ) );
+	QAction* notePanningAction = editModeGroup->addAction( embed::getIconPixmap( "automation" ), tr("Note Panning mode (Shift+P)" ) );
 
 	drawAction->setChecked( true );
 
@@ -5429,6 +5573,7 @@ PianoRollWindow::PianoRollWindow() :
 	selectAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_S));
 	pitchBendAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_T));
 	noteVolumeAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_V));
+	notePanningAction->setShortcut(keySequence(Qt::SHIFT, Qt::Key_P));
 
 	connect( editModeGroup, SIGNAL(triggered(int)), m_editor, SLOT(setEditMode(int)));
 
@@ -5455,6 +5600,7 @@ PianoRollWindow::PianoRollWindow() :
 	notesActionsToolBar->addAction( selectAction );
 	notesActionsToolBar->addAction( pitchBendAction );
 	notesActionsToolBar->addAction( noteVolumeAction );
+	notesActionsToolBar->addAction( notePanningAction );
 	notesActionsToolBar->addSeparator();
 	notesActionsToolBar->addWidget(quantizeButton);
 
@@ -5685,6 +5831,20 @@ PianoRollWindow::PianoRollWindow() :
 	quantize_widget->setLayout(quantize_hbox);
 	zoomAndNotesToolBar->addSeparator();
 	zoomAndNotesToolBar->addWidget(quantize_widget);
+
+	auto linkGridAction = zoomAndNotesToolBar->addAction( tr( "Link grid" ) );
+	linkGridAction->setCheckable( true );
+	linkGridAction->setChecked( sharedEditorSettings()->isGridLinked() );
+	linkGridAction->setToolTip( tr( "Use the same grid as the Song Editor.\nUncheck to set this window's grid separately." ) );
+	connect( linkGridAction, &QAction::toggled, sharedEditorSettings(), &SharedEditorSettings::setGridLinked );
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridLinkedChanged, linkGridAction, &QAction::setChecked );
+
+	auto linkZoomAction = zoomAndNotesToolBar->addAction( tr( "Link zoom" ) );
+	linkZoomAction->setCheckable( true );
+	linkZoomAction->setChecked( sharedEditorSettings()->isZoomLinked() );
+	linkZoomAction->setToolTip( tr( "Use the same horizontal zoom as the Song and Pattern editors.\nUncheck to zoom this window separately." ) );
+	connect( linkZoomAction, &QAction::toggled, sharedEditorSettings(), &SharedEditorSettings::setZoomLinked );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged, linkZoomAction, &QAction::setChecked );
 
 	auto note_widget = new QWidget();
 	auto note_hbox = new QHBoxLayout();

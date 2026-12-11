@@ -300,6 +300,10 @@ void AutomatableModel::setIsBeingManipulated(const bool b)
 	{
 		Engine::patternStore()->endLiveAutomation(this);
 	}
+	if (!b && Engine::getSong())
+	{
+		Engine::getSong()->endLiveAutomation(this);
+	}
 }
 
 
