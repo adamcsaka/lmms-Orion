@@ -209,7 +209,11 @@ jobs:
       - name: Stage Flatpak sources
         run: |
           APPDIR_TGZ=$(find linux-artifacts -name "LMMS-Orion-linux-x86_64-portable.tar.gz" | head -1)
-          if [ -z "$APPDIR_TGZ" ]; then echo "appdir tarball not found in artifact"; find linux-artifacts -maxdepth 4 -type f | head -30; exit 1; fi
+          if [ -z "$APPDIR_TGZ" ]; then
+            echo "appdir tarball not found in artifact"
+            find linux-artifacts -maxdepth 4 -type f | head -30
+            exit 1
+          fi
           echo "Using appdir tarball: $APPDIR_TGZ"
           mkdir -p flatpak-work/appdir flatpak-work/packaging
           tar -xzf "$APPDIR_TGZ" -C flatpak-work/appdir
