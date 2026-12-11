@@ -141,6 +141,10 @@ private:
 	JoIdMap m_joIDs;
 	std::set<jo_id_t> m_unregisteredIds;
 	std::optional<PendingTrackDeletion> m_pendingTrackDeletion;
+	//! True while the detached track kept for undo is being destroyed. Its
+	//! destructor changes model values, which must not journal or re-enter
+	//! the pending deletion.
+	bool m_clearingPendingTrackDeletion = false;
 
 	CheckPointStack m_undoCheckPoints;
 	CheckPointStack m_redoCheckPoints;

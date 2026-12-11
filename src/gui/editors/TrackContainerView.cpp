@@ -304,7 +304,18 @@ TrackView * TrackContainerView::createTrackView( Track * _t )
 
 void TrackContainerView::deleteTrackView( TrackView * _tv )
 {
+	if( _tv == nullptr )
+	{
+		return;
+	}
+
 	Track * t = _tv->getTrack();
+	if( t == nullptr )
+	{
+		removeTrackView( _tv );
+		delete _tv;
+		return;
+	}
 
 	int index = -1;
 	const TrackContainer::TrackList& tracks = m_tc->tracks();

@@ -122,21 +122,27 @@ bool ProjectJournal::canRedo() const
 
 void ProjectJournal::addJournalCheckPoint( JournallingObject *jo )
 {
-	if( isJournalling() )
+	// Destroying a detached track changes model values (e.g. MidiPort clears
+	// its readable/writable models). Those changes must not be journalled:
+	// the objects are being torn down and re-entering the pending deletion
+	// used to delete the same track twice.
+	if( !isJournalling() || m_clearingPendingTrackDeletion )
 	{
-		// A newer undoable action makes an older pending track deletion
-		// impossible to undo in order: drop it for good.
-		clearPendingTrackDeletion();
-		m_redoCheckPoints.clear();
+		return;
+	}
 
-		DataFile dataFile( DataFile::Type::JournalData );
-		jo->saveState( dataFile, dataFile.content() );
+	// A newer undoable action makes an older pending track deletion
+	// impossible to undo in order: drop it for good.
+	clearPendingTrackDeletion();
+	m_redoCheckPoints.clear();
 
-		m_undoCheckPoints.push( CheckPoint( jo->id(), dataFile ) );
-		if( m_undoCheckPoints.size() > MAX_UNDO_STATES )
-		{
-			m_undoCheckPoints.remove( 0, m_undoCheckPoints.size() - MAX_UNDO_STATES );
-		}
+	DataFile dataFile( DataFile::Type::JournalData );
+	jo->saveState( dataFile, dataFile.content() );
+
+	m_undoCheckPoints.push( CheckPoint( jo->id(), dataFile ) );
+	if( m_undoCheckPoints.size() > MAX_UNDO_STATES )
+	{
+		m_undoCheckPoints.remove( 0, m_undoCheckPoints.size() - MAX_UNDO_STATES );
 	}
 }
 
@@ -173,11 +179,27 @@ bool ProjectJournal::undoPendingTrackDeletion()
 
 void ProjectJournal::clearPendingTrackDeletion()
 {
-	if ( m_pendingTrackDeletion && m_pendingTrackDeletion->track.data() )
+	if( !m_pendingTrackDeletion )
 	{
-		delete m_pendingTrackDeletion->track.data();
+		return;
 	}
+
+	// Reset the pending entry before deleting the track. The destructor can
+	// change model values and call back into the journal; the re-entrant call
+	// must not see (and delete) the same track again.
+	const PendingTrackDeletion pending = *m_pendingTrackDeletion;
 	m_pendingTrackDeletion.reset();
+
+	Track* track = pending.track.data();
+	if( !track )
+	{
+		return;
+	}
+
+	const bool wasClearing = m_clearingPendingTrackDeletion;
+	m_clearingPendingTrackDeletion = true;
+	delete track;
+	m_clearingPendingTrackDeletion = wasClearing;
 }
 
 

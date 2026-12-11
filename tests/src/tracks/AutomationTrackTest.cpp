@@ -37,6 +37,7 @@
 #include "PatternClip.h"
 #include "PatternTrack.h"
 #include "PatternStore.h"
+#include "ProjectJournal.h"
 
 #include "Engine.h"
 #include "Song.h"
@@ -297,6 +298,31 @@ private slots:
 		QCOMPARE(song->automatedValuesAt(0)[&model], 0.0f);
 		QCOMPARE(song->automatedValuesAt(5)[&model], 0.5f);
 		QCOMPARE(song->automatedValuesAt(TimePos::ticksPerBar() + 5)[&model], 0.5f);
+	}
+
+	void testPendingTrackDeletionReentrancy()
+	{
+		using namespace lmms;
+
+		auto song = Engine::getSong();
+		auto journal = Engine::projectJournal();
+		QVERIFY(journal != nullptr);
+
+		// The track must be heap allocated: the journal owns it until another
+		// undoable action drops the pending deletion.
+		auto* track = new InstrumentTrack(song);
+
+		const bool wasJournalling = journal->isJournalling();
+		journal->setJournalling(true);
+		journal->setPendingTrackDeletion(song, track, 0);
+
+		// Destroying the track resets MidiPort's readable/writable models.
+		// Those model changes ask the journal for a checkpoint while the track
+		// is being deleted. The journal must not delete the same track again.
+		journal->clearPendingTrackDeletion();
+
+		QVERIFY(!journal->hasPendingTrackDeletion());
+		journal->setJournalling(wasJournalling);
 	}
 
 	void testGlobalAutomation()

@@ -823,10 +823,28 @@ int main( int argc, char * * argv )
 		srand( getpid() + time( 0 ) );
 
 		// recover a file?
-		QString recoveryFile = ConfigManager::inst()->recoveryFile();
+		const QString recoveryFile = ConfigManager::inst()->recoveryFile();
+		const QString recoveryTempFile = recoveryFile + ".new";
+		const QString recoveryBackupFile = recoveryFile + ".bak";
 
-		bool recoveryFilePresent = QFileInfo( recoveryFile ).exists() &&
-				QFileInfo( recoveryFile ).isFile();
+		// A crash can happen while an autosave is being committed. In that
+		// window recover.mmp is temporarily missing, but the freshly written
+		// .new file (or, failing that, the previous .bak) is still complete.
+		QString recoverySource;
+		if( QFileInfo( recoveryFile ).isFile() )
+		{
+			recoverySource = recoveryFile;
+		}
+		else if( QFileInfo( recoveryTempFile ).isFile() )
+		{
+			recoverySource = recoveryTempFile;
+		}
+		else if( QFileInfo( recoveryBackupFile ).isFile() )
+		{
+			recoverySource = recoveryBackupFile;
+		}
+		const bool recoveryFilePresent = !recoverySource.isEmpty();
+		bool loadingRecovery = false;
 		bool autoSaveEnabled =
 			ConfigManager::inst()->value( "ui", "enableautosave" ).toInt();
 		if( recoveryFilePresent )
@@ -845,6 +863,10 @@ int main( int argc, char * * argv )
 				"    <td><b>%4</b></td>"
 				"    <td>%5</td>"
 				"  </tr>"
+				"  <tr>"
+				"    <td><b>%6</b></td>"
+				"    <td>%7</td>"
+				"  </tr>"
 				"</table>"
 				"</html>" ).arg(
 				MainWindow::tr( "There is a recovery file present. "
@@ -857,8 +879,10 @@ int main( int argc, char * * argv )
 					"multiple instances of LMMS when you do this." ),
 				MainWindow::tr( "Discard" ),
 				MainWindow::tr( "Launch a default session and delete "
-					"the restored files. This is not reversible." )
-							) );
+					"the restored files. This is not reversible." ),
+				MainWindow::tr( "Saved" ),
+				QLocale().toString( QFileInfo( recoverySource ).lastModified(),
+					QLocale::ShortFormat ) ) );
 
 			mb.setIcon( QMessageBox::Warning );
 			mb.setWindowIcon( embed::getIconPixmap( "icon_small" ) );
@@ -887,7 +911,19 @@ int main( int argc, char * * argv )
 			}
 			else if( mb.clickedButton() == recover ) // Recover
 			{
-				fileToLoad = recoveryFile;
+				// A fallback file is used when the crash interrupted the
+				// final step of an autosave. Promote it to recover.mmp so the
+				// rest of the recovery flow and the next autosave treat it as
+				// the current recovery file.
+				if( recoverySource != recoveryFile )
+				{
+					QFile::remove( recoveryFile );
+					QFile::copy( recoverySource, recoveryFile );
+				}
+				fileToLoad = QFileInfo( recoveryFile ).isFile()
+					? recoveryFile
+					: recoverySource;
+				loadingRecovery = true;
 				getGUI()->mainWindow()->setSession( MainWindow::SessionState::Recover );
 			}
 			else // Exit
@@ -914,7 +950,7 @@ int main( int argc, char * * argv )
 
 		if( !fileToLoad.isEmpty() )
 		{
-			if( fileToLoad == recoveryFile )
+			if( loadingRecovery )
 			{
 				Engine::getSong()->createNewProjectFromTemplate( fileToLoad );
 			}
@@ -958,12 +994,12 @@ int main( int argc, char * * argv )
 			Engine::getSong()->createNewProject();
 		}
 
-		// Finally we start the auto save timer and also trigger the
-		// autosave one time as recover.mmp is a signal to possible other
-		// instances of LMMS.
+		// Finally we start the auto save timer. Write the recovery file
+		// immediately as well: recover.mmp is a signal to possible other
+		// instances of LMMS and it protects the first minutes of a session.
 		if( autoSaveEnabled )
 		{
-			gui::getGUI()->mainWindow()->autoSaveTimerReset();
+			gui::getGUI()->mainWindow()->autoSave();
 		}
 	}
 

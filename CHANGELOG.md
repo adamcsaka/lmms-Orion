@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.0.0] - Unreleased
+
+> Stability-first milestone. The v15.9 undoable track deletion could delete the same track twice and take the whole application down with it; deleting an instrument track (e.g. a Slicer) while playing triggered exactly that. Autosave is now a real crash-safety net and project recovery also works from the backup/temp files left behind by an interrupted save.
+
+### Fixed
+- **Crash when deleting a track (v15.9 regression):** `ProjectJournal::clearPendingTrackDeletion()` destroyed the detached track while the pending deletion was still registered. The track's own destructor changes model values (`MidiPort` clears its readable/writable models), which requested a new journal checkpoint, which called `clearPendingTrackDeletion()` again — deleting the same track a second time. The second destructor ran on freed memory and the track's instrument call ended in an access violation at address `0x0` (crash dump `0xC0000005`, `ExceptionInformation [0x8, 0x0]`). The pending entry is now reset **before** the track is deleted and a re-entrancy flag suppresses journalling while the detached track is being torn down.
+- **Double-free proofing for instruments:** `InstrumentTrack::~InstrumentTrack()` clears `m_instrument` before deleting it, so even an unexpected second destruction can no longer free the same plugin instance twice.
+- **Recovery file missing after a crash:** an autosave interrupted between the backup rename and the final rename left only `recover.mmp.bak`. Startup now looks for `recover.mmp`, then `recover.mmp.new`, then `recover.mmp.bak`, promotes the newest complete file and offers it for recovery; the prompt also shows the recovery file's timestamp.
+- **No recovery after a crash during playback:** autosave used to be skipped entirely while the transport was rolling unless "Allow autosave while playing" was enabled. A session that crashed after hours of playback therefore had no current `recover.mmp` at all. Autosave now always runs: with the option enabled it keeps the configured interval, with the option disabled it still saves every five minutes during playback (or at the configured interval if that is longer).
+- **Recovery file was not written at startup:** the startup code only started the autosave timer although its comment promised an immediate save. The recovery file is now written as soon as the project is loaded, so even a crash in the first minutes of a session is recoverable.
+- **Stale recovery files after a clean exit:** a clean exit removed only `recover.mmp`, leaving `.bak`/`.new` behind. All three are now removed, and cleanup also runs when autosave was disabled in the meantime.
+- **Fail-safe guards:** `TrackContainerView::deleteTrackView()` now tolerates a null track view/track instead of dereferencing it.
+
+### Changed
+- **Autosave is unconditional:** "Allow autosave while playing" now only controls the cadence (normal interval vs. five-minute safety interval). Autosave can no longer stop completely, because losing a few minutes is always better than losing the whole session.
+
+---
+
 ## [v15.9.0] - Unreleased
 
 ### Added

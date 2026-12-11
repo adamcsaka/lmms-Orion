@@ -1293,13 +1293,10 @@ void MainWindow::closeEvent( QCloseEvent * _ce )
 {
 	if( mayChangeProject(true) )
 	{
-		// delete recovery file
-		if( ConfigManager::inst()->
-				value( "ui", "enableautosave" ).toInt() )
-		{
-			sessionCleanup();
-			_ce->accept();
-		}
+		// delete recovery files on every clean exit, also when autosave was
+		// disabled in the meantime
+		sessionCleanup();
+		_ce->accept();
 	}
 	else
 	{
@@ -1312,8 +1309,12 @@ void MainWindow::closeEvent( QCloseEvent * _ce )
 
 void MainWindow::sessionCleanup()
 {
-	// delete recover session files
-	QFile::remove( ConfigManager::inst()->recoveryFile() );
+	// delete recover session files, including the backup and the temp file
+	// left behind by an interrupted save
+	const QString recoveryFile = ConfigManager::inst()->recoveryFile();
+	QFile::remove( recoveryFile );
+	QFile::remove( recoveryFile + ".bak" );
+	QFile::remove( recoveryFile + ".new" );
 	setSession( SessionState::Normal );
 }
 
@@ -1471,24 +1472,42 @@ void MainWindow::browseHelp()
 
 void MainWindow::autoSave()
 {
-	if( !Engine::getSong()->isExporting() &&
-		!Engine::getSong()->isLoadingProject() &&
-		!RemotePluginBase::isMainThreadWaiting() &&
-		!QApplication::mouseButtons() &&
-		( ConfigManager::inst()->value( "ui",
-				"enablerunningautosave" ).toInt() ||
-			! Engine::getSong()->isPlaying() ) )
-	{
-		Engine::getSong()->saveProjectFile(ConfigManager::inst()->recoveryFile());
-		autoSaveTimerReset();  // Reset timer
-	}
-	else
+	const bool blocked =
+		Engine::getSong()->isExporting() ||
+		Engine::getSong()->isLoadingProject() ||
+		RemotePluginBase::isMainThreadWaiting() ||
+		QApplication::mouseButtons();
+
+	if( blocked )
 	{
 		// try again in 10 seconds
 		if( getAutoSaveTimerInterval() != m_autoSaveShortTime )
 		{
 			autoSaveTimerReset( m_autoSaveShortTime );
 		}
+		return;
+	}
+
+	Engine::getSong()->saveProjectFile( ConfigManager::inst()->recoveryFile() );
+
+	// Autosave is a crash-safety net and must never stop completely while
+	// playing. If the user disallowed the frequent autosave during playback,
+	// keep saving at a slower cadence instead of not at all. Losing at most a
+	// few minutes of work is always better than losing the whole session.
+	const bool playing = Engine::getSong()->isPlaying();
+	const bool allowWhilePlaying = ConfigManager::inst()
+		->value( "ui", "enablerunningautosave", "1" ).toInt();
+	const int configuredInterval = ConfigManager::inst()
+		->value( "ui", "saveinterval" ).toInt() * 60 * 1000;
+	constexpr int playbackSafetyInterval = 5 * 60 * 1000;
+
+	if( playing && !allowWhilePlaying )
+	{
+		autoSaveTimerReset( qMax( configuredInterval, playbackSafetyInterval ) );
+	}
+	else
+	{
+		autoSaveTimerReset();  // Reset timer
 	}
 }
 

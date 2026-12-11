@@ -213,8 +213,15 @@ InstrumentTrack::~InstrumentTrack()
 	// kill all running notes and the iph
 	silenceAllNotes( true );
 
-	// now we're save deleting the instrument
-	if( m_instrument ) delete m_instrument;
+	// now we're safe deleting the instrument. Clear the pointer first: if a
+	// bug ever destroys the track twice, the second pass must not free the
+	// same instrument again (the resulting invalid virtual call killed v15.9).
+	if( m_instrument )
+	{
+		Instrument* instrument = m_instrument;
+		m_instrument = nullptr;
+		delete instrument;
+	}
 }
 
 
