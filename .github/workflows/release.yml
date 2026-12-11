@@ -106,12 +106,29 @@ jobs:
           Compress-Archive -Path build\portable\* -DestinationPath "build\$zipName"
           cmake --build build --target package || true
 
+      - name: Package full source (with submodules, without Zyn and Carla)
+        shell: bash
+        run: |
+          mkdir -p full-source
+          git archive HEAD | tar -x -C full-source
+          git submodule foreach --quiet '
+            case "$displaypath" in
+              plugins/ZynAddSubFx/zynaddsubfx|plugins/CarlaBase/carla) ;;
+              *)
+                mkdir -p "$toplevel/full-source/$displaypath"
+                git archive HEAD | tar -x -C "$toplevel/full-source/$displaypath"
+                ;;
+            esac
+          '
+          tar -czf build/LMMS-Orion-full-source.tar.gz -C full-source .
+
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-release
           path: |
             build/LMMS-Orion-win64-portable.zip
+            build/LMMS-Orion-full-source.tar.gz
             build/lmms-*.exe
 
   linux:
