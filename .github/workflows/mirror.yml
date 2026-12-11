@@ -22,12 +22,14 @@ jobs:
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
         run: |
           if [ -n "$GITLAB_TOKEN" ]; then
-            git push "https://oauth2:${GITLAB_TOKEN}@gitlab.com/adamcsaka/orioni-lmms.git" HEAD:master --tags
+            git push "https://oauth2:${GITLAB_TOKEN}@gitlab.com/adamcsaka/orioni-lmms.git" HEAD:master --tags \
+              || echo "GitLab mirror push failed (check GITLAB_TOKEN)"
           else
             echo "GITLAB_TOKEN is not set - skipping GitLab"
           fi
           if [ -n "$CODEBERG_TOKEN" ]; then
-            git push "https://adamcsaka:${CODEBERG_TOKEN}@codeberg.org/adamcsaka/orioni-lmms.git" HEAD:master --tags
+            git push "https://adamcsaka:${CODEBERG_TOKEN}@codeberg.org/adamcsaka/orioni-lmms.git" HEAD:master --tags \
+              || echo "Codeberg mirror push failed (check CODEBERG_TOKEN)"
           else
             echo "CODEBERG_TOKEN is not set - skipping Codeberg"
           fi
