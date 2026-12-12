@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Remaining audio-thread locks are documented:** `AutomationClip::m_clipMutex` has an explicit locking discipline (bounded in-memory operations only, never I/O/repaint/waits), `MixerChannel::m_lock` is documented as audio-thread-only and therefore uncontended, and `PlayHandle::lock()` documents that its sub-note critical sections are short and that the GUI only takes it inside `requestChangeInModel()`.
 - **The MIDI note mutex is gone from the audio thread:** `InstrumentTrack` keeps its running-note counts in atomic integers, `Piano`'s pressed-key states are atomic, and `silenceAllNotes` resets the bookkeeping inside the documented `AudioEngine::requestChangeInModel()` safe point instead of taking a mutex per MIDI event.
 - **Control Surface does not list itself:** widgets inside the panel are no longer registered as shortcut targets, so the copies do not duplicate every entry.
+- **Project DOM is released right after loading:** the parsed project tree used to stay alive through the post-load UI work. On the `unfa-Spoken` demo the measured peak render RSS dropped from 251,8 MB to 231,0 MB (the steady-state 152,5 MB is unchanged project data; no leak was found).
 
 ### Removed
 - **Carla and ZynAddSubFX are gone completely:** plugin sources, submodules, CMake options and checks, plugin-list entries, deploy references, macOS/Linux packaging hooks and the FLTK dependency are removed. A startup smoke test confirms that no Carla/Zyn library is loaded any more.

@@ -1433,6 +1433,13 @@ void Song::loadProject( const QString & fileName )
 	gui::controlShortcuts()->loadProjectData(
 		dataFile.head().attribute( "ctrlshortcuts", "" ) );
 
+	// The parsed project tree is no longer needed. Release it before the
+	// post-load UI work, otherwise the whole DOM overlaps in memory with the
+	// views that projectLoaded() creates. tclist still references the old
+	// document, so drop it first.
+	tclist = QDomNodeList();
+	dataFile = DataFile( DataFile::Type::Unknown );
+
 	emit projectLoaded();
 
 	if( isCancelled() )
