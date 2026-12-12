@@ -59,7 +59,8 @@ private slots:
 
 private:
 	void init( const QString& targetId, const QString& label,
-		float minValue, float maxValue, const ControlShortcuts::Binding* existing );
+		float minValue, float maxValue, const ControlShortcuts::Binding* existing,
+		bool activatesWidget );
 	void rebuildValueRows();
 	void accept() override;
 
@@ -68,6 +69,9 @@ private:
 	float m_minValue = 0.0f;
 	float m_maxValue = 0.0f;
 	bool m_hadExisting = false;
+	//! The target has no model: the shortcut presses the button instead of
+	//! cycling through step values.
+	bool m_activatesWidget = false;
 	//! Live control when the dialog was opened from the widget itself.
 	//! Saving goes through setBinding() so the target registry is
 	//! refreshed under the widget's current path id.

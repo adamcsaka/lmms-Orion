@@ -23,12 +23,10 @@ on:
 permissions:
   contents: write
 
-# Plugins excluded from release builds (match deploy-v9.ps1 packaging) via
-# LMMS_PLUGIN_EXCLUDE - the build otherwise compiles the full LMMS_PLUGIN_LIST
-# so no plugin can be accidentally dropped from release artifacts:
-#   CarlaBase/CarlaPatchbay/CarlaRack - unreliable on Windows targets
+# Plugins excluded from release builds via LMMS_PLUGIN_EXCLUDE - the build
+# otherwise compiles the full LMMS_PLUGIN_LIST so no plugin can be
+# accidentally dropped from release artifacts:
 #   Vestige - VST2-only bridge, superseded by ModularSynth
-#   ZynAddSubFX - randomizer crashes
 
 jobs:
   windows:
@@ -89,8 +87,7 @@ jobs:
             --toolchain C:/vcpkg/scripts/buildsystems/vcpkg.cmake `
             -DCMAKE_BUILD_TYPE=RelWithDebInfo `
             -DTARGET_UARCH=official `
-            -DWANT_QT6=ON `
-            -DLMMS_PLUGIN_EXCLUDE="CarlaBase CarlaPatchbay CarlaRack Vestige ZynAddSubFx" `
+            -DLMMS_PLUGIN_EXCLUDE="Vestige" `
             -DUSE_COMPILE_CACHE=ON `
             -DUSE_WERROR=OFF `
             -DVCPKG_TARGET_TRIPLET="x64-windows" `
@@ -106,19 +103,14 @@ jobs:
           Compress-Archive -Path build\portable\* -DestinationPath "build\$zipName"
           cmake --build build --target package || true
 
-      - name: Package full source (with submodules, without Zyn and Carla)
+      - name: Package full source (with submodules)
         shell: bash
         run: |
           mkdir -p full-source
           git archive HEAD | tar -x -C full-source
           git submodule foreach --quiet '
-            case "$displaypath" in
-              plugins/ZynAddSubFx/zynaddsubfx|plugins/CarlaBase/carla) ;;
-              *)
-                mkdir -p "$toplevel/full-source/$displaypath"
-                git archive HEAD | tar -x -C "$toplevel/full-source/$displaypath"
-                ;;
-            esac
+            mkdir -p "$toplevel/full-source/$displaypath"
+            git archive HEAD | tar -x -C "$toplevel/full-source/$displaypath"
           '
           tar -czf build/LMMS-Orion-full-source.tar.gz -C full-source .
 
@@ -150,7 +142,7 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends \
             $(xargs < .github/workflows/deps-ubuntu-24.04-gcc.txt) \
-            extra-cmake-modules ninja-build libfltk1.3-dev || true
+            extra-cmake-modules ninja-build || true
           # Qt6 is required (WANT_QT6=ON); install it separately so a missing
           # package fails loudly instead of being masked by the || true above.
           sudo apt-get install -y --no-install-recommends \
@@ -161,8 +153,7 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DTARGET_UARCH=official \
-            -DWANT_QT6=ON \
-            -DLMMS_PLUGIN_EXCLUDE="CarlaBase CarlaPatchbay CarlaRack Vestige ZynAddSubFx" \
+            -DLMMS_PLUGIN_EXCLUDE="Vestige" \
             -DUSE_WERROR=OFF \
             -DWANT_DEBUG_CPACK=ON
 

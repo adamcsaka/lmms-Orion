@@ -7,6 +7,7 @@ SET(LMMS_SRCS
 	gui/ControlLayout.cpp
 	gui/AppShortcuts.cpp
 	gui/ControlShortcuts.cpp
+	gui/ControlSurfaceDock.cpp
 	gui/ControllerDialog.cpp
 	gui/ControllerRackView.cpp
 	gui/ControllerView.cpp
@@ -83,7 +84,7 @@ SET(LMMS_SRCS
 	gui/modals/AboutDialog.cpp
 	gui/modals/ColorChooser.cpp
 	gui/modals/ControlShortcutDialog.cpp
-	gui/modals/ControlSurfaceDialog.cpp
+	gui/modals/DiagnosticsDialog.cpp
 	gui/modals/ShortcutsDialog.cpp
 	gui/modals/ElementStyleDialog.cpp
 	gui/modals/ControllerConnectionDialog.cpp

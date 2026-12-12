@@ -22,6 +22,7 @@
 
 #include "AppShortcuts.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QKeySequence>
@@ -29,12 +30,52 @@
 #include <QShortcut>
 #include <QWidget>
 
+#include <type_traits>
+
 #include "ConfigManager.h"
 #include "ControlShortcuts.h"
 
 
 namespace lmms::gui
 {
+
+namespace
+{
+
+//! Every object of type T that can own a shortcut, including those inside
+//! top-level windows. Top-level widgets are NOT children of qApp, so
+//! qApp->findChildren() alone misses almost every shortcut in the app.
+template<typename T>
+QList<T*> allShortcutObjects()
+{
+	QList<T*> out;
+	QSet<T*> seen;
+	const auto add = [&]( T* obj ) {
+		if( obj != nullptr && !seen.contains( obj ) )
+		{
+			seen.insert( obj );
+			out.append( obj );
+		}
+	};
+
+	for( QWidget* top : QApplication::topLevelWidgets() )
+	{
+		if( auto* self = qobject_cast<T*>( top ) ) { add( self ); }
+		for( T* obj : top->findChildren<T*>() ) { add( obj ); }
+	}
+	if constexpr( std::is_same_v<T, QAction> )
+	{
+		// actions added to a widget are not necessarily its children
+		for( QWidget* w : QApplication::allWidgets() )
+		{
+			for( QAction* action : w->actions() ) { add( action ); }
+		}
+	}
+	for( T* obj : qApp->findChildren<T*>() ) { add( obj ); }
+	return out;
+}
+
+} // namespace
 
 
 const QString AppShortcuts::kDisabled = QStringLiteral( "None" );
@@ -92,6 +133,20 @@ static QString widgetPathId( QWidget* w )
 }
 
 
+//! Window titles from the top-level window down to the widget, so equal
+//! command names in different editors can be told apart in the list.
+static QString widgetContextPath( QWidget* w )
+{
+	QStringList parts;
+	for( QWidget* cur = w; cur != nullptr; cur = cur->parentWidget() )
+	{
+		const QString title = cur->windowTitle().trimmed();
+		if( !title.isEmpty() && !parts.contains( title ) ) { parts.prepend( title ); }
+	}
+	return parts.join( QStringLiteral( " / " ) );
+}
+
+
 AppShortcuts::Entry AppShortcuts::makeEntry( QAction* action,
 	QSet<QString>& usedIds ) const
 {
@@ -118,11 +173,7 @@ AppShortcuts::Entry AppShortcuts::makeEntry( QAction* action,
 	e.title = cleanActionText( action->text() );
 	if( e.title.isEmpty() ) { e.title = action->objectName(); }
 
-	if( auto* pw = action->parentWidget() )
-	{
-		while( pw->parentWidget() != nullptr ) { pw = pw->parentWidget(); }
-		e.owner = pw->windowTitle();
-	}
+	e.owner = widgetContextPath( action->parentWidget() );
 
 	const auto it = m_records.constFind( e.id );
 	if( it != m_records.constEnd() )
@@ -183,12 +234,7 @@ AppShortcuts::Entry AppShortcuts::makeEntry( QShortcut* shortcut,
 	{
 		e.title = QString::fromLatin1( sw->metaObject()->className() );
 	}
-	if( sw != nullptr )
-	{
-		QWidget* pw = sw;
-		while( pw->parentWidget() != nullptr ) { pw = pw->parentWidget(); }
-		e.owner = pw->windowTitle();
-	}
+	e.owner = widgetContextPath( sw );
 
 	const auto it = m_records.constFind( e.id );
 	if( it != m_records.constEnd() )
@@ -207,6 +253,53 @@ AppShortcuts::Entry AppShortcuts::makeEntry( QShortcut* shortcut,
 }
 
 
+AppShortcuts::Entry AppShortcuts::makeEntry( QAbstractButton* button,
+	QSet<QString>& usedIds ) const
+{
+	Entry e;
+	e.kind = QStringLiteral( "button" );
+	e.button = button;
+
+	QString base = button->objectName();
+	if( base.isEmpty() ) { base = cleanActionText( button->text() ); }
+	if( base.isEmpty() ) { base = cleanActionText( button->toolTip() ); }
+	if( base.isEmpty() ) { base = QString::fromLatin1( button->metaObject()->className() ); }
+
+	const QString path = widgetPathId( button );
+	e.id = ( path.isEmpty() ? QString() : path + QLatin1Char( '/' ) )
+		+ QStringLiteral( "button:" ) + base;
+
+	QString id = e.id;
+	for( int n = 2; usedIds.contains( id ); ++n )
+	{
+		id = e.id + QStringLiteral( "[%1]" ).arg( n );
+	}
+	usedIds.insert( id );
+	e.id = id;
+
+	e.title = cleanActionText( button->text() );
+	if( e.title.isEmpty() ) { e.title = cleanActionText( button->toolTip() ); }
+	if( e.title.isEmpty() ) { e.title = base; }
+
+	e.owner = widgetContextPath( button );
+
+	const auto it = m_records.constFind( e.id );
+	if( it != m_records.constEnd() )
+	{
+		e.defaultKey = it->first;
+		e.overrideKey = it->second;
+	}
+	else
+	{
+		e.defaultKey = button->shortcut().toString();
+	}
+
+	e.effectiveKey = e.overrideKey.isEmpty() ? e.defaultKey
+		: ( e.overrideKey == kDisabled ? QString() : e.overrideKey );
+	return e;
+}
+
+
 QList<AppShortcuts::Entry> AppShortcuts::scan()
 {
 	QList<Entry> out;
@@ -217,15 +310,22 @@ QList<AppShortcuts::Entry> AppShortcuts::scan()
 		applyTo( top );
 	}
 
-	for( auto* a : qApp->findChildren<QAction*>() )
+	for( auto* a : allShortcutObjects<QAction>() )
 	{
 		out << makeEntry( a, usedIds );
 	}
-	for( auto* sc : qApp->findChildren<QShortcut*>() )
+	for( auto* sc : allShortcutObjects<QShortcut>() )
 	{
 		// per-control value shortcuts are managed by ControlShortcuts
 		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
 		out << makeEntry( sc, usedIds );
+	}
+	for( auto* b : allShortcutObjects<QAbstractButton>() )
+	{
+		Entry e = makeEntry( b, usedIds );
+		// Buttons without a shortcut of their own would just add noise -
+		// they can be handled by the per-control shortcut system instead.
+		if( !e.defaultKey.isEmpty() || !e.overrideKey.isEmpty() ) { out << e; }
 	}
 	return out;
 }
@@ -236,7 +336,13 @@ void AppShortcuts::applyTo( QWidget* root )
 	if( root == nullptr ) { return; }
 
 	QSet<QString> usedIds;
-	for( auto* a : root->findChildren<QAction*>() )
+
+	QList<QAction*> actions = root->findChildren<QAction*>();
+	for( QAction* action : root->actions() )
+	{
+		if( !actions.contains( action ) ) { actions << action; }
+	}
+	for( auto* a : actions )
 	{
 		Entry e = makeEntry( a, usedIds );
 		// persist freshly learned defaults
@@ -250,6 +356,20 @@ void AppShortcuts::applyTo( QWidget* root )
 	{
 		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
 		Entry e = makeEntry( sc, usedIds );
+		if( !m_records.contains( e.id ) )
+		{
+			m_records.insert( e.id, { e.defaultKey, QString() } );
+		}
+		applyEntry( e );
+	}
+
+	QList<QAbstractButton*> buttons;
+	if( auto* self = qobject_cast<QAbstractButton*>( root ) ) { buttons << self; }
+	buttons << root->findChildren<QAbstractButton*>();
+	for( auto* b : buttons )
+	{
+		Entry e = makeEntry( b, usedIds );
+		if( e.defaultKey.isEmpty() && e.overrideKey.isEmpty() ) { continue; }
 		if( !m_records.contains( e.id ) )
 		{
 			m_records.insert( e.id, { e.defaultKey, QString() } );
@@ -275,6 +395,11 @@ void AppShortcuts::applyEntry( const Entry& e ) const
 		if( e.shortcutObj->key() == wantKs ) { return; }
 		e.shortcutObj->setKey( wantKs );
 	}
+	else if( e.button != nullptr )
+	{
+		if( e.button->shortcut() == wantKs ) { return; }
+		e.button->setShortcut( wantKs );
+	}
 }
 
 
@@ -292,16 +417,21 @@ AppShortcuts::Entry AppShortcuts::entryFor( const QString& id ) const
 	// top-level widget subtrees) or entries found by scan() become
 	// uneditable.
 	QSet<QString> tmp;
-	for( auto* a : qApp->findChildren<QAction*>() )
+	for( auto* a : allShortcutObjects<QAction>() )
 	{
 		Entry e = makeEntry( a, tmp );
 		if( e.id == id ) { return e; }
 	}
-	for( auto* sc : qApp->findChildren<QShortcut*>() )
+	for( auto* sc : allShortcutObjects<QShortcut>() )
 	{
 		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
 		Entry e = makeEntry( sc, tmp );
 		if( e.id == id ) { return e; }
+	}
+	for( auto* b : allShortcutObjects<QAbstractButton>() )
+	{
+		Entry e = makeEntry( b, tmp );
+		if( e.id == id && ( !e.defaultKey.isEmpty() || !e.overrideKey.isEmpty() ) ) { return e; }
 	}
 	return Entry{};
 }
@@ -329,6 +459,27 @@ bool AppShortcuts::setOverride( const QString& id, const QString& keySequence )
 }
 
 
+void AppShortcuts::resetAllOverrides()
+{
+	bool changed = false;
+	for( auto it = m_records.begin(); it != m_records.end(); ++it )
+	{
+		if( !it->second.isEmpty() )
+		{
+			it->second.clear();
+			changed = true;
+		}
+	}
+	if( !changed ) { return; }
+
+	saveOverrides();
+	for( auto* top : qApp->topLevelWidgets() )
+	{
+		applyTo( top );
+	}
+}
+
+
 bool AppShortcuts::isKeyUsed( const QString& keySequence,
 	const QString& exceptId ) const
 {
@@ -336,11 +487,10 @@ bool AppShortcuts::isKeyUsed( const QString& keySequence,
 	const QKeySequence want( keySequence );
 	if( want.isEmpty() ) { return false; }
 
-	// compare against live application shortcuts - scan the whole
-	// application object tree, not just top-level widget subtrees,
-	// so shortcuts parented to non-widget objects are covered too
+	// compare against live application shortcuts - scan every window and
+	// also shortcuts parented to non-widget objects
 	QSet<QString> tmp;
-	for( auto* a : qApp->findChildren<QAction*>() )
+	for( auto* a : allShortcutObjects<QAction>() )
 	{
 		if( a->shortcut() == want )
 		{
@@ -348,12 +498,20 @@ bool AppShortcuts::isKeyUsed( const QString& keySequence,
 			if( e.id != exceptId ) { return true; }
 		}
 	}
-	for( auto* sc : qApp->findChildren<QShortcut*>() )
+	for( auto* sc : allShortcutObjects<QShortcut>() )
 	{
 		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
 		if( sc->key() == want )
 		{
 			Entry e = makeEntry( sc, tmp );
+			if( e.id != exceptId ) { return true; }
+		}
+	}
+	for( auto* b : allShortcutObjects<QAbstractButton>() )
+	{
+		if( b->shortcut() == want )
+		{
+			Entry e = makeEntry( b, tmp );
 			if( e.id != exceptId ) { return true; }
 		}
 	}
@@ -393,7 +551,7 @@ QString AppShortcuts::keyConflictDescription( const QString& keySequence,
 
 	const QKeySequence want( keySequence );
 	QSet<QString> tmp;
-	for( auto* a : qApp->findChildren<QAction*>() )
+	for( auto* a : allShortcutObjects<QAction>() )
 	{
 		if( a->shortcut() == want )
 		{
@@ -404,12 +562,23 @@ QString AppShortcuts::keyConflictDescription( const QString& keySequence,
 			}
 		}
 	}
-	for( auto* sc : qApp->findChildren<QShortcut*>() )
+	for( auto* sc : allShortcutObjects<QShortcut>() )
 	{
 		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
 		if( sc->key() == want )
 		{
 			Entry e = makeEntry( sc, tmp );
+			if( e.id != exceptId )
+			{
+				return e.title.isEmpty() ? e.owner : e.title;
+			}
+		}
+	}
+	for( auto* b : allShortcutObjects<QAbstractButton>() )
+	{
+		if( b->shortcut() == want )
+		{
+			Entry e = makeEntry( b, tmp );
 			if( e.id != exceptId )
 			{
 				return e.title.isEmpty() ? e.owner : e.title;

@@ -59,6 +59,8 @@ public:
 		float minValue = 0.0f;
 		float maxValue = 0.0f;
 		int position = 0;             //!< runtime cursor for sequential/reverse modes
+		//! The target has no model: the shortcut activates (clicks) the widget.
+		bool activatesWidget = false;
 	};
 
 	static ControlShortcuts* instance();
@@ -75,6 +77,10 @@ public:
 	//! (any AutomatableModelView: knob/fader/slider/spinbox/button),
 	//! nullptr for unsupported widgets.
 	AutomatableModel* modelFor( QWidget* w ) const;
+
+	//! True for widgets that can be driven without a model, i.e. plain
+	//! buttons: the assigned shortcut clicks them.
+	static bool isActivatable( QWidget* w );
 
 	struct TargetInfo
 	{
@@ -99,9 +105,12 @@ public:
 	bool setBinding( QWidget* w, const QString& keySequence,
 		const QVector<float>& values, StepMode mode );
 	//! Same as setBinding but addressed by stored target id (settings UI).
+	//! With \a activatesWidget the binding may have no step values: the
+	//! shortcut simply clicks the target.
 	bool setBindingForId( const QString& id, const QString& label,
 		float minValue, float maxValue, const QString& keySequence,
-		const QVector<float>& values, StepMode mode );
+		const QVector<float>& values, StepMode mode,
+		bool activatesWidget = false );
 
 	void removeBinding( QWidget* w );
 	void removeBindingForId( const QString& id );
@@ -147,6 +156,7 @@ private:
 	void eraseBinding( const QString& id );
 
 	QHash<QString, QPointer<QWidget>> m_targets;   //!< targetId -> live widget
+	QHash<QWidget*, QString> m_widgetIds;          //!< widget -> last registered id
 	QHash<QString, Binding> m_bindings;            //!< targetId -> binding
 	QHash<QString, QShortcut*> m_shortcuts;        //!< targetId -> active QShortcut
 	QString m_legacyData;                          //!< lmms.conf bindings awaiting first project

@@ -27,6 +27,7 @@
 #define LMMS_INSTRUMENT_TRACK_H
 
 
+#include <array>
 #include <atomic>
 
 #include "AudioBusHandle.h"
@@ -332,8 +333,9 @@ private:
 	NotePlayHandle* m_notes[NumKeys];
 	NotePlayHandleList m_sustainedNotes;
 
-	int m_runningMidiNotes[NumKeys];
-	QMutex m_midiNotesMutex;
+	//! How many note-ons are active per key. Atomic: written from the audio
+	//! thread and reset from the GUI when all notes are silenced.
+	std::array<std::atomic<int>, NumKeys> m_runningMidiNotes;
 
 	bool m_sustainPedalPressed;
 

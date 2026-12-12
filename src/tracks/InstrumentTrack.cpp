@@ -93,7 +93,7 @@ InstrumentTrack::InstrumentTrack(TrackContainer* tc) :
 	for( int i = 0; i < NumKeys; ++i )
 	{
 		m_notes[i] = nullptr;
-		m_runningMidiNotes[i] = 0;
+		m_runningMidiNotes[i].store( 0, std::memory_order_relaxed );
 	}
 
 
@@ -549,32 +549,39 @@ void InstrumentTrack::processOutEvent( const MidiEvent& event, const TimePos& ti
 	switch( event.type() )
 	{
 		case MidiNoteOn:
-			m_midiNotesMutex.lock();
 			m_piano.setKeyState( event.key(), true );	// event.key() = original key
 
 			if( key >= 0 && key < NumKeys )
 			{
-				if( m_runningMidiNotes[key] > 0 )
+				const int previous = m_runningMidiNotes[key].fetch_add( 1, std::memory_order_relaxed );
+				if( previous > 0 )
 				{
 					m_instrument->handleMidiEvent( MidiEvent( MidiNoteOff, handleEventOutputChannel, key, 0 ), time, offset );
 				}
-				++m_runningMidiNotes[key];
 				m_instrument->handleMidiEvent( MidiEvent( MidiNoteOn, handleEventOutputChannel, key, event.velocity() ), time, offset );
 
 			}
-			m_midiNotesMutex.unlock();
 			emit newNote();
 			break;
 
 		case MidiNoteOff:
-			m_midiNotesMutex.lock();
 			m_piano.setKeyState( event.key(), false );	// event.key() = original key
 
-			if( key >= 0 && key < NumKeys && --m_runningMidiNotes[key] <= 0 )
+			if( key >= 0 && key < NumKeys )
 			{
-				m_instrument->handleMidiEvent( MidiEvent( MidiNoteOff, handleEventOutputChannel, key, 0 ), time, offset );
+				// Decrement without going below zero: a stray note-off must not
+				// poison the counter for later note-ons.
+				int previous = m_runningMidiNotes[key].load( std::memory_order_relaxed );
+				while( previous > 0
+					&& !m_runningMidiNotes[key].compare_exchange_weak( previous, previous - 1,
+						std::memory_order_relaxed ) )
+				{
+				}
+				if( previous <= 1 )
+				{
+					m_instrument->handleMidiEvent( MidiEvent( MidiNoteOff, handleEventOutputChannel, key, 0 ), time, offset );
+				}
 			}
-			m_midiNotesMutex.unlock();
 			emit endNote();
 			break;
 
@@ -592,15 +599,15 @@ void InstrumentTrack::processOutEvent( const MidiEvent& event, const TimePos& ti
 
 void InstrumentTrack::silenceAllNotes( bool removeIPH )
 {
-	m_midiNotesMutex.lock();
+	Engine::audioEngine()->requestChangeInModel();
+	// Reset the note bookkeeping at a safe point: the audio thread holds the
+	// change lock while processing, so this cannot race with processOutEvent.
 	for( int i = 0; i < NumKeys; ++i )
 	{
 		m_notes[i] = nullptr;
-		m_runningMidiNotes[i] = 0;
+		m_runningMidiNotes[i].store( 0, std::memory_order_relaxed );
 	}
-	m_midiNotesMutex.unlock();
 
-	Engine::audioEngine()->requestChangeInModel();
 	// invalidate all NotePlayHandles and PresetPreviewHandles linked to this track
 	m_processHandles.clear();
 

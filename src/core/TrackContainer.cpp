@@ -29,6 +29,9 @@
 #include <QDomElement>
 #include <QWriteLocker>
 
+#include <algorithm>
+#include <array>
+
 #include "AutomationClip.h"
 #include "embed.h"
 #include "TrackContainer.h"
@@ -43,6 +46,41 @@
 
 namespace lmms
 {
+
+namespace
+{
+
+constexpr int AutomationScratchDepth = 8;
+
+//! Per-thread, per-nesting-level buffers for the automation pass. Reusing them
+//! removes the heap allocations from every audio tick.
+struct AutomationScratch
+{
+	Track::clipVector clips;
+	AutomatedValueMap patternValues;
+};
+
+thread_local std::array<AutomationScratch, AutomationScratchDepth> s_automationScratch;
+thread_local int s_automationDepth = 0;
+
+//! Gives the current nesting level its own scratch buffers, so a pattern clip
+//! evaluated from inside a song automation pass cannot clobber the outer one.
+class AutomationScratchGuard
+{
+public:
+	AutomationScratchGuard() : m_index( s_automationDepth++ ) {}
+	~AutomationScratchGuard() { --s_automationDepth; }
+
+	AutomationScratch& scratch()
+	{
+		return s_automationScratch[std::min( m_index, AutomationScratchDepth - 1 )];
+	}
+
+private:
+	int m_index;
+};
+
+} // namespace
 
 
 TrackContainer::TrackContainer() :
@@ -323,15 +361,21 @@ bool TrackContainer::isEmpty() const
 
 
 
-AutomatedValueMap TrackContainer::automatedValuesAt(TimePos time, int clipNum) const
+void TrackContainer::automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const
 {
-	return automatedValuesFromTracks(tracks(), time, clipNum);
+	automatedValuesFromTracks(tracks(), time, clipNum, values);
 }
 
 
-AutomatedValueMap TrackContainer::automatedValuesFromTracks(const TrackList &tracks, TimePos time, int clipNum)
+void TrackContainer::automatedValuesFromTracks(const TrackList &tracks, TimePos time, int clipNum,
+	AutomatedValueMap& valueMap)
 {
-	Track::clipVector clips;
+	valueMap.clear();
+
+	AutomationScratchGuard scratchGuard;
+	AutomationScratch& scratch = scratchGuard.scratch();
+	Track::clipVector& clips = scratch.clips;
+	clips.clear();
 
 	for (Track* track: tracks)
 	{
@@ -354,8 +398,6 @@ AutomatedValueMap TrackContainer::automatedValuesFromTracks(const TrackList &tra
 			break;
 		}
 	}
-
-	AutomatedValueMap valueMap;
 
 	Q_ASSERT(std::is_sorted(clips.begin(), clips.end(), Clip::comparePosition));
 
@@ -392,8 +434,8 @@ AutomatedValueMap TrackContainer::automatedValuesFromTracks(const TrackList &tra
 			patTime = std::min(patTime, clip->length());
 			patTime = patTime % (patStore->lengthOfPattern(patIndex) * TimePos::ticksPerBar());
 
-			auto patValues = patStore->automatedValuesAt(patTime, patIndex);
-			for (auto it=patValues.begin(); it != patValues.end(); it++)
+			patStore->automatedValuesAt(patTime, patIndex, scratch.patternValues);
+			for (auto it = scratch.patternValues.cbegin(); it != scratch.patternValues.cend(); ++it)
 			{
 				// override old values, pattern track with the highest index takes precedence
 				valueMap[it.key()] = it.value();
@@ -404,8 +446,6 @@ AutomatedValueMap TrackContainer::automatedValuesFromTracks(const TrackList &tra
 			continue;
 		}
 	}
-
-	return valueMap;
 };
 
 

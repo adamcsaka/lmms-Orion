@@ -72,6 +72,7 @@
 #include "SideBar.h"
 #include "SongEditor.h"
 #include "ThemeManager.h"
+#include "DiagnosticsDialog.h"
 #include "ShortcutsDialog.h"
 #include "ThemeDialog.h"
 #include "SubWindow.h"
@@ -80,6 +81,7 @@
 #include "ToolButton.h"
 #include "WorkspaceMinimap.h"
 #include "ToolPlugin.h"
+#include "ControlSurfaceDock.h"
 #include "VersionedSaveDialog.h"
 
 #include "lmmsversion.h"
@@ -246,6 +248,19 @@ MainWindow::MainWindow() :
 		qApp->installEventFilter(this);
 	}
 
+	// Dockable Control Surface panel. It starts hidden, but remembers where
+	// the user docked/floated it and whether it was open.
+	m_controlSurfaceDock = new ControlSurfaceDock( this );
+	addDockWidget( Qt::RightDockWidgetArea, m_controlSurfaceDock );
+	m_controlSurfaceDock->hide();
+	const QString dockState = ConfigManager::inst()->value( "ui", "controlsurfacedockstate" );
+	if( !dockState.isEmpty() )
+	{
+		restoreState( QByteArray::fromHex( dockState.toLatin1() ) );
+	}
+	m_controlSurfaceDock->setVisible(
+		ConfigManager::inst()->value( "ui", "controlsurfacedockvisible", "0" ).toInt() );
+
 	installEventFilter(this);
 }
 
@@ -404,6 +419,8 @@ void MainWindow::finalize()
 	}
 
 	help_menu->addSeparator();
+	help_menu->addAction( embed::getIconPixmap( "icon_small" ), tr( "Diagnostics…" ),
+				  this, SLOT(showDiagnosticsDialog()));
 	help_menu->addAction( embed::getIconPixmap( "icon_small" ), tr( "About" ),
 				  this, SLOT(aboutLMMS()));
 
@@ -494,10 +511,15 @@ void MainWindow::finalize()
 		tr("Keyboard Shortcuts"), this, SLOT(showShortcutsDialog()), m_toolBar);
 	m_toolBarLayout->addWidget( shortcuts_window, 1, 9 );
 
+	auto control_surface_window = new ToolButton(embed::getIconPixmap("controller"),
+		tr("Control Surface") + " (Ctrl+Shift+K)", this, SLOT(toggleControlSurface()), m_toolBar);
+	control_surface_window->setShortcut(keySequence(Qt::CTRL, Qt::SHIFT, Qt::Key_K));
+	m_toolBarLayout->addWidget( control_surface_window, 1, 10 );
+
 	auto minimap_window = new ToolButton(embed::getIconPixmap("zoom"),
 		tr("Workspace Radar & Minimap") + " (Ctrl+9)", this, SLOT(toggleMinimapWin()), m_toolBar);
 	minimap_window->setShortcut(keySequence(Qt::CTRL, Qt::Key_9));
-	m_toolBarLayout->addWidget( minimap_window, 1, 10 );
+	m_toolBarLayout->addWidget( minimap_window, 1, 11 );
 
 	m_toolBarLayout->setColumnStretch( 100, 1 );
 
@@ -1119,6 +1141,10 @@ void MainWindow::updateViewMenu()
 			      tr( "Project Notes" ) + "\tCtrl+7",
 			      this, SLOT(toggleProjectNotesWin())
 		);
+	m_viewMenu->addAction(embed::getIconPixmap( "controller" ),
+			      tr( "Control Surface" ) + "\tCtrl+Shift+K",
+			      this, SLOT(toggleControlSurface())
+		);
 
 	m_viewMenu->addSeparator();
 	
@@ -1220,6 +1246,37 @@ void MainWindow::toggleControllerRack()
 }
 
 
+void MainWindow::toggleControlSurface()
+{
+	if( m_controlSurfaceDock == nullptr ) { return; }
+	if( m_controlSurfaceDock->isVisible() )
+	{
+		m_controlSurfaceDock->hide();
+	}
+	else
+	{
+		m_controlSurfaceDock->show();
+		m_controlSurfaceDock->raise();
+	}
+}
+
+
+void MainWindow::showControlSurface()
+{
+	if( m_controlSurfaceDock == nullptr ) { return; }
+	const bool wasVisible = m_controlSurfaceDock->isVisible();
+	m_controlSurfaceDock->show();
+	m_controlSurfaceDock->raise();
+	// showEvent refreshes a freshly shown dock; refresh an already open one
+	// explicitly (e.g. after editing shortcuts in the dialog).
+	if( wasVisible )
+	{
+		QMetaObject::invokeMethod( m_controlSurfaceDock,
+			&ControlSurfaceDock::rebuild, Qt::QueuedConnection );
+	}
+}
+
+
 
 
 void MainWindow::updatePlayPauseIcons()
@@ -1293,6 +1350,13 @@ void MainWindow::closeEvent( QCloseEvent * _ce )
 {
 	if( mayChangeProject(true) )
 	{
+		if( m_controlSurfaceDock != nullptr )
+		{
+			ConfigManager::inst()->setValue( "ui", "controlsurfacedockstate",
+				QString::fromLatin1( saveState().toHex() ) );
+			ConfigManager::inst()->setValue( "ui", "controlsurfacedockvisible",
+				m_controlSurfaceDock->isVisible() ? QStringLiteral( "1" ) : QStringLiteral( "0" ) );
+		}
 		// delete recovery files on every clean exit, also when autosave was
 		// disabled in the meantime
 		sessionCleanup();
@@ -1975,6 +2039,17 @@ void MainWindow::showThemeDialog()
 void MainWindow::showShortcutsDialog()
 {
 	ShortcutsDialog dlg(this);
+	dlg.exec();
+	if( dlg.controlSurfaceRequested() )
+	{
+		showControlSurface();
+	}
+}
+
+
+void MainWindow::showDiagnosticsDialog()
+{
+	DiagnosticsDialog dlg(this);
 	dlg.exec();
 }
 

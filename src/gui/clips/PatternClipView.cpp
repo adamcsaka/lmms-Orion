@@ -31,6 +31,7 @@
 #include <QDomDocument>
 #include <QMenu>
 #include <QPainter>
+#include <QSet>
 
 #include "AutomationClip.h"
 #include "AutomationTrack.h"
@@ -365,6 +366,9 @@ void PatternClipView::explodePatternIntoSong()
 	PatternStore* ps = Engine::patternStore();
 
 	int explodedTracksCount = 0;
+	// Instrument tracks are matched by name. Consume each destination once so
+	// several same-named pattern tracks do not all merge into the first one.
+	QSet<Track*> usedInstrumentDests;
 
 	for (Track* psTrack : ps->tracks())
 	{
@@ -385,7 +389,8 @@ void PatternClipView::explodePatternIntoSong()
 		{
 			for (Track* st : song->tracks())
 			{
-				if (st->type() == Track::Type::Instrument && st->name() == psTrack->name())
+				if (st->type() == Track::Type::Instrument && st->name() == psTrack->name()
+					&& !usedInstrumentDests.contains(st))
 				{
 					destTrack = st;
 					break;
@@ -442,6 +447,10 @@ void PatternClipView::explodePatternIntoSong()
 		}
 
 		if (!destTrack) { continue; }
+		if (psTrack->type() == Track::Type::Instrument)
+		{
+			usedInstrumentDests.insert(destTrack);
+		}
 
 		TimePos patternLen = srcClip->length();
 		if (patternLen <= 0) { patternLen = DefaultTicksPerBar; }

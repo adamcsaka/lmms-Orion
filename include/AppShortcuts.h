@@ -31,6 +31,7 @@
 
 #include "lmms_export.h"
 
+class QAbstractButton;
 class QAction;
 class QKeySequence;
 class QShortcut;
@@ -66,6 +67,7 @@ public:
 		QString effectiveKey; //!< what is currently active
 		QAction* action = nullptr;
 		QShortcut* shortcutObj = nullptr;
+		QAbstractButton* button = nullptr;
 	};
 
 	//! Sentinel override value that disables a shortcut
@@ -83,6 +85,9 @@ public:
 	//! Sets (or clears, when key is empty) the override for id and
 	//! applies it immediately. Returns false for unknown ids.
 	bool setOverride( const QString& id, const QString& keySequence );
+
+	//! Drops every override and restores the built-in defaults.
+	void resetAllOverrides();
 
 	//! True when the key sequence is already used by an application
 	//! shortcut (or another entry), excluding the entry `exceptId`.
@@ -108,6 +113,7 @@ private:
 	void applyTo( QWidget* root );
 	Entry makeEntry( QAction* action, QSet<QString>& usedIds ) const;
 	Entry makeEntry( QShortcut* shortcut, QSet<QString>& usedIds ) const;
+	Entry makeEntry( QAbstractButton* button, QSet<QString>& usedIds ) const;
 	void applyEntry( const Entry& e ) const;
 	QString recordKey( const QString& id ) const;
 

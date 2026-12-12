@@ -39,8 +39,8 @@
 #include <algorithm>
 
 #include "AppShortcuts.h"
+#include "ConfigManager.h"
 #include "ControlShortcutDialog.h"
-#include "ControlSurfaceDialog.h"
 #include "ControlShortcuts.h"
 #include "embed.h"
 
@@ -150,11 +150,12 @@ ShortcutsDialog::ShortcutsDialog( QWidget* parent ) :
 	auto* hintLabel = new QLabel(
 		tr( "Tip: right-click any control and choose “Keyboard shortcut…”" ), controlGroup );
 	controlBtnLayout->addWidget( hintLabel, 1 );
-	auto* surfaceBtn = new QPushButton( tr( "Control surface…" ), controlGroup );
-	surfaceBtn->setToolTip( tr( "See and move every bound knob/slider in one place" ) );
+	auto* surfaceBtn = new QPushButton( tr( "Open Control Surface" ), controlGroup );
+	surfaceBtn->setToolTip( tr( "Open the dockable Control Surface panel: every control in one place, "
+		"rearrangeable and usable while editing or playing" ) );
 	connect( surfaceBtn, &QPushButton::clicked, this, [this]() {
-		ControlSurfaceDialog dlg( this );
-		dlg.exec();
+		m_controlSurfaceRequested = true;
+		accept();
 	} );
 	controlBtnLayout->addWidget( surfaceBtn );
 	auto* removeBtn = new QPushButton( tr( "Remove" ), controlGroup );
@@ -171,10 +172,13 @@ ShortcutsDialog::ShortcutsDialog( QWidget* parent ) :
 	auto* appLayout = new QVBoxLayout( appGroup );
 
 	m_appTree = new QTreeWidget( appGroup );
-	m_appTree->setColumnCount( 3 );
+	m_appTree->setColumnCount( 4 );
 	m_appTree->setHeaderLabels( {
-		tr( "Command" ), tr( "Window" ), tr( "Shortcut" ) } );
+		tr( "Command" ), tr( "Window" ), tr( "Shortcut" ), tr( "Default" ) } );
 	m_appTree->header()->setSectionResizeMode( 0, QHeaderView::Stretch );
+	m_appTree->header()->setSectionResizeMode( 1, QHeaderView::ResizeToContents );
+	m_appTree->header()->setSectionResizeMode( 2, QHeaderView::ResizeToContents );
+	m_appTree->header()->setSectionResizeMode( 3, QHeaderView::ResizeToContents );
 	m_appTree->setRootIsDecorated( false );
 	m_appTree->setSortingEnabled( true );
 	m_appTree->setSelectionMode( QAbstractItemView::SingleSelection );
@@ -183,13 +187,39 @@ ShortcutsDialog::ShortcutsDialog( QWidget* parent ) :
 	appLayout->addWidget( m_appTree, 1 );
 
 	auto* appBtnLayout = new QHBoxLayout;
+	m_hideUnboundCheck = new QCheckBox( tr( "Hide commands without a key" ), appGroup );
+	m_hideUnboundCheck->setToolTip( tr( "Only show entries that currently have a keyboard shortcut" ) );
+	m_hideUnboundCheck->setChecked(
+		ConfigManager::inst()->value( "ui", "hideunboundshortcuts", "0" ).toInt() );
+	connect( m_hideUnboundCheck, &QCheckBox::toggled, this, [this]( bool checked ) {
+		ConfigManager::inst()->setValue( "ui", "hideunboundshortcuts",
+			checked ? QStringLiteral( "1" ) : QStringLiteral( "0" ) );
+		applyFilter();
+	} );
+	appBtnLayout->addWidget( m_hideUnboundCheck );
+	m_onlyChangedCheck = new QCheckBox( tr( "Only changed" ), appGroup );
+	m_onlyChangedCheck->setToolTip( tr( "Only show entries whose shortcut differs from the default" ) );
+	m_onlyChangedCheck->setChecked(
+		ConfigManager::inst()->value( "ui", "onlychangedshortcuts", "0" ).toInt() );
+	connect( m_onlyChangedCheck, &QCheckBox::toggled, this, [this]( bool checked ) {
+		ConfigManager::inst()->setValue( "ui", "onlychangedshortcuts",
+			checked ? QStringLiteral( "1" ) : QStringLiteral( "0" ) );
+		applyFilter();
+	} );
+	appBtnLayout->addWidget( m_onlyChangedCheck );
 	auto* appHint = new QLabel(
-		tr( "Double-click a shortcut to re-bind it, or reset it to the default." ), appGroup );
+		tr( "Double-click a shortcut to re-bind it. Windows that are not open yet "
+			"add their shortcuts after they have been shown once." ), appGroup );
+	appHint->setWordWrap( true );
 	appBtnLayout->addWidget( appHint, 1 );
 	auto* resetBtn = new QPushButton( tr( "Reset to default" ), appGroup );
 	connect( resetBtn, &QPushButton::clicked,
 		this, &ShortcutsDialog::onResetAppShortcut );
 	appBtnLayout->addWidget( resetBtn );
+	auto* resetAllBtn = new QPushButton( tr( "Reset all" ), appGroup );
+	connect( resetAllBtn, &QPushButton::clicked,
+		this, &ShortcutsDialog::onResetAllAppShortcuts );
+	appBtnLayout->addWidget( resetAllBtn );
 	appLayout->addLayout( appBtnLayout );
 
 	mainLayout->addWidget( appGroup, 2 );
@@ -256,6 +286,7 @@ void ShortcutsDialog::rebuildControlList()
 
 		auto* item = new QTreeWidgetItem( m_controlTree );
 		item->setText( 0, label.isEmpty() ? id : label );
+		item->setToolTip( 0, label.isEmpty() ? id : label );
 		item->setText( 1, binding.keySequence.isEmpty()
 			? QStringLiteral( "—" ) : binding.keySequence );
 		if( !binding.values.isEmpty() )
@@ -271,11 +302,13 @@ void ShortcutsDialog::rebuildControlList()
 		}
 		item->setData( 0, Qt::UserRole, id );
 	}
+	applyFilter();
 }
 
 
 void ShortcutsDialog::rebuildAppList()
 {
+	m_appTree->setSortingEnabled( false );
 	m_appTree->clear();
 
 	const auto entries = appShortcuts()->scan();
@@ -287,18 +320,16 @@ void ShortcutsDialog::rebuildAppList()
 		auto* item = new QTreeWidgetItem( m_appTree );
 		item->setText( 0, e.title.isEmpty() ? e.id : e.title );
 		item->setText( 1, e.owner );
+		item->setText( 3, e.defaultKey.isEmpty() ? QStringLiteral( "—" ) : e.defaultKey );
 
 		QString keyText;
-		QString detail;
 		if( e.overrideKey == AppShortcuts::kDisabled )
 		{
 			keyText = tr( "Disabled" );
-			detail = tr( "default: %1" ).arg( e.defaultKey );
 		}
 		else if( !e.overrideKey.isEmpty() )
 		{
 			keyText = e.overrideKey;
-			detail = tr( "default: %1" ).arg( e.defaultKey );
 		}
 		else
 		{
@@ -307,16 +338,20 @@ void ShortcutsDialog::rebuildAppList()
 		item->setText( 2, keyText );
 
 		item->setData( 0, Qt::UserRole, e.id );
-		item->setData( 1, Qt::UserRole, detail );
-		item->setToolTip( 2, detail );
+		item->setData( 2, Qt::UserRole, e.effectiveKey );
+		item->setData( 3, Qt::UserRole, !e.overrideKey.isEmpty() );
+		item->setToolTip( 2, tr( "Default: %1" ).arg(
+			e.defaultKey.isEmpty() ? tr( "none" ) : e.defaultKey ) );
 
 		if( !e.overrideKey.isEmpty() )
 		{
 			QFont f = item->font( 0 );
 			f.setBold( true );
-			for( int c = 0; c < 3; ++c ) { item->setFont( c, f ); }
+			for( int c = 0; c < 4; ++c ) { item->setFont( c, f ); }
 		}
 	}
+	m_appTree->setSortingEnabled( true );
+	applyFilter();
 }
 
 
@@ -391,6 +426,13 @@ void ShortcutsDialog::onResetAppShortcut()
 }
 
 
+void ShortcutsDialog::onResetAllAppShortcuts()
+{
+	appShortcuts()->resetAllOverrides();
+	rebuildAppList();
+}
+
+
 void ShortcutsDialog::onFilterChanged( const QString& )
 {
 	applyFilter();
@@ -400,19 +442,29 @@ void ShortcutsDialog::onFilterChanged( const QString& )
 void ShortcutsDialog::applyFilter()
 {
 	const QString needle = m_filterEdit->text().trimmed();
-	auto apply = [&needle]( QTreeWidget* tree ) {
+	auto apply = [this, &needle]( QTreeWidget* tree, bool hideUnbound ) {
 		for( int i = 0; i < tree->topLevelItemCount(); ++i )
 		{
 			auto* item = tree->topLevelItem( i );
-			const bool match = needle.isEmpty()
+			bool match = needle.isEmpty()
 				|| item->text( 0 ).contains( needle, Qt::CaseInsensitive )
 				|| item->text( 1 ).contains( needle, Qt::CaseInsensitive )
-				|| item->text( 2 ).contains( needle, Qt::CaseInsensitive );
+				|| item->text( 2 ).contains( needle, Qt::CaseInsensitive )
+				|| item->text( 3 ).contains( needle, Qt::CaseInsensitive );
+			if( hideUnbound && item->data( 2, Qt::UserRole ).toString().isEmpty() )
+			{
+				match = false;
+			}
+			if( m_onlyChangedCheck != nullptr && m_onlyChangedCheck->isChecked()
+				&& !item->data( 3, Qt::UserRole ).toBool() )
+			{
+				match = false;
+			}
 			item->setHidden( !match );
 		}
 	};
-	apply( m_controlTree );
-	apply( m_appTree );
+	apply( m_controlTree, false );
+	apply( m_appTree, m_hideUnboundCheck != nullptr && m_hideUnboundCheck->isChecked() );
 }
 
 

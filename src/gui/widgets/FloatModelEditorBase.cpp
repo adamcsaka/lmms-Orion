@@ -28,16 +28,15 @@
 
 #include <QApplication>
 #include <QCursor>
-#include <QGuiApplication>
 #include <QInputDialog>
 #include <QPainter>
-#include <QScreen>
 #include <QTimerEvent>
 
 #include <algorithm>
 
 #include "lmms_math.h"
 #include "ConfigManager.h"
+#include "CursorWrap.h"
 #include "ControlShortcutDialog.h"
 #include "ControlShortcuts.h"
 #include "DeprecationHelper.h"
@@ -256,6 +255,8 @@ void FloatModelEditorBase::mouseMoveEvent(QMouseEvent * me)
 {
 	updateInteractionState(me);
 
+	const QPoint globalPos = me->globalPosition().toPoint();
+
 	const auto pos = position(me);
 	if (m_interaction == InteractionType::MouseDrag && pos != m_lastMousePos)
 	{
@@ -269,24 +270,14 @@ void FloatModelEditorBase::mouseMoveEvent(QMouseEvent * me)
 	// so no knob ever "hits the wall" while turning.
 	if (m_interaction == InteractionType::MouseDrag)
 	{
-		const QPoint globalPos = me->globalPosition().toPoint();
-		QScreen* screen = QGuiApplication::screenAt(globalPos);
-		if (!screen) { screen = QGuiApplication::primaryScreen(); }
-		if (screen)
+		if (const auto newPos = verticalWrapTarget(globalPos))
 		{
-			const QRect geom = screen->geometry();
-			if (globalPos.y() <= geom.top() + 4)
-			{
-				const QPoint newPos(globalPos.x(), geom.bottom() - 10);
-				QCursor::setPos(newPos);
-				m_lastMousePos = mapFromGlobal(newPos);
-			}
-			else if (globalPos.y() >= geom.bottom() - 4)
-			{
-				const QPoint newPos(globalPos.x(), geom.top() + 10);
-				QCursor::setPos(newPos);
-				m_lastMousePos = mapFromGlobal(newPos);
-			}
+			// Update the reference position BEFORE moving the cursor: on some
+			// platforms QCursor::setPos() delivers a mouse-move event
+			// synchronously, and it must see a zero delta instead of the
+			// distance across the whole screen (the occasional value jump).
+			m_lastMousePos = mapFromGlobal(*newPos);
+			QCursor::setPos(*newPos);
 		}
 	}
 

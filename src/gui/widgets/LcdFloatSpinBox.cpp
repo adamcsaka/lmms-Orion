@@ -36,12 +36,11 @@
 #include <QPixmap>
 #include <QStyleOptionFrame>
 #include <QVBoxLayout>
-#include <QGuiApplication>
-#include <QScreen>
 
 #include "CaptionMenu.h"
 #include "ConfigManager.h"
 #include "ControlShortcutDialog.h"
+#include "CursorWrap.h"
 #include "DeprecationHelper.h"
 #include "embed.h"
 #include "GuiApplication.h"
@@ -189,23 +188,13 @@ void LcdFloatSpinBox::mouseMoveEvent(QMouseEvent* event)
 		}
 
 		// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
-		QScreen* screen = QGuiApplication::screenAt(globalPos);
-		if (!screen) { screen = QGuiApplication::primaryScreen(); }
-		if (screen)
+		if (const auto newPos = verticalWrapTarget(globalPos))
 		{
-			const QRect geom = screen->geometry();
-			if (globalPos.y() <= geom.top() + 4)
-			{
-				const QPoint newPos(globalPos.x(), geom.bottom() - 10);
-				QCursor::setPos(newPos);
-				m_origMousePos = newPos;
-			}
-			else if (globalPos.y() >= geom.bottom() - 4)
-			{
-				const QPoint newPos(globalPos.x(), geom.top() + 10);
-				QCursor::setPos(newPos);
-				m_origMousePos = newPos;
-			}
+			// Update the reference position BEFORE moving the cursor: the
+			// warp can deliver a mouse-move event synchronously, which would
+			// otherwise see the distance across the whole screen as a delta.
+			m_origMousePos = *newPos;
+			QCursor::setPos(*newPos);
 		}
 	}
 }

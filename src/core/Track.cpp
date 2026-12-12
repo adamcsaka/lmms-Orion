@@ -487,8 +487,19 @@ bar_t Track::length() const
 
 
 
+bool Track::s_groupSoloPropagation = false;
+
+
+void Track::setGroupSoloPropagation( bool active )
+{
+	s_groupSoloPropagation = active;
+}
+
+
 void Track::toggleSolo()
 {
+	if( s_groupSoloPropagation ) { return; }
+
 	const TrackContainer::TrackList & tl = m_trackContainer->tracks();
 
 	bool soloBefore = false;

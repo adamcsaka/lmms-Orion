@@ -47,16 +47,17 @@
 #include "Fader.h"
 
 #include <QCursor>
-#include <QGuiApplication>
 #include <QInputDialog>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>  // IWYU pragma: keep
-#include <QScreen>
+
+#include <algorithm>
 
 #include "lmms_math.h"
 #include "CaptionMenu.h"
 #include "ConfigManager.h"
+#include "CursorWrap.h"
 #include "ControlShortcutDialog.h"
 #include "DeprecationHelper.h"
 #include "KeyboardShortcuts.h"
@@ -183,26 +184,21 @@ void Fader::contextMenuEvent(QContextMenuEvent* ev)
 
 void Fader::mouseMoveEvent(QMouseEvent* mouseEvent)
 {
+	const QPoint globalPos = mouseEvent->globalPosition().toPoint();
+
 	const int localY = position(mouseEvent).y();
 
 	setVolumeByLocalPixelValue(localY);
 
 	// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
 	// so the fader never "hits the wall" while dragging.
-	const QPoint globalPos = mouseEvent->globalPosition().toPoint();
-	QScreen* screen = QGuiApplication::screenAt(globalPos);
-	if (!screen) { screen = QGuiApplication::primaryScreen(); }
-	if (screen)
+	if (const auto newPos = verticalWrapTarget(globalPos))
 	{
-		const QRect geom = screen->geometry();
-		if (globalPos.y() <= geom.top() + 4)
-		{
-			QCursor::setPos(QPoint(globalPos.x(), geom.bottom() - 10));
-		}
-		else if (globalPos.y() >= geom.bottom() - 4)
-		{
-			QCursor::setPos(QPoint(globalPos.x(), geom.top() + 10));
-		}
+		// Keep the v16.0 behaviour here: the fader maps the absolute local Y
+		// position to the model value, so shifting the click offset around the
+		// warp turned out to make the fader feel stuck. A plain warp keeps the
+		// long-standing, predictable behaviour.
+		QCursor::setPos(*newPos);
 	}
 
 	updateTextFloat();

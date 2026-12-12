@@ -41,6 +41,7 @@
 #include "FadeButton.h"
 #include "StringPairDrag.h"
 #include "Track.h"
+#include "TrackContainer.h"
 #include "TrackGrip.h"
 #include "TrackContainerView.h"
 #include "ClipView.h"
@@ -93,6 +94,49 @@ TrackView::TrackView(Track* track, TrackContainerView* tcv)
 
 	connect( &m_track->m_soloModel, SIGNAL(dataChanged()),
 			m_track, SLOT(toggleSolo()), Qt::DirectConnection );
+
+	// A collapsed group header represents the whole group: its mute and solo
+	// buttons drive every member of the group.
+	connect( &m_track->m_mutedModel, &AutomatableModel::dataChanged, this, [this]() {
+		if( !m_trackContainerView->isCollapsedGroupHeader( this ) ) { return; }
+		const int gid = m_track->groupId();
+		if( gid <= 0 ) { return; }
+		const bool muted = m_track->m_mutedModel.value();
+		for( Track* t : m_track->trackContainer()->tracks() )
+		{
+			if( t != m_track && t->groupId() == gid ) { t->setMuted( muted ); }
+		}
+	} );
+	connect( &m_track->m_soloModel, &AutomatableModel::dataChanged, this, [this]() {
+		if( !m_trackContainerView->isCollapsedGroupHeader( this ) ) { return; }
+		const int gid = m_track->groupId();
+		if( gid <= 0 ) { return; }
+		const bool solo = m_track->m_soloModel.value();
+		const auto tracks = m_track->trackContainer()->tracks();
+
+		Track::setGroupSoloPropagation( true );
+		for( Track* t : tracks )
+		{
+			if( t != m_track && t->groupId() == gid ) { t->m_soloModel.setValue( solo ); }
+		}
+		Track::setGroupSoloPropagation( false );
+
+		if( solo )
+		{
+			// The exclusive-solo pass muted every other track, group members
+			// included. A soloed group has to stay audible.
+			for( Track* t : tracks )
+			{
+				if( t->groupId() == gid ) { t->setMuted( false ); }
+			}
+		}
+		else
+		{
+			bool anySolo = false;
+			for( Track* t : tracks ) { if( t->m_soloModel.value() ) { anySolo = true; break; } }
+			if( !anySolo ) { m_track->toggleSolo(); }
+		}
+	} );
 	
 	auto trackGrip = m_trackOperationsWidget.getTrackGrip();
 	connect(trackGrip, &TrackGrip::grabbed, this, &TrackView::onTrackGripGrabbed);

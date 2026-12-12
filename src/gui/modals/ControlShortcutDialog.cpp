@@ -22,6 +22,7 @@
 
 #include "ControlShortcutDialog.h"
 
+#include <QAbstractButton>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -56,6 +57,7 @@ ControlShortcutDialog::ControlShortcutDialog( QWidget* target, QWidget* parent )
 	QString id;
 	ControlShortcuts::Binding existing;
 	const ControlShortcuts::Binding* existingPtr = nullptr;
+	bool activatesWidget = false;
 
 	if( target != nullptr )
 	{
@@ -67,9 +69,19 @@ ControlShortcutDialog::ControlShortcutDialog( QWidget* target, QWidget* parent )
 			minV = model->minValue<float>();
 			maxV = model->maxValue<float>();
 		}
+		else
+		{
+			activatesWidget = ControlShortcuts::isActivatable( target );
+			if( auto* button = qobject_cast<QAbstractButton*>( target ) )
+			{
+				label = button->text();
+				if( label.isEmpty() ) { label = button->toolTip(); }
+			}
+		}
 		if( controlShortcuts()->bindingFor( target, &existing ) )
 		{
 			existingPtr = &existing;
+			activatesWidget = activatesWidget || existing.activatesWidget;
 			if( label.isEmpty() ) { label = existing.label; }
 			if( minV == maxV && !existing.values.isEmpty() )
 			{
@@ -79,7 +91,7 @@ ControlShortcutDialog::ControlShortcutDialog( QWidget* target, QWidget* parent )
 		}
 	}
 
-	init( id, label, minV, maxV, existingPtr );
+	init( id, label, minV, maxV, existingPtr, activatesWidget );
 }
 
 
@@ -91,6 +103,7 @@ ControlShortcutDialog::ControlShortcutDialog( const QString& targetId, QWidget* 
 	QString label;
 	float minV = 0.0f;
 	float maxV = 0.0f;
+	bool activatesWidget = false;
 
 	if( controlShortcuts()->bindingForId( targetId, &existing ) )
 	{
@@ -98,24 +111,30 @@ ControlShortcutDialog::ControlShortcutDialog( const QString& targetId, QWidget* 
 		label = existing.label;
 		minV = existing.minValue;
 		maxV = existing.maxValue;
+		activatesWidget = existing.activatesWidget;
 	}
 	else
 	{
 		label = targetId.section( QLatin1Char( '/' ), -1 );
+		QWidget* w = controlShortcuts()->widgetForId( targetId );
+		activatesWidget = w != nullptr && controlShortcuts()->modelFor( w ) == nullptr
+			&& ControlShortcuts::isActivatable( w );
 	}
 
-	init( targetId, label, minV, maxV, existingPtr );
+	init( targetId, label, minV, maxV, existingPtr, activatesWidget );
 }
 
 
 void ControlShortcutDialog::init( const QString& targetId, const QString& label,
-	float minValue, float maxValue, const ControlShortcuts::Binding* existing )
+	float minValue, float maxValue, const ControlShortcuts::Binding* existing,
+	bool activatesWidget )
 {
 	m_targetId = targetId;
 	m_label = label;
 	m_minValue = minValue;
 	m_maxValue = maxValue;
 	m_hadExisting = existing != nullptr;
+	m_activatesWidget = activatesWidget;
 
 	setWindowTitle( tr( "Keyboard shortcut" ) );
 	setWindowIcon( embed::getIconPixmap( "colorize" ) );
@@ -137,46 +156,56 @@ void ControlShortcutDialog::init( const QString& targetId, const QString& label,
 	}
 	form->addRow( tr( "Shortcut key:" ), m_keyEdit );
 
-	m_stepsSpin = new QSpinBox( this );
-	m_stepsSpin->setRange( 1, 32 );
-	m_stepsSpin->setValue( existing != nullptr ? qMax( 1, existing->values.size() ) : 2 );
-	connect( m_stepsSpin, QOverload<int>::of( &QSpinBox::valueChanged ),
-		this, &ControlShortcutDialog::onStepsChanged );
-	form->addRow( tr( "Steps:" ), m_stepsSpin );
-
-	m_modeCombo = new QComboBox( this );
-	m_modeCombo->addItem( tr( "Sequential (in order, wraps around)" ),
-		static_cast<int>( ControlShortcuts::StepMode::Sequential ) );
-	m_modeCombo->addItem( tr( "Random (random value each press)" ),
-		static_cast<int>( ControlShortcuts::StepMode::Random ) );
-	m_modeCombo->addItem( tr( "Reverse (last to first, wraps around)" ),
-		static_cast<int>( ControlShortcuts::StepMode::Reverse ) );
-	if( existing != nullptr )
-	{
-		m_modeCombo->setCurrentIndex( m_modeCombo->findData(
-			static_cast<int>( existing->mode ) ) );
-	}
-	form->addRow( tr( "Step order:" ), m_modeCombo );
-
 	mainLayout->addLayout( form );
 
-	auto* stepsGroup = new QGroupBox( tr( "Step values (pressed %1 times = one full cycle)" )
-		.arg( m_stepsSpin->value() ), this );
-	auto* stepsLayout = new QVBoxLayout( stepsGroup );
-	m_stepsContainer = stepsGroup;
-	m_stepsLayout = stepsLayout;
+	if( m_activatesWidget )
+	{
+		auto* hint = new QLabel(
+			tr( "This control has no value range. The shortcut will press the button." ), this );
+		hint->setWordWrap( true );
+		mainLayout->addWidget( hint, 1 );
+	}
+	else
+	{
+		m_stepsSpin = new QSpinBox( this );
+		m_stepsSpin->setRange( 1, 32 );
+		m_stepsSpin->setValue( existing != nullptr ? qMax( 1, existing->values.size() ) : 2 );
+		connect( m_stepsSpin, QOverload<int>::of( &QSpinBox::valueChanged ),
+			this, &ControlShortcutDialog::onStepsChanged );
+		form->addRow( tr( "Steps:" ), m_stepsSpin );
 
-	auto* scroll = new QScrollArea( this );
-	scroll->setWidget( stepsGroup );
-	scroll->setWidgetResizable( true );
-	scroll->setFrameShape( QFrame::NoFrame );
-	scroll->setMaximumHeight( 220 );
-	mainLayout->addWidget( scroll, 1 );
+		m_modeCombo = new QComboBox( this );
+		m_modeCombo->addItem( tr( "Sequential (in order, wraps around)" ),
+			static_cast<int>( ControlShortcuts::StepMode::Sequential ) );
+		m_modeCombo->addItem( tr( "Random (random value each press)" ),
+			static_cast<int>( ControlShortcuts::StepMode::Random ) );
+		m_modeCombo->addItem( tr( "Reverse (last to first, wraps around)" ),
+			static_cast<int>( ControlShortcuts::StepMode::Reverse ) );
+		if( existing != nullptr )
+		{
+			m_modeCombo->setCurrentIndex( m_modeCombo->findData(
+				static_cast<int>( existing->mode ) ) );
+		}
+		form->addRow( tr( "Step order:" ), m_modeCombo );
 
-	auto* fillBtn = new QPushButton( tr( "Fill evenly from min to max" ), this );
-	fillBtn->setToolTip( tr( "Distribute the step values linearly between the control's minimum and maximum" ) );
-	connect( fillBtn, &QPushButton::clicked, this, &ControlShortcutDialog::onFillEvenly );
-	mainLayout->addWidget( fillBtn );
+		auto* stepsGroup = new QGroupBox( tr( "Step values (pressed %1 times = one full cycle)" )
+			.arg( m_stepsSpin->value() ), this );
+		auto* stepsLayout = new QVBoxLayout( stepsGroup );
+		m_stepsContainer = stepsGroup;
+		m_stepsLayout = stepsLayout;
+
+		auto* scroll = new QScrollArea( this );
+		scroll->setWidget( stepsGroup );
+		scroll->setWidgetResizable( true );
+		scroll->setFrameShape( QFrame::NoFrame );
+		scroll->setMaximumHeight( 220 );
+		mainLayout->addWidget( scroll, 1 );
+
+		auto* fillBtn = new QPushButton( tr( "Fill evenly from min to max" ), this );
+		fillBtn->setToolTip( tr( "Distribute the step values linearly between the control's minimum and maximum" ) );
+		connect( fillBtn, &QPushButton::clicked, this, &ControlShortcutDialog::onFillEvenly );
+		mainLayout->addWidget( fillBtn );
+	}
 
 	auto* buttons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this );
 	if( m_hadExisting )
@@ -194,6 +223,8 @@ void ControlShortcutDialog::init( const QString& targetId, const QString& label,
 
 void ControlShortcutDialog::rebuildValueRows()
 {
+	if( m_activatesWidget || m_stepsLayout == nullptr ) { return; }
+
 	// clear old rows
 	while( QLayoutItem* item = m_stepsLayout->takeAt( 0 ) )
 	{
@@ -253,6 +284,7 @@ void ControlShortcutDialog::onStepsChanged( int count )
 void ControlShortcutDialog::onFillEvenly()
 {
 	const int count = m_valueSpins.size();
+	if( count == 0 ) { return; }
 	for( int i = 0; i < count; ++i )
 	{
 		const float v = count > 1
@@ -300,13 +332,14 @@ void ControlShortcutDialog::accept()
 		values << static_cast<float>( spin->value() );
 	}
 
-	const auto mode = static_cast<ControlShortcuts::StepMode>(
-		m_modeCombo->currentData().toInt() );
+	const auto mode = m_modeCombo != nullptr
+		? static_cast<ControlShortcuts::StepMode>( m_modeCombo->currentData().toInt() )
+		: ControlShortcuts::StepMode::Sequential;
 
 	const bool ok = m_targetWidget != nullptr
 		? controlShortcuts()->setBinding( m_targetWidget, key, values, mode )
 		: controlShortcuts()->setBindingForId( m_targetId, m_label,
-			m_minValue, m_maxValue, key, values, mode );
+			m_minValue, m_maxValue, key, values, mode, m_activatesWidget );
 
 	if( !ok )
 	{

@@ -44,6 +44,7 @@ namespace lmms
 namespace gui
 {
 
+class ControlSurfaceDock;
 class PluginView;
 class SubWindow;
 class ToolButton;
@@ -159,6 +160,7 @@ public slots:
 	void showSettingsDialog();
 	void showThemeDialog();
 	void showShortcutsDialog();
+	void showDiagnosticsDialog();
 	void aboutLMMS();
 	void help();
 	void toggleAutomationEditorWin();
@@ -170,6 +172,8 @@ public slots:
 	void togglePianoRollWin();
 	void toggleMinimapWin();
 	void toggleControllerRack();
+	void toggleControlSurface();
+	void showControlSurface();
 	void toggleFullscreen();
 
 	void updatePlayPauseIcons();
@@ -239,6 +243,7 @@ private:
 
 	MovableQMdiArea * m_workspace;
 	WorkspaceMinimap * m_minimap;
+	ControlSurfaceDock * m_controlSurfaceDock = nullptr;
 
 	QWidget * m_toolBar;
 	QGridLayout * m_toolBarLayout;

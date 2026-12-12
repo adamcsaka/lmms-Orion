@@ -1,0 +1,103 @@
+---
+name: sanitizers
+'on':
+  workflow_dispatch:
+  push:
+    branches: [master]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  asan-ubsan:
+    name: ASan + UBSan build & tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: offscreen
+      ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            $(xargs < .github/workflows/deps-ubuntu-24.04-gcc.txt) \
+            extra-cmake-modules ninja-build || true
+          sudo apt-get install -y --no-install-recommends \
+            qt6-base-dev libqt6svg6-dev qt6-tools-dev-tools
+
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DTARGET_UARCH=official \
+            -DLMMS_PLUGIN_EXCLUDE="Vestige" \
+            -DUSE_WERROR=OFF \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build LMMS
+        run: cmake --build build
+
+      - name: Run tests
+        run: |
+          cd build/tests
+          ctest --output-on-failure -j2
+
+  tsan:
+    name: TSan build & tests (informational)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    # ThreadSanitizer flags many Qt-internal races that are not ours; keep
+    # this job visible but non-blocking until the baseline is clean.
+    continue-on-error: true
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: offscreen
+      TSAN_OPTIONS: halt_on_error=0:second_deadlock_stack=1
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            $(xargs < .github/workflows/deps-ubuntu-24.04-gcc.txt) \
+            extra-cmake-modules ninja-build || true
+          sudo apt-get install -y --no-install-recommends \
+            qt6-base-dev libqt6svg6-dev qt6-tools-dev-tools
+
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DTARGET_UARCH=official \
+            -DLMMS_PLUGIN_EXCLUDE="Vestige" \
+            -DUSE_WERROR=OFF \
+            -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=thread"
+
+      - name: Build LMMS
+        run: cmake --build build
+
+      - name: Run tests
+        run: |
+          cd build/tests
+          ctest --output-on-failure -j2

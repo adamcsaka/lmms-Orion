@@ -183,8 +183,6 @@ file(REMOVE "${APP}/${lmms}.svg")
 # Remove libraries that are normally system-provided
 file(GLOB EXCLUDE_LIBS
 	"${APP}/usr/lib/libwine*"
-	"${APP}/usr/lib/libcarla_native*"
-	"${APP}/usr/lib/${lmms}/optional/libcarla*"
 	"${APP}/usr/lib/libjack*")
 
 # Never ship Qt5 libraries: the binary is built against Qt6, and a stray

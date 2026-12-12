@@ -98,7 +98,16 @@ public:
 		return m_TrackContainerType;
 	}
 
-	virtual AutomatedValueMap automatedValuesAt(TimePos time, int clipNum = -1) const;
+	//! Fills \a values with the automated values at \a time. Reusing the map
+	//! avoids a fresh allocation on the audio thread.
+	virtual void automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const;
+
+	AutomatedValueMap automatedValuesAt(TimePos time, int clipNum = -1) const
+	{
+		AutomatedValueMap values;
+		automatedValuesAt(time, clipNum, values);
+		return values;
+	}
 
 signals:
 	void trackAdded( lmms::Track * _track );
@@ -106,7 +115,16 @@ signals:
 	void trackMoved();
 
 protected:
-	static AutomatedValueMap automatedValuesFromTracks(const TrackList &tracks, TimePos timeStart, int clipNum = -1);
+	static void automatedValuesFromTracks(const TrackList &tracks, TimePos timeStart,
+		int clipNum, AutomatedValueMap& values);
+
+	static AutomatedValueMap automatedValuesFromTracks(const TrackList &tracks,
+		TimePos timeStart, int clipNum = -1)
+	{
+		AutomatedValueMap values;
+		automatedValuesFromTracks(tracks, timeStart, clipNum, values);
+		return values;
+	}
 
 	mutable QReadWriteLock m_tracksMutex;
 

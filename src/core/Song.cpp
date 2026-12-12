@@ -369,9 +369,13 @@ void Song::removeOldAutomatedValue(AutomatableModel* am)
 
 void Song::processAutomations(const TrackList &tracklist, TimePos timeStart, f_cnt_t)
 {
-	AutomatedValueMap values;
-
-	QSet<const AutomatableModel*> recordedModels;
+	// Reuse the member containers: this runs on the audio thread once per tick.
+	AutomatedValueMap& values = m_automatedValuesScratch;
+	QSet<const AutomatableModel*>& recordedModels = m_recordedModelsScratch;
+	Track::clipVector& clips = m_trackClipsScratch;
+	values.clear();
+	recordedModels.clear();
+	clips.clear();
 
 	TrackContainer* container = this;
 	int clipNum = -1;
@@ -393,10 +397,9 @@ void Song::processAutomations(const TrackList &tracklist, TimePos timeStart, f_c
 		return;
 	}
 
-	values = container->automatedValuesAt(timeStart, clipNum);
+	container->automatedValuesAt(timeStart, clipNum, values);
 	const TrackList& tracks = container->tracks();
 
-	Track::clipVector clips;
 	for (Track* track : tracks)
 	{
 		if (track->type() == Track::Type::Automation) {
@@ -435,7 +438,6 @@ void Song::processAutomations(const TrackList &tracklist, TimePos timeStart, f_c
 			am->setUseControllerValue(true);
 		}
 	}
-	m_oldAutomatedValues = values;
 
 	// Apply values
 	for (auto it = values.begin(); it != values.end(); it++)
@@ -454,6 +456,10 @@ void Song::processAutomations(const TrackList &tracklist, TimePos timeStart, f_c
 			model->setValue(model->scaledValue(it.value()), true);
 		}
 	}
+
+	// Remember this tick's values for the next call without copying the map:
+	// the old map's storage becomes next tick's scratch buffer.
+	std::swap(m_oldAutomatedValues, values);
 }
 
 void Song::setRecordingAutomation( bool record )
@@ -1023,11 +1029,14 @@ bpm_t Song::getTempo()
 }
 
 
-AutomatedValueMap Song::automatedValuesAt(TimePos time, int clipNum) const
+void Song::automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const
 {
-	auto trackList = TrackList{m_globalAutomationTrack};
+	// Reuse the list: this is called once per audio tick.
+	thread_local TrackList trackList;
+	trackList.clear();
+	trackList.push_back(m_globalAutomationTrack);
 	trackList.insert(trackList.end(), tracks().begin(), tracks().end());
-	return TrackContainer::automatedValuesFromTracks(trackList, time, clipNum);
+	TrackContainer::automatedValuesFromTracks(trackList, time, clipNum, values);
 }
 
 

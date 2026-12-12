@@ -11,10 +11,6 @@
 			]
 		},
 		{
-			"name": "fltk",
-			"default-features": false
-		},
-		{
 			"name": "fluidsynth",
 			"default-features": false,
 			"features": [

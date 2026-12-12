@@ -182,6 +182,11 @@ protected slots:
 	void zoomingXChanged();
 	void zoomingYChanged();
 
+	//! Adopt the shared editor grid as quantization while grid linking is on.
+	void syncQuantizeFromSharedSettings();
+	//! Adopt the shared horizontal zoom while zoom linking is on.
+	void syncZoomFromSharedSettings();
+
 	void updateYDelta();
 
 	//! @brief Updates the clip's quantization using the current user selected value.

@@ -22,11 +22,19 @@
 
 #include "ControlShortcuts.h"
 
+#include <QAbstractButton>
+#include <QAbstractSpinBox>
 #include <QApplication>
+#include <QComboBox>
+#include <QContextMenuEvent>
 #include <QEvent>
 #include <QKeySequence>
+#include <QMenu>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QShortcut>
+#include <QTabBar>
+#include <QToolButton>
 #include <QVariant>
 #include <QWidget>
 
@@ -37,6 +45,7 @@
 #include "AutomatableModel.h"
 #include "AutomatableModelView.h"
 #include "ConfigManager.h"
+#include "ControlShortcutDialog.h"
 #include "Engine.h"
 #include "ProjectJournal.h"
 #include "Song.h"
@@ -59,6 +68,99 @@ QString withoutIndices( const QString& id )
 	QString out = id;
 	out.remove( re );
 	return out;
+}
+
+//! Human readable ancestor path: the window titles from the top-level window
+//! down to the widget, so equal control names in different windows differ.
+QString contextPath( QWidget* w )
+{
+	QStringList parts;
+	for( QWidget* cur = w; cur != nullptr; cur = cur->parentWidget() )
+	{
+		const QString title = cur->windowTitle().trimmed();
+		if( !title.isEmpty() && !parts.contains( title ) ) { parts.prepend( title ); }
+	}
+	return parts.join( QStringLiteral( " / " ) );
+}
+
+//! Bindings are stored tab-separated, so labels must not contain tabs.
+QString sanitizedLabel( QString label )
+{
+	label.replace( QLatin1Char( '\t' ), QLatin1Char( ' ' ) );
+	label.replace( QLatin1Char( '\n' ), QLatin1Char( ' ' ) );
+	return label.trimmed();
+}
+
+//! Human readable name of a shortcut target: the model's full name when there
+//! is one, otherwise the button text / tooltip / accessible name, followed by
+//! the window context.
+QString widgetLabel( QWidget* w )
+{
+	if( w == nullptr ) { return QString(); }
+
+	QString label;
+	if( auto* amv = dynamic_cast<AutomatableModelView*>( w ) )
+	{
+		if( auto* model = amv->modelUntyped(); model != nullptr )
+		{
+			label = model->fullDisplayName();
+			label.replace( QLatin1Char( '>' ), QStringLiteral( " / " ) );
+		}
+	}
+	if( label.isEmpty() )
+	{
+		if( auto* button = qobject_cast<QAbstractButton*>( w ) )
+		{
+			label = button->text();
+			if( label.isEmpty() ) { label = button->toolTip(); }
+			if( label.isEmpty() ) { label = button->accessibleName(); }
+		}
+	}
+	if( label.isEmpty() ) { label = w->windowTitle(); }
+	if( label.isEmpty() ) { label = QString::fromLatin1( w->metaObject()->className() ); }
+
+	const QString context = contextPath( w );
+	if( !context.isEmpty() && !label.contains( context ) )
+	{
+		label += QStringLiteral( " (%1)" ).arg( context );
+	}
+	return sanitizedLabel( label );
+}
+
+//! Whether a plain widget button should be auto-registered as a shortcut
+//! target. Skips the internal buttons of spin boxes, combo boxes, scroll
+//! bars and tab bars, and buttons that already have a QAction (those are
+//! covered by the application shortcut list).
+bool shouldAutoRegisterButton( QWidget* w )
+{
+	auto* button = qobject_cast<QAbstractButton*>( w );
+	if( button == nullptr ) { return false; }
+	// A toolbar button that exposes a QAction is already covered by the
+	// application shortcut list.
+	if( auto* toolButton = qobject_cast<QToolButton*>( button );
+		toolButton != nullptr && toolButton->defaultAction() != nullptr )
+	{
+		return false;
+	}
+	if( button->objectName().startsWith( QLatin1String( "qt_" ) ) ) { return false; }
+	if( auto* parentButton = qobject_cast<QAbstractButton*>( button->parentWidget() ) )
+	{
+		Q_UNUSED( parentButton )
+		return false;
+	}
+	for( QWidget* p = button->parentWidget(); p != nullptr; p = p->parentWidget() )
+	{
+		if( qobject_cast<QAbstractSpinBox*>( p ) != nullptr
+			|| qobject_cast<QComboBox*>( p ) != nullptr
+			|| qobject_cast<QScrollBar*>( p ) != nullptr
+			|| qobject_cast<QTabBar*>( p ) != nullptr
+			|| qobject_cast<QMenu*>( p ) != nullptr )
+		{
+			return false;
+		}
+	}
+	return !button->text().isEmpty() || !button->toolTip().isEmpty()
+		|| !button->icon().isNull() || !button->accessibleName().isEmpty();
 }
 
 } // namespace
@@ -124,21 +226,29 @@ QString ControlShortcuts::targetIdFor( QWidget* w ) const
 void ControlShortcuts::registerTarget( QWidget* w )
 {
 	if( w == nullptr ) { return; }
-	const QString id = targetIdFor( w );
-	// drop stale ids that still point at this widget so re-registration
-	// after a hierarchy change does not leave duplicates behind
-	for( auto it = m_targets.begin(); it != m_targets.end(); )
+	// The Control Surface only shows copies of real controls - registering
+	// them would duplicate every entry and let the panel list itself.
+	for( QWidget* cur = w; cur != nullptr; cur = cur->parentWidget() )
 	{
-		if( it.key() != id && it.value() == w )
-		{
-			it = m_targets.erase( it );
-		}
-		else
-		{
-			++it;
-		}
+		if( cur->property( "lmms.controlSurface" ).toBool() ) { return; }
+	}
+	const QString id = targetIdFor( w );
+	// fast path: already registered under the live id
+	if( m_targets.value( id ) == w )
+	{
+		m_widgetIds.insert( w, id );
+		return;
+	}
+	// drop the id this widget was registered under before, so a hierarchy
+	// change does not leave duplicates behind. Tracking the last id per
+	// widget keeps this O(1) instead of scanning every target.
+	const QString oldId = m_widgetIds.value( w );
+	if( !oldId.isEmpty() && oldId != id && m_targets.value( oldId ) == w )
+	{
+		m_targets.remove( oldId );
 	}
 	m_targets.insert( id, QPointer<QWidget>( w ) );
+	m_widgetIds.insert( w, id );
 }
 
 
@@ -157,6 +267,12 @@ AutomatableModel* ControlShortcuts::modelFor( QWidget* w ) const
 }
 
 
+bool ControlShortcuts::isActivatable( QWidget* w )
+{
+	return qobject_cast<QAbstractButton*>( w ) != nullptr;
+}
+
+
 QList<ControlShortcuts::TargetInfo> ControlShortcuts::registeredTargets() const
 {
 	QList<TargetInfo> out;
@@ -164,9 +280,8 @@ QList<ControlShortcuts::TargetInfo> ControlShortcuts::registeredTargets() const
 	{
 		QWidget* w = it.value();
 		if( w == nullptr ) { continue; }
-		AutomatableModel* model = modelFor( w );
-		if( model == nullptr ) { continue; }
-		QString label = model->displayName();
+		if( modelFor( w ) == nullptr && !isActivatable( w ) ) { continue; }
+		QString label = widgetLabel( w );
 		if( label.isEmpty() ) { label = it.key(); }
 		out.append( { it.key(), label, w } );
 	}
@@ -289,9 +404,8 @@ bool ControlShortcuts::setBinding( QWidget* w, const QString& keySequence,
 	registerTarget( w );
 
 	AutomatableModel* model = modelFor( w );
-	const QString label = model != nullptr && !model->displayName().isEmpty()
-		? model->displayName()
-		: ( w->windowTitle().isEmpty() ? w->metaObject()->className() : w->windowTitle() );
+	const bool activatesWidget = model == nullptr && isActivatable( w );
+	const QString label = widgetLabel( w );
 
 	const QString id = targetIdFor( w );
 
@@ -314,13 +428,13 @@ bool ControlShortcuts::setBinding( QWidget* w, const QString& keySequence,
 	return setBindingForId( id, label,
 		model != nullptr ? model->minValue<float>() : 0.0f,
 		model != nullptr ? model->maxValue<float>() : 0.0f,
-		keySequence, values, mode );
+		keySequence, values, mode, activatesWidget );
 }
 
 
 bool ControlShortcuts::setBindingForId( const QString& id, const QString& label,
 	float minValue, float maxValue, const QString& keySequence,
-	const QVector<float>& values, StepMode mode )
+	const QVector<float>& values, StepMode mode, bool activatesWidget )
 {
 	Binding b;
 	b.keySequence = keySequence;
@@ -330,11 +444,12 @@ bool ControlShortcuts::setBindingForId( const QString& id, const QString& label,
 	b.minValue = minValue;
 	b.maxValue = maxValue;
 	b.position = 0;
+	b.activatesWidget = activatesWidget;
 
 	// refuse empty bindings, keys already used by another control
 	// shortcut, and keys already used by an application shortcut
 	// (Qt treats those as ambiguous and NEITHER would fire).
-	if( keySequence.isEmpty() || values.isEmpty() ) { return false; }
+	if( keySequence.isEmpty() || ( values.isEmpty() && !activatesWidget ) ) { return false; }
 	const QKeySequence ks( keySequence );
 	if( ks.isEmpty() ) { return false; }
 	for( auto it = m_bindings.constBegin(); it != m_bindings.constEnd(); ++it )
@@ -460,10 +575,18 @@ void ControlShortcuts::triggerId( const QString& id )
 		if( bit == m_bindings.end() ) { return; }
 	}
 
-	AutomatableModel* model = modelFor( target );
-	if( model == nullptr ) { return; }
-
 	Binding& b = *bit;
+	AutomatableModel* model = modelFor( target );
+	if( b.activatesWidget || model == nullptr )
+	{
+		// No model behind the widget: the shortcut just activates it.
+		if( auto* button = qobject_cast<QAbstractButton*>( target ) )
+		{
+			button->click();
+		}
+		return;
+	}
+
 	int idx = 0;
 	switch( b.mode )
 	{
@@ -490,11 +613,40 @@ void ControlShortcuts::triggerId( const QString& id )
 bool ControlShortcuts::eventFilter( QObject* watched, QEvent* event )
 {
 	const auto type = event->type();
+
+	// Right-clicking a plain button offers to assign a control shortcut,
+	// just like knobs and sliders do. Buttons that already have their own
+	// context menu (model-backed buttons) are left alone.
+	if( type == QEvent::ContextMenu )
+	{
+		auto* w = qobject_cast<QWidget*>( watched );
+		if( w != nullptr
+			&& dynamic_cast<AutomatableModelView*>( w ) == nullptr
+			&& shouldAutoRegisterButton( w )
+			&& !( QApplication::mouseButtons() & Qt::LeftButton )
+			&& QApplication::activeModalWidget() == nullptr )
+		{
+			auto* ce = static_cast<QContextMenuEvent*>( event );
+			QMenu menu( w );
+			auto* action = menu.addAction( tr( "Keyboard shortcut…" ) );
+			connect( action, &QAction::triggered, w, [w]() {
+				ControlShortcutDialog dlg( w, w );
+				dlg.exec();
+			} );
+			menu.exec( ce->globalPos() );
+			return true;
+		}
+	}
+
 	if( type == QEvent::Show || type == QEvent::ParentChange )
 	{
 		if( auto* w = qobject_cast<QWidget*>( watched ) )
 		{
 			if( dynamic_cast<AutomatableModelView*>( w ) != nullptr )
+			{
+				registerTarget( w );
+			}
+			else if( shouldAutoRegisterButton( w ) )
 			{
 				registerTarget( w );
 			}
@@ -512,9 +664,10 @@ QString ControlShortcuts::serialize( const Binding& b ) const
 {
 	QStringList vals;
 	for( float v : b.values ) { vals << QString::number( v, 'g', 8 ); }
-	return QStringLiteral( "%1\t%2\t%3\t%4\t%5" )
+	return QStringLiteral( "%1\t%2\t%3\t%4\t%5\t%6" )
 		.arg( b.keySequence, QString::number( static_cast<int>( b.mode ) ),
-			vals.join( ',' ), b.label, QString::number( b.minValue ) + ',' + QString::number( b.maxValue ) );
+			vals.join( ',' ), b.label, QString::number( b.minValue ) + ',' + QString::number( b.maxValue ),
+			b.activatesWidget ? QStringLiteral( "1" ) : QStringLiteral( "0" ) );
 }
 
 
@@ -537,7 +690,8 @@ bool ControlShortcuts::deserialize( const QString& line, QString* id, Binding* b
 		b->minValue = mm[0].toFloat();
 		b->maxValue = mm[1].toFloat();
 	}
-	return !b->values.isEmpty();
+	b->activatesWidget = f.size() > 6 && f[6].toInt() != 0;
+	return !b->values.isEmpty() || b->activatesWidget;
 }
 
 

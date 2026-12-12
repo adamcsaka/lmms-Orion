@@ -284,7 +284,13 @@ public slots:
 	//! mute state of all tracks, and set our mute state to on and all the others to off.
 	void toggleSolo();
 
+	//! While active, solo model changes skip the exclusive-solo logic. Used
+	//! when a collapsed group header drives the solo state of all members.
+	static void setGroupSoloPropagation( bool active );
+
 private:
+	static bool s_groupSoloPropagation;
+
 	//! @brief Save this track's settings to file
 	//!
 	//! We save the track type and its muted state and solo state, then append the track-specific settings. Then we

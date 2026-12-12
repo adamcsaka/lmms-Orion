@@ -30,6 +30,7 @@
 
 #include <QString>
 #include <QHash>  // IWYU pragma: keep
+#include <QSet>
 #include <QTimer>
 
 #include "AudioEngine.h"
@@ -261,7 +262,8 @@ public:
 	}
 
 	//TODO: Add Q_DECL_OVERRIDE when Qt4 is dropped
-	AutomatedValueMap automatedValuesAt(TimePos time, int clipNum = -1) const override;
+	using TrackContainer::automatedValuesAt;
+	void automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const override;
 
 	// file management
 	void createNewProject();
@@ -502,6 +504,12 @@ private:
 	std::shared_ptr<Keymap> m_keymaps[MaxKeymapCount];
 
 	AutomatedValueMap m_oldAutomatedValues;
+
+	//! Scratch buffers reused by processAutomations on the audio thread so
+	//! each tick does not construct new containers.
+	AutomatedValueMap m_automatedValuesScratch;
+	QSet<const AutomatableModel*> m_recordedModelsScratch;
+	Track::clipVector m_trackClipsScratch;
 
 	bool m_patternStoreRestored = false;
 

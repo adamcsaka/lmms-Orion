@@ -35,14 +35,17 @@
 #include <QPainterPath> // IWYU pragma: keep
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QStyleOption>
 #include <QToolTip>
 #include <cmath>
+#include <limits>
 
 #include "ActionGroup.h"
 #include "AutomationNode.h"
 #include "ComboBox.h"
 #include "DeprecationHelper.h"
+#include "SharedEditorSettings.h"
 #include "DetuningHelper.h"
 #include "Engine.h"
 #include "FontHelper.h"
@@ -2364,6 +2367,51 @@ void AutomationEditor::setQuantization()
 }
 
 
+void AutomationEditor::syncQuantizeFromSharedSettings()
+{
+	if( !sharedEditorSettings()->isGridLinked() ) { return; }
+
+	const int ticks = sharedEditorSettings()->gridTicks();
+	int bestIndex = m_quantizeModel.value();
+	int bestDiff = std::numeric_limits<int>::max();
+	for( int i = 0; i < static_cast<int>( m_quantizeModel.size() ); ++i )
+	{
+		const int diff = qAbs( DefaultTicksPerBar / Quantizations[i] - ticks );
+		if( diff < bestDiff ) { bestDiff = diff; bestIndex = i; }
+	}
+
+	if( m_quantizeModel.value() != bestIndex )
+	{
+		const QSignalBlocker blocker( &m_quantizeModel );
+		m_quantizeModel.setValue( bestIndex );
+		setQuantization();
+	}
+}
+
+
+void AutomationEditor::syncZoomFromSharedSettings()
+{
+	if( !sharedEditorSettings()->isZoomLinked() ) { return; }
+	if( m_zoomingXModel.size() == 0 ) { return; }
+
+	const int ppb = sharedEditorSettings()->pixelsPerBar();
+	int bestIndex = m_zoomingXModel.value();
+	int bestDiff = std::numeric_limits<int>::max();
+	for( int i = 0; i < static_cast<int>( m_zoomingXModel.size() ); ++i )
+	{
+		const int diff = qAbs( static_cast<int>( m_zoomXLevels[i] * DEFAULT_PPB ) - ppb );
+		if( diff < bestDiff ) { bestDiff = diff; bestIndex = i; }
+	}
+
+	if( m_zoomingXModel.value() != bestIndex )
+	{
+		const QSignalBlocker blocker( &m_zoomingXModel );
+		m_zoomingXModel.setValue( bestIndex );
+		zoomingXChanged();
+	}
+}
+
+
 
 
 void AutomationEditor::updateTopBottomLevels()
@@ -2602,6 +2650,20 @@ AutomationEditorWindow::AutomationEditorWindow() :
 	connect( &m_editor->m_zoomingXModel, SIGNAL(dataChanged()),
 			m_editor, SLOT(zoomingXChanged()));
 
+	// Follow the shared horizontal zoom while linked to the other editors.
+	connect( sharedEditorSettings(), &SharedEditorSettings::pixelsPerBarChanged,
+		m_editor, &AutomationEditor::syncZoomFromSharedSettings );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged,
+		m_editor, [this]( bool linked ) { if( linked ) { m_editor->syncZoomFromSharedSettings(); } } );
+	connect( &m_editor->m_zoomingXModel, &ComboBoxModel::dataChanged, m_editor, [this]() {
+		if( sharedEditorSettings()->isZoomLinked() )
+		{
+			sharedEditorSettings()->setPixelsPerBar( static_cast<int>(
+				m_editor->m_zoomXLevels[m_editor->m_zoomingXModel.value()] * AutomationEditor::DEFAULT_PPB ) );
+		}
+	} );
+	if( sharedEditorSettings()->isZoomLinked() ) { m_editor->syncZoomFromSharedSettings(); }
+
 	auto zoom_y_label = new QLabel(zoomToolBar);
 	zoom_y_label->setPixmap( embed::getIconPixmap( "zoom_y" ) );
 
@@ -2623,6 +2685,14 @@ AutomationEditorWindow::AutomationEditorWindow() :
 
 	zoomToolBar->addWidget( zoom_x_label );
 	zoomToolBar->addWidget( m_zoomingXComboBox );
+
+	auto linkZoomAction = zoomToolBar->addAction( tr( "Link zoom" ) );
+	linkZoomAction->setCheckable( true );
+	linkZoomAction->setChecked( sharedEditorSettings()->isZoomLinked() );
+	linkZoomAction->setToolTip( tr( "Use the same horizontal zoom as the Song Editor, Pattern Editor and Piano Roll.\nUncheck to zoom this window separately." ) );
+	connect( linkZoomAction, &QAction::toggled, sharedEditorSettings(), &SharedEditorSettings::setZoomLinked );
+	connect( sharedEditorSettings(), &SharedEditorSettings::zoomLinkedChanged, linkZoomAction, &QAction::setChecked );
+
 	zoomToolBar->addSeparator();
 	zoomToolBar->addWidget( zoom_y_label );
 	zoomToolBar->addWidget( m_zoomingYComboBox );
@@ -2639,8 +2709,29 @@ AutomationEditorWindow::AutomationEditorWindow() :
 
 	m_quantizeComboBox->setModel( &m_editor->m_quantizeModel );
 
+	// Follow the shared editing grid while linked to the other editors.
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridTicksChanged,
+		m_editor, &AutomationEditor::syncQuantizeFromSharedSettings );
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridLinkedChanged,
+		m_editor, [this]( bool linked ) { if( linked ) { m_editor->syncQuantizeFromSharedSettings(); } } );
+	connect( &m_editor->m_quantizeModel, &ComboBoxModel::dataChanged, m_editor, [this]() {
+		if( sharedEditorSettings()->isGridLinked() )
+		{
+			sharedEditorSettings()->setGridTicks(
+				DefaultTicksPerBar / Quantizations[m_editor->m_quantizeModel.value()] );
+		}
+	} );
+	if( sharedEditorSettings()->isGridLinked() ) { m_editor->syncQuantizeFromSharedSettings(); }
+
 	quantizationActionsToolBar->addWidget( quantize_lbl );
 	quantizationActionsToolBar->addWidget( m_quantizeComboBox );
+
+	auto linkGridAction = quantizationActionsToolBar->addAction( tr( "Link grid" ) );
+	linkGridAction->setCheckable( true );
+	linkGridAction->setChecked( sharedEditorSettings()->isGridLinked() );
+	linkGridAction->setToolTip( tr( "Use the same grid as the Song Editor, Pattern Editor and Piano Roll.\nUncheck to set this window's quantization separately." ) );
+	connect( linkGridAction, &QAction::toggled, sharedEditorSettings(), &SharedEditorSettings::setGridLinked );
+	connect( sharedEditorSettings(), &SharedEditorSettings::gridLinkedChanged, linkGridAction, &QAction::setChecked );
 
 	m_resetGhostNotes = new QPushButton(m_toolBar);
 	m_resetGhostNotes->setIcon(embed::getIconPixmap("clear_ghost_note"));

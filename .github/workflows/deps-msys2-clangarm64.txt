@@ -7,7 +7,6 @@ mingw-w64-clang-aarch64-ccache
 mingw-w64-clang-aarch64-clang
 mingw-w64-clang-aarch64-cmake
 mingw-w64-clang-aarch64-fftw
-mingw-w64-clang-aarch64-fltk
 mingw-w64-clang-aarch64-fluidsynth
 mingw-w64-clang-aarch64-libgig
 mingw-w64-clang-aarch64-libsamplerate

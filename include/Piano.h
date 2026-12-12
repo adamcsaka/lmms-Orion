@@ -26,6 +26,7 @@
 #define LMMS_PIANO_H
 
 #include <array>
+#include <atomic>
 
 #include "Model.h"
 #include "Note.h"
@@ -59,7 +60,8 @@ public:
 
 	bool isKeyPressed(int key) const
 	{
-		return m_pressedKeys[key];
+		// The audio thread updates the key state while the GUI paints it.
+		return m_pressedKeys[key].load(std::memory_order_relaxed);
 	}
 
 	//! @brief Handle a note being pressed on our keyboard display
@@ -99,7 +101,7 @@ private:
 
 	InstrumentTrack* m_instrumentTrack;
 	MidiEventProcessor* m_midiEvProc;
-	std::array<bool, NumKeys> m_pressedKeys = {};
+	std::array<std::atomic<bool>, NumKeys> m_pressedKeys;
 
 } ;
 

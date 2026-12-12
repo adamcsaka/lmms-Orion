@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.1.0] - Unreleased
+
+> Interaction milestone: the infinite drag no longer jumps when the cursor wraps at a screen edge, the Automation Editor joins the shared grid/zoom, every button can get a keyboard shortcut, and the Control Surface is a dockable, rearrangeable panel that can stay open while editing or playing.
+
+### Fixed
+- **Value jump when an infinite drag crossed the screen edge:** `QCursor::setPos()` can deliver a mouse-move event synchronously on some platforms. The reference position was only updated *after* the warp, so that event computed a delta across the whole screen and threw the value much further than a normal drag step. Knobs/sliders (`FloatModelEditorBase`), LCD spin boxes and LCD float spin boxes now update their reference **before** moving the cursor.
+- **Downward drag got stuck (v16.1 regression, reported and reverted):** the experimental stale-event guard and the available-geometry wrap bounds could swallow legitimate mouse events after a warp. The wrap logic is back to the proven v16.0 behaviour (screen under the cursor with a primary-screen fallback, plain geometry) and keeps only the safe reference-position fix. The fader's experimental offset compensation was reverted as well.
+- **Control Surface opened slowly:** the panel now appears first and fills itself from the event loop instead of building every control widget before the window is shown, and target registration no longer scans all targets for every new widget.
+- **Explode pattern merged same-named tracks:** the Song Editor destination was matched by track name only, so several pattern tracks with the same name all landed in the first matching track. Each destination is now consumed once; additional same-named pattern tracks get their own track.
+- **Application shortcuts list was mostly empty:** top-level windows are not children of `qApp` in Qt, so the old scan (`qApp->findChildren`) missed nearly every QAction/QShortcut in the application. The scan now walks every top-level window (plus actions added directly to widgets and non-widget-owned shortcuts).
+- **Control Surface freeze hardening:** the context menu is never opened while a mouse button is held (a menu inside a drag's nested event loop could deadlock), drags are ignored while a modal dialog is open, and the flow layout protects itself against recursive resize/layout updates.
+
+### Added
+- **Automation Editor shares grid and zoom:** the Automation Editor now follows the same shared editing grid and horizontal zoom as the Song Editor, Pattern Editor and Piano Roll. Both have their own "Link grid" / "Link zoom" toggles, so the window can still be unlinked and keep its own quantization/zoom.
+- **Keyboard shortcuts for every button:** plain buttons (push buttons, tool buttons, check boxes, radio buttons...) are now registered as shortcut targets too. Assigning a key to a button without a value model makes the key press the button, and right-clicking such a button offers "Keyboard shortcut…" directly. Application and control shortcuts are checked against each other, so a key can never be silently ambiguous.
+- **Complete default listing:** the Application shortcuts list has a separate "Default" column for every command (including commands without a default key), plus a "Reset all" button next to the per-row reset. A "Hide commands without a key" checkbox filters the list down to bound shortcuts.
+- **Detailed shortcut names:** control labels use the model's full name (`Track 1 / Volume` instead of just `Volume`) followed by the window context, and application shortcuts show the full window path in the Window column, so equal command names from different editors can be told apart.
+- **Group-wide mute/solo:** when a track group is collapsed, the mute and solo buttons of the remaining group header now drive every member of the group (solo keeps the whole group audible and restores the previous mute states when switched off).
+- **Dockable Control Surface panel:** the Control Surface is now a `QDockWidget` that can be docked anywhere, floated as its own window, and stays open while editing or playing. Controls are packed several per row in a flow layout, every card can be dragged by its handle into a new order (remembered between sessions), the panel has a filter and a "Show every registered control" option, and each card has a button to assign/edit its keyboard shortcut.
+- **Diagnostics window:** Help → Diagnostics shows the build/platform information and the recent warnings and errors collected by a new in-memory `AppLog` (plugin load failures included), with copy and clear buttons. Plugin problems no longer disappear into the console.
+- **Sanitizer CI:** new `sanitizers.yml` builds and tests with ASan+UBSan (blocking) and TSan (informational) on Linux.
+
+### Changed
+- **Audio-thread buffers are reused:** `Song::processAutomations` no longer constructs new value maps, recorded-model sets and clip vectors every tick; the automation value API can fill an existing map and the scratch containers live on `Song`. `TrackContainer::automatedValuesFromTracks` uses thread-local, depth-indexed scratch buffers for its clip vector and nested pattern value map, and `Song::automatedValuesAt` reuses its track list.
+- **The MIDI note mutex is gone from the audio thread:** `InstrumentTrack` keeps its running-note counts in atomic integers, `Piano`'s pressed-key states are atomic, and `silenceAllNotes` resets the bookkeeping inside the documented `AudioEngine::requestChangeInModel()` safe point instead of taking a mutex per MIDI event.
+- **Control Surface does not list itself:** widgets inside the panel are no longer registered as shortcut targets, so the copies do not duplicate every entry.
+
+### Removed
+- **Carla and ZynAddSubFX are gone completely:** plugin sources, submodules, CMake options and checks, plugin-list entries, deploy references, macOS/Linux packaging hooks and the FLTK dependency are removed. A startup smoke test confirms that no Carla/Zyn library is loaded any more.
+
+---
+
 ## [v16.0.0] - Unreleased
 
 > Stability-first milestone. The v15.9 undoable track deletion could delete the same track twice and take the whole application down with it; deleting an instrument track (e.g. a Slicer) while playing triggered exactly that. Autosave is now a real crash-safety net and project recovery also works from the backup/temp files left behind by an interrupted save.

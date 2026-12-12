@@ -12,8 +12,8 @@ foglalni, zárat venni vagy lassú rendszerhívást csinálni.**
 
 | Terület | Megállapítás | Súlyosság |
 |---|---|---|
-| `Song::processAutomations` | Minden audio-periódusban heap-allokáció (`AutomatedValueMap`, `QSet`, `clipVector`) | Magas |
-| `InstrumentTrack::processOutEvent` | `m_midiNotesMutex` zár a hangszálon | Magas |
+| `Song::processAutomations` | A scratch konténerek újrahasznosítva; a `QMap` csomópontjai még cserélődhetnek | Közepes |
+| `InstrumentTrack::processOutEvent` | `m_midiNotesMutex` megszűnt (atomikus számláló + atomikus Piano billentyűállapot) | Javítva |
 | `AutomationClip::valueAt` | `m_clipMutex` zár buffer-enként (most már a hangerő/panning görbéknél is) | Közepes |
 | `Mixer::mixToChannel` | `MixerChannel::m_lock` zár a hangszálon | Közepes |
 | `NotePlayHandle` | `lock()/unlock()` (Track lock) a feldolgozás közben | Közepes |
@@ -21,17 +21,20 @@ foglalni, zárat venni vagy lassú rendszerhívást csinálni.**
 
 ## Részletek
 
-### 1. Allokáció minden periódusban (Magas)
-`Song::processAutomations` (`src/core/Song.cpp`) bufferenként új
-`AutomatedValueMap`-ot, `QSet<const AutomatableModel*>`-ot és `Track::clipVector`-t
-hoz létre. Ezek a legdrágább nem-determinisztikus műveletek a hangszálon.
-**Javaslat:** ezeket tagváltozóként tárolni és `clear()`-rel újrahasznosítani
-(a `clear()` megtartja a kapacitást), valamint a hívók előzetesen `reserve`-eljenek.
+### 1. Allokáció minden periódusban (Közepes)
+`Song::processAutomations` (`src/core/Song.cpp`) már tagváltozóként tárolja és
+újrahasznosítja az `AutomatedValueMap`, `QSet<const AutomatableModel*>` és
+`Track::clipVector` konténereket; a `TrackContainer::automatedValuesFromTracks`
+pedig thread-local, mélység-indexelt scratch puffereket használ a clip-vektorhoz
+és a beágyazott pattern-értéktérképhez. A `QMap` csomópontjai a `clear()` miatt
+még cserélődhetnek egy perióduson belül – ehhez egy generáció-számlálós,
+in-place frissítés kellene.
 
 ### 2. Zár a hangszálon (Magas/Közepes)
 - `InstrumentTrack::processOutEvent` (`src/tracks/InstrumentTrack.cpp`)
-  `m_midiNotesMutex`-et zár a note-on/off körül. Ha a GUI-szál ezt hosszabban
-  tartja, a hangszál várakozik (priority inversion → xrun).
+  már nem használ mutexet: a futó MIDI hangok számlálója atomikus, a Piano
+  billentyűállapota szintén atomikus, a `silenceAllNotes` pedig a dokumentált
+  `AudioEngine::requestChangeInModel()` biztonsági ponton belül nulláz.
 - `AutomationClip::valueAt` / `recordValue` `QMutexLocker`-rel védi a timeMap-et.
   A 15.9-es hangerő/panning görbék ezt buffer-enként, hangjegyenként hívják.
 - `Mixer::mixToChannel` a `MixerChannel::m_lock`-ot veszi.
@@ -59,6 +62,6 @@ tartani; hosszú távon egy lock-free audio–GUI csatorna.
 - A `SampleBuffer`/`AudioBuffer` fix puffereken dolgozik.
 
 ## Következő lépések
-1. `processAutomations` allokációinak megszüntetése (legkisebb kockázatú, legnagyobb haszon).
-2. `m_midiNotesMutex` kiváltása lock-free megoldásra.
-3. Terheléses mérés ASan/TSan builddel a javítások előtt és után.
+1. A maradék `QMap`-allokáció megszüntetése in-place frissítéssel.
+2. A `AutomationClip` és `MixerChannel` zárak rövidítése/optimalizálása.
+3. Terheléses mérés ASan/TSan builddel (a CI már tartalmaz ilyen jobokat).

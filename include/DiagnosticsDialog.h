@@ -1,7 +1,5 @@
 /*
- * RemoteZynAddSubFx.h - ZynAddSubFX-embedding plugin
- *
- * Copyright (c) 2008-2014 Tobias Doerffel <tobydox/at/users.sourceforge.net>
+ * DiagnosticsDialog.h - build information and recent warnings/errors
  *
  * This file is part of LMMS - https://lmms.io
  *
@@ -22,23 +20,36 @@
  *
  */
 
-#ifndef REMOTE_ZYNADDSUBFX_H
-#define REMOTE_ZYNADDSUBFX_H
+#ifndef LMMS_GUI_DIAGNOSTICS_DIALOG_H
+#define LMMS_GUI_DIAGNOSTICS_DIALOG_H
 
-#include "RemotePluginBase.h"
+#include <QDialog>
 
-namespace lmms
+class QPlainTextEdit;
+
+namespace lmms::gui
 {
 
-
-enum ZasfRemoteMessageIDs
+//! Shows the build environment and the warnings/errors collected by AppLog,
+//! with copy and clear buttons. Makes plugin-loading problems visible without
+//! starting the application from a console.
+class DiagnosticsDialog : public QDialog
 {
-	IdZasfPresetDirectory = RemoteMessageIDs::IdUserBase,
-	IdZasfLmmsWorkingDirectory,
-	IdZasfSetPitchWheelBendRange
-} ;
+	Q_OBJECT
+public:
+	explicit DiagnosticsDialog( QWidget* parent = nullptr );
 
+private slots:
+	void refresh();
+	void copyToClipboard();
+	void clearLog();
 
-} // namespace lmms
+private:
+	QString buildReport() const;
 
-#endif
+	QPlainTextEdit* m_text = nullptr;
+};
+
+} // namespace lmms::gui
+
+#endif // LMMS_GUI_DIAGNOSTICS_DIALOG_H

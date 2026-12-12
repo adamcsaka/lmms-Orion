@@ -27,6 +27,7 @@
 
 #include "lmms_export.h"
 
+class QCheckBox;
 class QLineEdit;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -46,11 +47,15 @@ class LMMS_EXPORT ShortcutsDialog : public QDialog
 public:
 	explicit ShortcutsDialog( QWidget* parent = nullptr );
 
+	//! True when the user asked to open the Control Surface from this dialog.
+	bool controlSurfaceRequested() const { return m_controlSurfaceRequested; }
+
 private slots:
 	void onControlItemActivated( QTreeWidgetItem* item, int column );
 	void onAppItemActivated( QTreeWidgetItem* item, int column );
 	void onRemoveControlShortcut();
 	void onResetAppShortcut();
+	void onResetAllAppShortcuts();
 	void onFilterChanged( const QString& text );
 
 protected:
@@ -66,6 +71,9 @@ private:
 	QLineEdit* m_filterEdit = nullptr;
 	QTreeWidget* m_controlTree = nullptr;
 	QTreeWidget* m_appTree = nullptr;
+	QCheckBox* m_hideUnboundCheck = nullptr;
+	QCheckBox* m_onlyChangedCheck = nullptr;
+	bool m_controlSurfaceRequested = false;
 };
 
 } // namespace lmms::gui

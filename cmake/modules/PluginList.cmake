@@ -27,9 +27,6 @@ SET(LMMS_PLUGIN_LIST
 	BassBooster
 	BitInvader
 	Bitcrush
-	CarlaBase
-	CarlaPatchbay
-	CarlaRack
 	Compressor
 	CrossoverEQ
 	Delay
@@ -79,7 +76,6 @@ SET(LMMS_PLUGIN_LIST
 	Vectorscope
 	Vibed
 	Xpressive
-	ZynAddSubFx
 )
 
 IF("${PLUGIN_LIST}" STREQUAL "")

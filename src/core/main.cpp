@@ -58,6 +58,7 @@
 
 #include <csignal>  // To register the signal handler
 
+#include "AppLog.h"
 #include "MainApplication.h"
 #include "ConfigManager.h"
 #include "DataFile.h"
@@ -297,9 +298,41 @@ int noInputFileError()
 }
 
 
+namespace
+{
+
+QtMessageHandler s_previousMessageHandler = nullptr;
+
+//! Keeps warnings/errors for the in-app Diagnostics dialog and still prints
+//! them through Qt's default handler.
+void lmmsMessageHandler( QtMsgType type, const QMessageLogContext& context, const QString& message )
+{
+	if( type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg )
+	{
+		const QString level = type == QtWarningMsg ? QStringLiteral( "warning" )
+			: type == QtCriticalMsg ? QStringLiteral( "critical" ) : QStringLiteral( "fatal" );
+		QString entry = QStringLiteral( "[%1] %2" ).arg( level, message );
+		if( context.file != nullptr )
+		{
+			entry += QStringLiteral( " (%1:%2)" )
+				.arg( QLatin1String( context.file ) ).arg( context.line );
+		}
+		lmms::appLog().append( entry );
+	}
+	if( s_previousMessageHandler != nullptr )
+	{
+		s_previousMessageHandler( type, context, message );
+	}
+}
+
+} // namespace
+
+
 int main( int argc, char * * argv )
 {
 	using namespace lmms;
+
+	s_previousMessageHandler = qInstallMessageHandler( lmmsMessageHandler );
 
 	bool coreOnly = false;
 	bool fullscreen = true;
