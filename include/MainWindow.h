@@ -37,6 +37,7 @@
 class QAction;
 class QDomElement;
 class QGridLayout;
+class QLabel;
 
 namespace lmms
 {
@@ -125,6 +126,7 @@ public:
 	void setSession( SessionState session )
 	{
 		m_session = session;
+		updateAutosaveStatus();
 	}
 
 	SessionState getSession()
@@ -205,6 +207,11 @@ private:
 
 	void finalize();
 
+	//! Refreshes the autosave/recovery indicator in the status bar.
+	void updateAutosaveStatus();
+	//! Shows a temporary autosave message, then returns to the normal text.
+	void flashAutosaveStatus( const QString& text, int msec = 5000 );
+
 	void toggleWindow( QWidget *window, bool forceShow = false );
 
 	void exportProject(bool multiExport = false);
@@ -273,6 +280,8 @@ private:
 	QBasicTimer m_updateTimer;
 	int m_idleUpdateDivider = 0;
 	QTimer m_autoSaveTimer;
+	QLabel* m_autosaveStatusLabel = nullptr;
+	QTimer* m_autosaveStatusResetTimer = nullptr;
 	int m_autoSaveInterval;
 
 	friend class GuiApplication;

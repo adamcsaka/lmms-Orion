@@ -29,6 +29,7 @@
 #include <QDesktopServices>
 #include <QDomElement>
 #include <QFileInfo>
+#include <QLabel>
 #include <QMdiArea>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -36,6 +37,8 @@
 #include <QPixmap>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStatusBar>
+#include <QTime>
 #include <QWheelEvent>
 
 #include "AboutDialog.h"
@@ -264,7 +267,60 @@ MainWindow::MainWindow() :
 	m_controlSurfaceDock->setVisible(
 		ConfigManager::inst()->value( "ui", "controlsurfacedockvisible", "0" ).toInt() );
 
+	// Autosave / recovery indicator in the status bar.
+	m_autosaveStatusLabel = new QLabel( this );
+	statusBar()->addPermanentWidget( m_autosaveStatusLabel );
+	m_autosaveStatusResetTimer = new QTimer( this );
+	m_autosaveStatusResetTimer->setSingleShot( true );
+	connect( m_autosaveStatusResetTimer, &QTimer::timeout,
+		this, &MainWindow::updateAutosaveStatus );
+	connect( ConfigManager::inst(), &ConfigManager::valueChanged, this,
+		[this]( const QString& cls, const QString& attr, const QString& ) {
+			if( cls == QLatin1String( "ui" )
+				&& ( attr == QLatin1String( "enableautosave" )
+					|| attr == QLatin1String( "saveinterval" )
+					|| attr == QLatin1String( "enablerunningautosave" ) ) )
+			{
+				updateAutosaveStatus();
+			}
+		} );
+	updateAutosaveStatus();
+
 	installEventFilter(this);
+}
+
+
+void MainWindow::updateAutosaveStatus()
+{
+	if( m_autosaveStatusLabel == nullptr ) { return; }
+
+	QString text;
+	if( getSession() == SessionState::Recover )
+	{
+		text = tr( "Recovery mode – save a copy!" );
+	}
+	else if( ConfigManager::inst()->value( "ui", "enableautosave", "1" ).toInt() )
+	{
+		const int minutes = qMax( 1, ConfigManager::inst()
+			->value( "ui", "saveinterval", QString::number( DEFAULT_SAVE_INTERVAL_MINUTES ) ).toInt() );
+		text = tr( "Autosave: every %1 min" ).arg( minutes );
+	}
+	else
+	{
+		text = tr( "Autosave: off" );
+	}
+	m_autosaveStatusLabel->setText( text );
+	m_autosaveStatusLabel->setToolTip( tr( "Recovery file: %1\n"
+		"Autosave also runs while playing as a crash-safety net." )
+		.arg( ConfigManager::inst()->recoveryFile() ) );
+}
+
+
+void MainWindow::flashAutosaveStatus( const QString& text, int msec )
+{
+	if( m_autosaveStatusLabel == nullptr ) { return; }
+	m_autosaveStatusLabel->setText( text );
+	if( m_autosaveStatusResetTimer != nullptr ) { m_autosaveStatusResetTimer->start( msec ); }
 }
 
 
@@ -1568,6 +1624,7 @@ void MainWindow::autoSave()
 
 	if( blocked )
 	{
+		flashAutosaveStatus( tr( "Autosave: paused" ), 3000 );
 		// try again in 10 seconds
 		if( getAutoSaveTimerInterval() != m_autoSaveShortTime )
 		{
@@ -1577,6 +1634,8 @@ void MainWindow::autoSave()
 	}
 
 	Engine::getSong()->saveProjectFile( ConfigManager::inst()->recoveryFile() );
+	flashAutosaveStatus( tr( "Autosaved %1" ).arg(
+		QTime::currentTime().toString( QStringLiteral( "HH:mm:ss" ) ) ), 5000 );
 
 	// Autosave is a crash-safety net and must never stop completely while
 	// playing. If the user disallowed the frequent autosave during playback,
