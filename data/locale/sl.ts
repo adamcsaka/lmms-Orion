@@ -6004,49 +6004,6 @@ Prepričajte se, da imate pravico za branje te datoteke in njeno mapo ter poskus
     </message>
 </context>
 <context>
-    <name>lmms::ZynAddSubFxInstrument</name>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="112"/>
-        <source>Portamento</source>
-        <translation>Portamento</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="113"/>
-        <source>Filter frequency</source>
-        <translation>Frekvenca filtra</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="114"/>
-        <source>Filter resonance</source>
-        <translation>Filter resonance</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="115"/>
-        <source>Bandwidth</source>
-        <translation>Pasovna širina</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="116"/>
-        <source>FM gain</source>
-        <translation>FM jakost</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="117"/>
-        <source>Resonance center frequency</source>
-        <translation>Središčna frekvenca resonance</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="118"/>
-        <source>Resonance bandwidth</source>
-        <translation>Pasnovna širina resonance</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="119"/>
-        <source>Forward MIDI control change events</source>
-        <translation>Posreduj dogodke za MIDI spremembo kontrole</translation>
-    </message>
-</context>
-<context>
     <name>lmms::graphModel</name>
     <message>
         <location filename="../../src/gui/widgets/Graph.cpp" line="467"/>
@@ -6634,29 +6591,6 @@ Prepričajte se, da imate pravico za branje te datoteke in njeno mapo ter poskus
         <location filename="../../src/gui/widgets/CPULoadWidget.cpp" line="106"/>
         <source> - Mixing: %1%</source>
         <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>lmms::gui::CarlaInstrumentView</name>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="626"/>
-        <source>Show GUI</source>
-        <translation>Prikaži grafični vmesnik</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="634"/>
-        <source>Click here to show or hide the graphical user interface (GUI) of Carla.</source>
-        <translation>Kliknite, če želite prikazati ali skriti grafični vmesnik (GUI) Carle.</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="637"/>
-        <source>Params</source>
-        <translation>Param</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="643"/>
-        <source>Available from Carla version 2.1 and up.</source>
-        <translation>Na voljo od Carla različice 2.1 naprej.</translation>
     </message>
 </context>
 <context>
@@ -16279,89 +16213,6 @@ Poskrbite, da boste imeli vsaj bralne pravice in poskusite znova.</translation>
         <location filename="../../plugins/Xpressive/Xpressive.cpp" line="485"/>
         <source>Smoothness</source>
         <translation>Zglajenost</translation>
-    </message>
-</context>
-<context>
-    <name>lmms::gui::ZynAddSubFxView</name>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="511"/>
-        <source>PORT</source>
-        <translation>PORT</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="512"/>
-        <source>Portamento:</source>
-        <translation>Portamento:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="514"/>
-        <source>FREQ</source>
-        <translation>FREKV</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="515"/>
-        <source>Filter frequency:</source>
-        <translation>Frekvenca filtra:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="517"/>
-        <source>RES</source>
-        <translation>LOČ</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="518"/>
-        <source>Filter resonance:</source>
-        <translation>Resonanca filtra:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="520"/>
-        <source>BW</source>
-        <translation>PŠ</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="521"/>
-        <source>Bandwidth:</source>
-        <translation>Pasovna širina:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="523"/>
-        <source>FM GAIN</source>
-        <translation>FM JAKOST</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="524"/>
-        <source>FM gain:</source>
-        <translation>FM jakost:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="526"/>
-        <source>RES CF</source>
-        <translation>LOČ SF</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="527"/>
-        <source>Resonance center frequency:</source>
-        <translation>Središčna frekvenca resonance</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="529"/>
-        <source>RES BW</source>
-        <translation>LOČ PŠ</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="530"/>
-        <source>Resonance bandwidth:</source>
-        <translation>Pasovna širina resonance:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="532"/>
-        <source>Forward MIDI control changes</source>
-        <translation>Posreduj MIDI spremembe kontrole</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="534"/>
-        <source>Show GUI</source>
-        <translation>Prikaži grafični vmesnik</translation>
     </message>
 </context>
 </TS>

@@ -784,17 +784,6 @@ If you&apos;re interested in translating LMMS in another language or want to imp
     </message>
 </context>
 <context>
-    <name>CarlaInstrumentView</name>
-    <message>
-        <source>Show GUI</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Click here to show or hide the graphical user interface (GUI) of Carla.</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
     <name>Controller</name>
     <message>
         <source>Controller %1</source>
@@ -7395,112 +7384,6 @@ Please make sure you have read-permission to the file and the directory containi
     </message>
     <message>
         <source>Crosstalk</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>ZynAddSubFxInstrument</name>
-    <message>
-        <source>Portamento</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Filter Frequency</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Filter Resonance</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Bandwidth</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>FM Gain</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Resonance Center Frequency</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Resonance Bandwidth</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Forward MIDI Control Change Events</source>
-        <translation type="unfinished"/>
-    </message>
-</context>
-<context>
-    <name>ZynAddSubFxView</name>
-    <message>
-        <source>Show GUI</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Click here to show or hide the graphical user interface (GUI) of ZynAddSubFX.</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Portamento:</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>PORT</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Filter Frequency:</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>FREQ</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Filter Resonance:</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>RES</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Bandwidth:</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>BW</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>FM Gain:</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>FM GAIN</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Resonance center frequency:</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>RES CF</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Resonance bandwidth:</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>RES BW</source>
-        <translation type="unfinished"/>
-    </message>
-    <message>
-        <source>Forward MIDI Control Changes</source>
         <translation type="unfinished"/>
     </message>
 </context>

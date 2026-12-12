@@ -6004,49 +6004,6 @@ Please make sure you have read-permission to the file and the directory containi
     </message>
 </context>
 <context>
-    <name>lmms::ZynAddSubFxInstrument</name>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="112"/>
-        <source>Portamento</source>
-        <translation>포르타멘토</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="113"/>
-        <source>Filter frequency</source>
-        <translation>필터 주파수</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="114"/>
-        <source>Filter resonance</source>
-        <translation>필터 공명</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="115"/>
-        <source>Bandwidth</source>
-        <translation>대역폭</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="116"/>
-        <source>FM gain</source>
-        <translation>FM 게인</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="117"/>
-        <source>Resonance center frequency</source>
-        <translation>공명 중심 주파수</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="118"/>
-        <source>Resonance bandwidth</source>
-        <translation>공명 대역폭</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="119"/>
-        <source>Forward MIDI control change events</source>
-        <translation>MIDI 컨트롤 체인지 이벤트 전달</translation>
-    </message>
-</context>
-<context>
     <name>lmms::graphModel</name>
     <message>
         <location filename="../../src/gui/widgets/Graph.cpp" line="467"/>
@@ -6634,29 +6591,6 @@ Please make sure you have read-permission to the file and the directory containi
         <location filename="../../src/gui/widgets/CPULoadWidget.cpp" line="106"/>
         <source> - Mixing: %1%</source>
         <translation> - 믹싱: %1%</translation>
-    </message>
-</context>
-<context>
-    <name>lmms::gui::CarlaInstrumentView</name>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="626"/>
-        <source>Show GUI</source>
-        <translation>GUI 표시</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="634"/>
-        <source>Click here to show or hide the graphical user interface (GUI) of Carla.</source>
-        <translation>Carla의 그래픽 사용자 인터페이스(GUI)를 표시하거나 숨기려면 여기를 클릭하세요.</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="637"/>
-        <source>Params</source>
-        <translation>매개변수</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="643"/>
-        <source>Available from Carla version 2.1 and up.</source>
-        <translation>Carla 버전 2.1 이상부터 사용 가능합니다.</translation>
     </message>
 </context>
 <context>
@@ -16280,89 +16214,6 @@ Latency: %2 ms</source>
         <location filename="../../plugins/Xpressive/Xpressive.cpp" line="485"/>
         <source>Smoothness</source>
         <translation>스무스니스</translation>
-    </message>
-</context>
-<context>
-    <name>lmms::gui::ZynAddSubFxView</name>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="511"/>
-        <source>PORT</source>
-        <translation>PORT</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="512"/>
-        <source>Portamento:</source>
-        <translation>포르타멘토:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="514"/>
-        <source>FREQ</source>
-        <translation>FREQ</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="515"/>
-        <source>Filter frequency:</source>
-        <translation>필터 주파수:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="517"/>
-        <source>RES</source>
-        <translation>RES</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="518"/>
-        <source>Filter resonance:</source>
-        <translation>필터 공명:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="520"/>
-        <source>BW</source>
-        <translation>대역폭</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="521"/>
-        <source>Bandwidth:</source>
-        <translation>대역폭:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="523"/>
-        <source>FM GAIN</source>
-        <translation>FM 게인</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="524"/>
-        <source>FM gain:</source>
-        <translation>FM 게인:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="526"/>
-        <source>RES CF</source>
-        <translation>RES CF</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="527"/>
-        <source>Resonance center frequency:</source>
-        <translation>공명 중심 주파수:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="529"/>
-        <source>RES BW</source>
-        <translation>RES BW</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="530"/>
-        <source>Resonance bandwidth:</source>
-        <translation>공명 대역폭:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="532"/>
-        <source>Forward MIDI control changes</source>
-        <translation>정방향 MIDI 컨트롤 변경</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="534"/>
-        <source>Show GUI</source>
-        <translation>GUI 표시</translation>
     </message>
 </context>
 </TS>

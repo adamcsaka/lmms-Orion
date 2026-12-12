@@ -64,10 +64,6 @@ known_no_namespace_lmms = {
     # nothing to set under a namespace
     'include/debug.h',
     'include/versioninfo.h',
-    'plugins/CarlaBase/CarlaConfig/config.h',
-    'plugins/CarlaBase/DummyCarla.cpp',
-    # unclear why it has no namespace
-    'plugins/ZynAddSubFx/RemoteZynAddSubFx.cpp',
 }
 
 exclude_files = re.compile(
@@ -77,9 +73,7 @@ exclude_files = re.compile(
     'plugins/MidiExport/MidiFile.hpp|'
     'plugins/ReverbSC/[a-z]|'
     'plugins/Sf2Player/fluidsynthshims.h|'
-    '/portsmf/|'
-    # only forward to headers that are not ours:
-    'plugins/ZynAddSubFx/ThreadShims.h'
+    '/portsmf/'
 )
 
 files = [Path(f) for f in result.stdout.splitlines() if not exclude_files.search(f)]

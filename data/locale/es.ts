@@ -6003,49 +6003,6 @@ Please make sure you have read-permission to the file and the directory containi
     </message>
 </context>
 <context>
-    <name>lmms::ZynAddSubFxInstrument</name>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="112"/>
-        <source>Portamento</source>
-        <translation>Portamento</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="113"/>
-        <source>Filter frequency</source>
-        <translation>Frecuencia de filtro</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="114"/>
-        <source>Filter resonance</source>
-        <translation>Frecuencia de resonancia</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="115"/>
-        <source>Bandwidth</source>
-        <translation>Ancho De Banda</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="116"/>
-        <source>FM gain</source>
-        <translation>Ganancia FM</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="117"/>
-        <source>Resonance center frequency</source>
-        <translation>Frecuencia de centro de resonancia</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="118"/>
-        <source>Resonance bandwidth</source>
-        <translation>Ancho de banda de resonancia</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="119"/>
-        <source>Forward MIDI control change events</source>
-        <translation>Enviar cambios de control MIDI</translation>
-    </message>
-</context>
-<context>
     <name>lmms::graphModel</name>
     <message>
         <location filename="../../src/gui/widgets/Graph.cpp" line="467"/>
@@ -6633,29 +6590,6 @@ Please make sure you have read-permission to the file and the directory containi
         <location filename="../../src/gui/widgets/CPULoadWidget.cpp" line="106"/>
         <source> - Mixing: %1%</source>
         <translation> - Mezcla: %1%</translation>
-    </message>
-</context>
-<context>
-    <name>lmms::gui::CarlaInstrumentView</name>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="626"/>
-        <source>Show GUI</source>
-        <translation>Mostrar IGU</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="634"/>
-        <source>Click here to show or hide the graphical user interface (GUI) of Carla.</source>
-        <translation>Haz click aquí para mostrar u ocultar la interfaz gráfica de usuario (IGU) de Carla.</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="637"/>
-        <source>Params</source>
-        <translation>Parámetros</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/CarlaBase/Carla.cpp" line="643"/>
-        <source>Available from Carla version 2.1 and up.</source>
-        <translation>Disponible para Carla versión 2.1 para arriba.</translation>
     </message>
 </context>
 <context>
@@ -16281,89 +16215,6 @@ Asegúrate de tener al menos permisos de lectura sobre este archivo e inténtalo
         <location filename="../../plugins/Xpressive/Xpressive.cpp" line="485"/>
         <source>Smoothness</source>
         <translation>Suavizar</translation>
-    </message>
-</context>
-<context>
-    <name>lmms::gui::ZynAddSubFxView</name>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="511"/>
-        <source>PORT</source>
-        <translation>PORT</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="512"/>
-        <source>Portamento:</source>
-        <translation>Portamento:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="514"/>
-        <source>FREQ</source>
-        <translation>FREC</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="515"/>
-        <source>Filter frequency:</source>
-        <translation>Frecuencia de filtro:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="517"/>
-        <source>RES</source>
-        <translation>RESO</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="518"/>
-        <source>Filter resonance:</source>
-        <translation>Resonancia de filtro:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="520"/>
-        <source>BW</source>
-        <translation>AdB</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="521"/>
-        <source>Bandwidth:</source>
-        <translation>Ancho De Banda:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="523"/>
-        <source>FM GAIN</source>
-        <translation>GAN FM</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="524"/>
-        <source>FM gain:</source>
-        <translation>Ganancia FM:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="526"/>
-        <source>RES CF</source>
-        <translation>FCdRES</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="527"/>
-        <source>Resonance center frequency:</source>
-        <translation>Frecuencia Central de Resonancia:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="529"/>
-        <source>RES BW</source>
-        <translation>AdB RES</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="530"/>
-        <source>Resonance bandwidth:</source>
-        <translation>Ancho de banda de Resonancia:</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="532"/>
-        <source>Forward MIDI control changes</source>
-        <translation>Enviar cambios de control MIDI</translation>
-    </message>
-    <message>
-        <location filename="../../plugins/ZynAddSubFx/ZynAddSubFx.cpp" line="534"/>
-        <source>Show GUI</source>
-        <translation>Mostrar IGU</translation>
     </message>
 </context>
 </TS>
