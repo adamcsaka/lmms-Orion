@@ -171,9 +171,7 @@ static bool affected(QDomElement & instrument)
 	assert(instrument.hasAttribute("name"));
 	QString const name = instrument.attribute("name");
 
-	return name == "zynaddsubfx" ||
-		name  == "vestige" || name == "lv2instrument" ||
-		name  == "carlapatchbay" || name == "carlarack";
+	return name == "vestige" || name == "lv2instrument";
 }
 
 static void fixTrack(QDomElement & track, std::set<unsigned int> & automatedBaseNoteIds)
