@@ -235,6 +235,13 @@ bool ProjectJournal::hasPendingTrackDeletion() const
 }
 
 
+bool ProjectJournal::isTrackPendingDeletion( const Track* track ) const
+{
+	return track != nullptr && m_pendingTrackDeletion
+		&& m_pendingTrackDeletion->track.data() == track;
+}
+
+
 bool ProjectJournal::undoPendingTrackDeletion()
 {
 	if ( !hasPendingTrackDeletion() )

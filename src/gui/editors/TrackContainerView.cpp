@@ -325,20 +325,27 @@ void TrackContainerView::deleteTrackView( TrackView * _tv )
 		index = static_cast<int>( std::distance( tracks.begin(), it ) );
 	}
 
+	Engine::audioEngine()->requestChangeInModel();
+
+	// Keep the track around so Ctrl+Z can bring it back. The journal drops it
+	// for good as soon as another undoable action happens. This also covers
+	// pattern tracks: as long as the track object stays alive its pattern
+	// index and clips stay valid, so the container does not have to be
+	// rebuilt to undo the deletion.
+	const bool keepForUndo = Engine::projectJournal() != nullptr;
+	if( keepForUndo )
+	{
+		// Registered before the view dies: PatternTrackView checks this to
+		// leave the pattern's clip views alone while the deletion is undoable.
+		Engine::projectJournal()->setPendingTrackDeletion( m_tc, t, index );
+	}
+
 	removeTrackView( _tv );
 	delete _tv;
 
-	Engine::audioEngine()->requestChangeInModel();
 	m_tc->removeTrack( t );
 
-	// Keep the track around so Ctrl+Z can bring it back. The journal drops it
-	// for good as soon as another undoable action happens. Pattern tracks are
-	// deleted immediately: their pattern index bookkeeping cannot be restored.
-	if( Engine::projectJournal() && t->type() != Track::Type::Pattern )
-	{
-		Engine::projectJournal()->setPendingTrackDeletion( m_tc, t, index );
-	}
-	else
+	if( !keepForUndo )
 	{
 		delete t;
 	}

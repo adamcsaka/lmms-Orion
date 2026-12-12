@@ -82,6 +82,8 @@ public:
 	//! can be undone with the next Ctrl+Z. Replaces any previous pending one.
 	void setPendingTrackDeletion( TrackContainer* container, Track* track, int index );
 	bool hasPendingTrackDeletion() const;
+	//! True when \a track is the detached track kept alive for the next undo.
+	bool isTrackPendingDeletion( const Track* track ) const;
 	//! Restores the pending track (undo). Returns true if there was one.
 	bool undoPendingTrackDeletion();
 	//! Drops the pending track for good, deleting it.

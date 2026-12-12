@@ -30,6 +30,7 @@
 #include "PatternEditor.h"
 #include "PatternStore.h"
 #include "PatternTrack.h"
+#include "ProjectJournal.h"
 #include "TrackLabelButton.h"
 
 namespace lmms::gui
@@ -57,6 +58,15 @@ PatternTrackView::PatternTrackView(PatternTrack* pt, TrackContainerView* tcv) :
 
 PatternTrackView::~PatternTrackView()
 {
+	// A deleted track is kept alive (detached) until undo is no longer
+	// possible. While that is the case the pattern still exists, so its clip
+	// views must stay too - otherwise undoing the deletion would only bring
+	// back the track row without the other tracks' clips.
+	if (Engine::projectJournal() != nullptr
+		&& Engine::projectJournal()->isTrackPendingDeletion(m_patternTrack))
+	{
+		return;
+	}
 	getGUI()->patternEditor()->m_editor->removeViewsForPattern(PatternTrack::s_infoMap[m_patternTrack]);
 }
 
