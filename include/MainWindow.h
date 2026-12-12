@@ -46,6 +46,7 @@ namespace gui
 
 class ControlSurfaceDock;
 class PluginView;
+class ProfilerDialog;
 class SubWindow;
 class ToolButton;
 class WorkspaceMinimap;
@@ -175,6 +176,7 @@ public slots:
 	void toggleControllerRack();
 	void toggleControlSurface();
 	void showControlSurface();
+	void showProfilerDialog();
 	void toggleFullscreen();
 
 	void updatePlayPauseIcons();
@@ -245,6 +247,7 @@ private:
 	MovableQMdiArea * m_workspace;
 	WorkspaceMinimap * m_minimap;
 	ControlSurfaceDock * m_controlSurfaceDock = nullptr;
+	ProfilerDialog * m_profilerDialog = nullptr;
 
 	QWidget * m_toolBar;
 	QGridLayout * m_toolBarLayout;

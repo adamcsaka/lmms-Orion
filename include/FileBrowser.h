@@ -91,6 +91,9 @@ private slots:
 
 private:
 	void keyPressEvent( QKeyEvent * ke ) override;
+	//! Directory scanning is deferred until the browser is first shown: the
+	//! sidebar creates every tab at startup but only one is visible.
+	void showEvent( QShowEvent* event ) override;
 
 	void addItems(const QString & path);
 
@@ -129,6 +132,7 @@ private:
 	QString m_factoryDir;
 	QList<QString> m_savedExpandedDirs;
 	QString m_previousFilterValue;
+	bool m_loaded = false;
 } ;
 
 class FileBrowserTreeWidget : public QTreeWidget

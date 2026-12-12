@@ -39,6 +39,7 @@
 #include <QScrollBar>
 #include <QPushButton>
 #include <QShortcut>
+#include <QShowEvent>
 #include <QStringList>
 #include <cassert>
 
@@ -147,8 +148,20 @@ FileBrowser::FileBrowser(Type type, const QString& directories, const QString& f
 		});
 	}
 
-	reloadTree();
-	show();
+	// The initial directory scan is deferred to showEvent(): the sidebar
+	// creates all file browsers at startup, but only the visible one needs
+	// its tree populated.
+}
+
+
+void FileBrowser::showEvent( QShowEvent* event )
+{
+	SideBarWidget::showEvent( event );
+	if( !m_loaded )
+	{
+		m_loaded = true;
+		reloadTree();
+	}
 }
 
 void FileBrowser::addContentCheckBox()

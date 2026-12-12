@@ -30,6 +30,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QShowEvent>
 #include <QStyleOption>
 #include <QTreeWidget>
 
@@ -92,6 +93,14 @@ PluginBrowser::PluginBrowser( QWidget * _parent ) :
 	view_layout->addWidget( searchBar );
 	view_layout->addWidget( m_descTree );
 
+}
+
+
+void PluginBrowser::showEvent( QShowEvent* event )
+{
+	SideBarWidget::showEvent( event );
+	if( m_loaded ) { return; }
+	m_loaded = true;
 	// Add plugins to the tree
 	addPlugins();
 

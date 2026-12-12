@@ -54,6 +54,7 @@ public:
 	}
 
 	void setOutputFile( const QString& outputFile );
+	void stopOutputFile() { m_outputFile.close(); }
 
 	enum class DetailType {
 		NoteSetup,

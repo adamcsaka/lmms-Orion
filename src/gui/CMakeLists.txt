@@ -85,6 +85,7 @@ SET(LMMS_SRCS
 	gui/modals/ColorChooser.cpp
 	gui/modals/ControlShortcutDialog.cpp
 	gui/modals/DiagnosticsDialog.cpp
+	gui/modals/ProfilerDialog.cpp
 	gui/modals/ShortcutsDialog.cpp
 	gui/modals/UndoHistoryDialog.cpp
 	gui/modals/ElementStyleDialog.cpp

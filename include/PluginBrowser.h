@@ -54,9 +54,12 @@ private:
 	void addPlugins();
 	void updateRootVisibility( int index );
 	void updateRootVisibilities();
+	//! The plugin tree is only populated when the browser is first shown.
+	void showEvent( QShowEvent* event ) override;
 
 	QWidget * m_view;
 	QTreeWidget * m_descTree;
+	bool m_loaded = false;
 };
 
 

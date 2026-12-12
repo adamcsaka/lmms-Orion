@@ -73,6 +73,7 @@
 #include "SongEditor.h"
 #include "ThemeManager.h"
 #include "DiagnosticsDialog.h"
+#include "ProfilerDialog.h"
 #include "ShortcutsDialog.h"
 #include "UndoHistoryDialog.h"
 #include "ThemeDialog.h"
@@ -243,6 +244,7 @@ MainWindow::MainWindow() :
 
 	maximized = isMaximized();
 	new QShortcut(QKeySequence(Qt::Key_F11), this, SLOT(toggleFullscreen()));
+	new QShortcut(keySequence(Qt::CTRL, Qt::SHIFT, Qt::Key_P), this, SLOT(showProfilerDialog()));
 
 	if (ConfigManager::inst()->value("tooltips", "disabled").toInt())
 	{
@@ -1149,6 +1151,10 @@ void MainWindow::updateViewMenu()
 			      tr( "Control Surface" ) + "\tCtrl+Shift+K",
 			      this, SLOT(toggleControlSurface())
 		);
+	m_viewMenu->addAction(embed::getIconPixmap( "zoom" ),
+			      tr( "Profiling…" ) + "\tCtrl+Shift+P",
+			      this, SLOT(showProfilerDialog())
+		);
 
 	m_viewMenu->addSeparator();
 	
@@ -1278,6 +1284,20 @@ void MainWindow::showControlSurface()
 		QMetaObject::invokeMethod( m_controlSurfaceDock,
 			&ControlSurfaceDock::rebuild, Qt::QueuedConnection );
 	}
+}
+
+
+void MainWindow::showProfilerDialog()
+{
+	if( m_profilerDialog == nullptr )
+	{
+		m_profilerDialog = new ProfilerDialog( this );
+		connect( m_profilerDialog, &QObject::destroyed, this,
+			[this]() { m_profilerDialog = nullptr; } );
+	}
+	m_profilerDialog->show();
+	m_profilerDialog->raise();
+	m_profilerDialog->activateWindow();
 }
 
 
