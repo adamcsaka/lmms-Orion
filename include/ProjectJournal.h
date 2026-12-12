@@ -26,8 +26,10 @@
 #define LMMS_PROJECT_JOURNAL_H
 
 #include <QHash>
+#include <QList>
 #include <QPointer>
 #include <QStack>
+#include <QString>
 #include <optional>
 #include <set>
 
@@ -58,6 +60,21 @@ public:
 
 	bool canUndo() const;
 	bool canRedo() const;
+
+	//! One entry of the undo timeline, for the history panel.
+	struct HistoryEntry
+	{
+		quint64 sequence = 0;
+		QString label;
+		bool undone = false; //!< true while the action sits on the redo stack
+	};
+
+	//! Past entries (oldest first) followed by undone entries (next redo first).
+	QList<HistoryEntry> history() const;
+	//! Undo everything down to and including the entry \a sequence.
+	bool undoTo( quint64 sequence );
+	//! Redo everything up to and including the entry \a sequence.
+	bool redoTo( quint64 sequence );
 
 	void addJournalCheckPoint( JournallingObject *jo );
 
@@ -121,13 +138,20 @@ private:
 
 	struct CheckPoint
 	{
-		CheckPoint( jo_id_t initID = 0, const DataFile& initData = DataFile( DataFile::Type::JournalData ) ) :
+		CheckPoint( jo_id_t initID = 0, const DataFile& initData = DataFile( DataFile::Type::JournalData ),
+			quint64 initSequence = 0, const QString& initLabel = QString() ) :
 			joID( initID ),
-			data( initData )
+			data( initData ),
+			sequence( initSequence ),
+			label( initLabel )
 		{
 		}
 		jo_id_t joID;
 		DataFile data;
+		//! Stable id of the action this checkpoint belongs to.
+		quint64 sequence = 0;
+		//! Human readable name captured when the checkpoint was created.
+		QString label;
 	} ;
 	using CheckPointStack = QStack<CheckPoint>;
 
@@ -148,6 +172,7 @@ private:
 
 	CheckPointStack m_undoCheckPoints;
 	CheckPointStack m_redoCheckPoints;
+	quint64 m_nextCheckPointSequence = 1;
 
 	bool m_journalling;
 

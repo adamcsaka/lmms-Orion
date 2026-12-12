@@ -74,6 +74,7 @@
 #include "ThemeManager.h"
 #include "DiagnosticsDialog.h"
 #include "ShortcutsDialog.h"
+#include "UndoHistoryDialog.h"
 #include "ThemeDialog.h"
 #include "SubWindow.h"
 #include "TemplatesMenu.h"
@@ -359,6 +360,9 @@ void MainWindow::finalize()
 
 	m_undoAction->setShortcutContext(Qt::ApplicationShortcut);
 	m_redoAction->setShortcutContext(Qt::ApplicationShortcut);
+
+	edit_menu->addAction(embed::getIconPixmap("edit_undo"), tr("Undo History…"),
+		this, SLOT(showUndoHistoryDialog()));
 
 	edit_menu->addSeparator();
 	edit_menu->addAction(embed::getIconPixmap("colorize"), tr("Theme & Appearance..."),
@@ -2051,6 +2055,14 @@ void MainWindow::showDiagnosticsDialog()
 {
 	DiagnosticsDialog dlg(this);
 	dlg.exec();
+}
+
+
+void MainWindow::showUndoHistoryDialog()
+{
+	UndoHistoryDialog dlg(this);
+	dlg.exec();
+	updateUndoRedoButtons();
 }
 
 

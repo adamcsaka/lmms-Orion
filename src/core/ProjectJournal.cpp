@@ -29,6 +29,7 @@
 #include "Engine.h"
 #include "JournallingObject.h"
 #include "lmms_math.h"
+#include "Model.h"
 #include "Song.h"
 #include "AutomationClip.h"
 #include "Track.h"
@@ -40,6 +41,18 @@ namespace lmms
 //! Avoid clashes between loaded IDs (have the bit cleared)
 //! and newly created IDs (have the bit set)
 static const int EO_ID_MSB = 1 << 23;
+
+//! Human readable name for a checkpoint, captured while the object is alive.
+static QString checkpointLabel( JournallingObject* jo )
+{
+	if( jo == nullptr ) { return QString(); }
+	if( auto* model = dynamic_cast<Model*>( jo ); model != nullptr
+		&& !model->fullDisplayName().isEmpty() )
+	{
+		return model->fullDisplayName();
+	}
+	return jo->nodeName();
+}
 
 const int ProjectJournal::MAX_UNDO_STATES = 100; // TODO: make this configurable in settings
 
@@ -65,7 +78,7 @@ void ProjectJournal::undo()
 		{
 			DataFile curState( DataFile::Type::JournalData );
 			jo->saveState( curState, curState.content() );
-			m_redoCheckPoints.push( CheckPoint( c.joID, curState ) );
+			m_redoCheckPoints.push( CheckPoint( c.joID, curState, c.sequence, c.label ) );
 
 			bool prev = isJournalling();
 			setJournalling( false );
@@ -96,7 +109,7 @@ void ProjectJournal::redo()
 		{
 			DataFile curState( DataFile::Type::JournalData );
 			jo->saveState( curState, curState.content() );
-			m_undoCheckPoints.push( CheckPoint( c.joID, curState ) );
+			m_undoCheckPoints.push( CheckPoint( c.joID, curState, c.sequence, c.label ) );
 
 			bool prev = isJournalling();
 			setJournalling( false );
@@ -107,6 +120,67 @@ void ProjectJournal::redo()
 		}
 	}
 }
+
+QList<ProjectJournal::HistoryEntry> ProjectJournal::history() const
+{
+	QList<HistoryEntry> out;
+	for( const CheckPoint& c : m_undoCheckPoints )
+	{
+		out.append( HistoryEntry{ c.sequence, c.label, false } );
+	}
+	// The redo stack's top is the next action to redo; walk downwards so the
+	// undone entries are listed in the order they would be replayed.
+	for( int i = m_redoCheckPoints.size() - 1; i >= 0; --i )
+	{
+		const CheckPoint& c = m_redoCheckPoints.at( i );
+		out.append( HistoryEntry{ c.sequence, c.label, true } );
+	}
+	return out;
+}
+
+
+bool ProjectJournal::undoTo( quint64 sequence )
+{
+	bool changed = false;
+
+	// A pending track deletion is newer than every checkpoint.
+	if( hasPendingTrackDeletion() )
+	{
+		changed = undoPendingTrackDeletion();
+	}
+
+	while( canUndo() )
+	{
+		bool relevant = false;
+		for( const CheckPoint& c : m_undoCheckPoints )
+		{
+			if( c.sequence >= sequence ) { relevant = true; break; }
+		}
+		if( !relevant ) { break; }
+		undo();
+		changed = true;
+	}
+	return changed;
+}
+
+
+bool ProjectJournal::redoTo( quint64 sequence )
+{
+	bool changed = false;
+	while( canRedo() )
+	{
+		bool relevant = false;
+		for( const CheckPoint& c : m_redoCheckPoints )
+		{
+			if( c.sequence <= sequence ) { relevant = true; break; }
+		}
+		if( !relevant ) { break; }
+		redo();
+		changed = true;
+	}
+	return changed;
+}
+
 
 bool ProjectJournal::canUndo() const
 {
@@ -139,7 +213,8 @@ void ProjectJournal::addJournalCheckPoint( JournallingObject *jo )
 	DataFile dataFile( DataFile::Type::JournalData );
 	jo->saveState( dataFile, dataFile.content() );
 
-	m_undoCheckPoints.push( CheckPoint( jo->id(), dataFile ) );
+	m_undoCheckPoints.push( CheckPoint( jo->id(), dataFile,
+		m_nextCheckPointSequence++, checkpointLabel( jo ) ) );
 	if( m_undoCheckPoints.size() > MAX_UNDO_STATES )
 	{
 		m_undoCheckPoints.remove( 0, m_undoCheckPoints.size() - MAX_UNDO_STATES );

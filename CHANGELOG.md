@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Group-wide mute/solo:** when a track group is collapsed, the mute and solo buttons of the remaining group header now drive every member of the group (solo keeps the whole group audible and restores the previous mute states when switched off).
 - **Dockable Control Surface panel:** the Control Surface is now a `QDockWidget` that can be docked anywhere, floated as its own window, and stays open while editing or playing. Controls are packed several per row in a flow layout, every card can be dragged by its handle into a new order (remembered between sessions), the panel has a filter and a "Show every registered control" option, and each card has a button to assign/edit its keyboard shortcut.
 - **Diagnostics window:** Help → Diagnostics shows the build/platform information and the recent warnings and errors collected by a new in-memory `AppLog` (plugin load failures included), with copy and clear buttons. Plugin problems no longer disappear into the console.
+- **Undo History panel:** Edit → Undo History lists the `ProjectJournal` timeline (past actions oldest first, undone actions greyed out, with a "current state" marker). Every checkpoint now carries a stable sequence number and a human-readable label, and double-clicking an entry undoes or redoes up to that point. A pending track deletion is included as the newest undoable action.
 - **Sanitizer CI:** new `sanitizers.yml` builds and tests with ASan+UBSan (blocking) and TSan (informational) on Linux.
 
 ### Changed

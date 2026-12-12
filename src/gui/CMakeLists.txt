@@ -86,6 +86,7 @@ SET(LMMS_SRCS
 	gui/modals/ControlShortcutDialog.cpp
 	gui/modals/DiagnosticsDialog.cpp
 	gui/modals/ShortcutsDialog.cpp
+	gui/modals/UndoHistoryDialog.cpp
 	gui/modals/ElementStyleDialog.cpp
 	gui/modals/ControllerConnectionDialog.cpp
 	gui/modals/EffectSelectDialog.cpp

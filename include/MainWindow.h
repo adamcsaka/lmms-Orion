@@ -161,6 +161,7 @@ public slots:
 	void showThemeDialog();
 	void showShortcutsDialog();
 	void showDiagnosticsDialog();
+	void showUndoHistoryDialog();
 	void aboutLMMS();
 	void help();
 	void toggleAutomationEditorWin();
