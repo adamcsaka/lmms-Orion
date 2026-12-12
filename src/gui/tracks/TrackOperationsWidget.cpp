@@ -44,9 +44,13 @@
 #include "ConfigManager.h"
 #include "embed.h"
 #include "Engine.h"
+#include "GuiApplication.h"
 #include "InstrumentTrack.h"
 #include "InstrumentTrackView.h"
 #include "lmms_math.h"
+#include "Mixer.h"
+#include "MixerView.h"
+#include "SampleTrack.h"
 #include "KeyboardShortcuts.h"
 #include "Song.h"
 #include "StringPairDrag.h"
@@ -509,6 +513,37 @@ void TrackOperationsWidget::toggleSelectedGroupCollapsed()
 }
 
 
+void TrackOperationsWidget::sendGroupToNewMixerChannel()
+{
+	auto* tcv = m_trackView->trackContainerView();
+	Track* self = m_trackView->getTrack();
+	const int gid = self ? self->groupId() : 0;
+	if (gid <= 0 || getGUI() == nullptr || getGUI()->mixerView() == nullptr) { return; }
+
+	QString name = self->groupName();
+	if (name.isEmpty()) { name = tr("Group %1").arg(gid); }
+
+	const int channelIndex = getGUI()->mixerView()->addNewChannel();
+	if (auto* channel = Engine::mixer()->mixerChannel(channelIndex))
+	{
+		channel->m_name = name;
+		channel->setColor(self->color());
+		getGUI()->mixerView()->updateMixerChannel(channelIndex);
+	}
+
+	for (TrackView* tv : tcv->trackViews())
+	{
+		Track* t = tv ? tv->getTrack() : nullptr;
+		if (t == nullptr || t->groupId() != gid) { continue; }
+
+		if (auto* it = dynamic_cast<InstrumentTrack*>(t)) { it->mixerChannelModel()->setValue(channelIndex); }
+		else if (auto* st = dynamic_cast<SampleTrack*>(t)) { st->mixerChannelModel()->setValue(channelIndex); }
+	}
+	getGUI()->mixerView()->setCurrentMixerChannel(channelIndex);
+	Engine::getSong()->setModified();
+}
+
+
 void TrackOperationsWidget::updateMenu()
 {
 	QMenu * toMenu = m_trackOps->menu();
@@ -599,6 +634,8 @@ void TrackOperationsWidget::updateMenu()
 		grpMenu->addAction(tr("Rename group..."), this, &TrackOperationsWidget::renameSelectedGroup);
 		grpMenu->addAction(tcvSingle->isGroupCollapsed(ownGid) ? tr("Expand group") : tr("Collapse group"),
 						   this, &TrackOperationsWidget::toggleSelectedGroupCollapsed);
+		grpMenu->addAction(tr("Send group to new Mixer Channel"),
+						   this, &TrackOperationsWidget::sendGroupToNewMixerChannel);
 	}
 
 	toMenu->addSeparator();

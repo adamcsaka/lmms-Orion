@@ -35,6 +35,7 @@
 #include <QTimer>
 #include <QTranslator>
 #include <QApplication>
+#include <QGuiApplication>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTextStream>
@@ -453,8 +454,21 @@ int main( int argc, char * * argv )
 	QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
 #endif
 
+	// Even in render/core-only mode plugins may create icons or QPixmaps,
+	// which require a QGuiApplication. A plain QCoreApplication makes those
+	// calls fail hard on some platforms. On headless Unix, use the offscreen
+	// platform so rendering still works without a display.
+#if !defined(LMMS_BUILD_WIN32) && !defined(LMMS_BUILD_APPLE)
+	if( coreOnly && !qEnvironmentVariableIsSet( "QT_QPA_PLATFORM" )
+		&& !qEnvironmentVariableIsSet( "DISPLAY" )
+		&& !qEnvironmentVariableIsSet( "WAYLAND_DISPLAY" ) )
+	{
+		qputenv( "QT_QPA_PLATFORM", "offscreen" );
+	}
+#endif
+
 	QCoreApplication * app = coreOnly ?
-			new QCoreApplication( argc, argv ) :
+			new QGuiApplication( argc, argv ) :
 					new gui::MainApplication(argc, argv);
 
 	OutputSettings os(44100, 160, OutputSettings::BitDepth::Depth16Bit, OutputSettings::StereoMode::JointStereo);

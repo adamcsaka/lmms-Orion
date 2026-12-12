@@ -97,6 +97,8 @@ private slots:
 	void addSelectedToGroup(int groupId);
 	void renameSelectedGroup();
 	void toggleSelectedGroupCollapsed();
+	//! Creates one mixer channel and routes every track of this group to it.
+	void sendGroupToNewMixerChannel();
 
 private:
 	TrackView * m_trackView;
