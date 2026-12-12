@@ -29,6 +29,8 @@
 #include <QSet>
 #include <QString>
 
+#include <optional>
+
 #include "lmms_export.h"
 
 class QAbstractButton;
@@ -73,6 +75,14 @@ public:
 	//! Sentinel override value that disables a shortcut
 	static const QString kDisabled;
 
+	//! An existing binding that blocks a key sequence.
+	struct ShortcutConflict
+	{
+		QString id;          //!< target id of the conflicting binding
+		QString description; //!< human readable name for the UI
+		bool controlShortcut = false; //!< false = application shortcut
+	};
+
 	static AppShortcuts* instance();
 
 	//! Scans all top-level widgets for shortcut-bearing objects.
@@ -97,10 +107,13 @@ public:
 	QString keyConflictDescription( const QString& keySequence,
 		const QString& exceptId = QString() ) const;
 
-private:
-	//! Label of a conflicting per-control shortcut, if that's the clash.
-	QString keyConflictLabel( const QString& keySequence,
-		const QString& exceptId ) const;
+	//! Finds the binding that blocks \a keySequence (ignoring \a exceptId).
+	std::optional<ShortcutConflict> findShortcutConflict( const QString& keySequence,
+		const QString& exceptId = QString() ) const;
+
+	//! Removes (control shortcut) or disables (application shortcut) the
+	//! conflicting binding so the key can be assigned.
+	bool resolveShortcutConflict( const ShortcutConflict& conflict );
 
 protected:
 	bool eventFilter( QObject* watched, QEvent* event ) override;
@@ -116,6 +129,9 @@ private:
 	Entry makeEntry( QAbstractButton* button, QSet<QString>& usedIds ) const;
 	void applyEntry( const Entry& e ) const;
 	QString recordKey( const QString& id ) const;
+	//! Label of a conflicting per-control shortcut, if that's the clash.
+	QString keyConflictLabel( const QString& keySequence,
+		const QString& exceptId ) const;
 
 	//! id -> (defaultKey, overrideKey)
 	QHash<QString, QPair<QString, QString>> m_records;

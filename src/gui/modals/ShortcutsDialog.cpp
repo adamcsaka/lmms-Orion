@@ -380,17 +380,25 @@ void ShortcutsDialog::editAppEntry( const QString& entryId )
 	if( dlg.exec() != QDialog::Accepted ) { return; }
 
 	const QString key = dlg.resultKey();
-	if( !key.isEmpty() && key != AppShortcuts::kDisabled
-		&& appShortcuts()->isKeyUsed( key, entryId ) )
+	if( !key.isEmpty() && key != AppShortcuts::kDisabled )
 	{
-		QMessageBox::warning( this, tr( "Shortcut conflict" ),
-			tr( "This key combination is already used by “%1”." )
-				.arg( appShortcuts()->keyConflictDescription( key, entryId ) ) );
-		return;
+		if( auto conflict = appShortcuts()->findShortcutConflict( key, entryId ) )
+		{
+			const QString consequence = conflict->controlShortcut
+				? tr( "The other shortcut will be removed." )
+				: tr( "The other shortcut will be disabled (it can be reset later)." );
+			const auto answer = QMessageBox::question( this, tr( "Shortcut conflict" ),
+				tr( "This key combination is already used by “%1”.\n\nTake it over? %2" )
+					.arg( conflict->description, consequence ),
+				QMessageBox::Yes | QMessageBox::No, QMessageBox::No );
+			if( answer != QMessageBox::Yes ) { return; }
+			appShortcuts()->resolveShortcutConflict( *conflict );
+		}
 	}
 
 	appShortcuts()->setOverride( entryId, key );
 	rebuildAppList();
+	rebuildControlList();
 }
 
 

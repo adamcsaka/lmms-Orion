@@ -590,6 +590,72 @@ QString AppShortcuts::keyConflictDescription( const QString& keySequence,
 }
 
 
+std::optional<AppShortcuts::ShortcutConflict> AppShortcuts::findShortcutConflict(
+	const QString& keySequence, const QString& exceptId ) const
+{
+	if( keySequence.isEmpty() ) { return std::nullopt; }
+	const QKeySequence want( keySequence );
+	if( want.isEmpty() ) { return std::nullopt; }
+
+	QSet<QString> tmp;
+	for( auto* a : allShortcutObjects<QAction>() )
+	{
+		if( a->shortcut() == want )
+		{
+			Entry e = makeEntry( a, tmp );
+			if( e.id != exceptId )
+			{
+				return ShortcutConflict{ e.id, e.title.isEmpty() ? e.owner : e.title, false };
+			}
+		}
+	}
+	for( auto* sc : allShortcutObjects<QShortcut>() )
+	{
+		if( sc->property( "lmms.controlShortcut" ).toBool() ) { continue; }
+		if( sc->key() == want )
+		{
+			Entry e = makeEntry( sc, tmp );
+			if( e.id != exceptId )
+			{
+				return ShortcutConflict{ e.id, e.title.isEmpty() ? e.owner : e.title, false };
+			}
+		}
+	}
+	for( auto* b : allShortcutObjects<QAbstractButton>() )
+	{
+		if( b->shortcut() == want )
+		{
+			Entry e = makeEntry( b, tmp );
+			if( e.id != exceptId )
+			{
+				return ShortcutConflict{ e.id, e.title.isEmpty() ? e.owner : e.title, false };
+			}
+		}
+	}
+	for( const auto& pair : controlShortcuts()->allBindings() )
+	{
+		if( pair.first != exceptId && QKeySequence( pair.second.keySequence ) == want )
+		{
+			return ShortcutConflict{ pair.first,
+				pair.second.label.isEmpty() ? tr( "another control" ) : pair.second.label,
+				true };
+		}
+	}
+	return std::nullopt;
+}
+
+
+bool AppShortcuts::resolveShortcutConflict( const ShortcutConflict& conflict )
+{
+	if( conflict.controlShortcut )
+	{
+		controlShortcuts()->removeBindingForId( conflict.id );
+		return true;
+	}
+	return setOverride( conflict.id, kDisabled );
+}
+
+
 // ------------------------------------------------------------------
 // persistence
 // ------------------------------------------------------------------

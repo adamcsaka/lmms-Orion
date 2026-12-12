@@ -336,10 +336,34 @@ void ControlShortcutDialog::accept()
 		? static_cast<ControlShortcuts::StepMode>( m_modeCombo->currentData().toInt() )
 		: ControlShortcuts::StepMode::Sequential;
 
-	const bool ok = m_targetWidget != nullptr
-		? controlShortcuts()->setBinding( m_targetWidget, key, values, mode )
-		: controlShortcuts()->setBindingForId( m_targetId, m_label,
-			m_minValue, m_maxValue, key, values, mode, m_activatesWidget );
+	const auto tryAssign = [this, &key, &values, mode]() {
+		return m_targetWidget != nullptr
+			? controlShortcuts()->setBinding( m_targetWidget, key, values, mode )
+			: controlShortcuts()->setBindingForId( m_targetId, m_label,
+				m_minValue, m_maxValue, key, values, mode, m_activatesWidget );
+	};
+
+	bool ok = tryAssign();
+	if( !ok )
+	{
+		const QString exceptId = m_targetWidget != nullptr
+			? controlShortcuts()->targetIdFor( m_targetWidget ) : m_targetId;
+		if( auto conflict = appShortcuts()->findShortcutConflict( key, exceptId ) )
+		{
+			const QString consequence = conflict->controlShortcut
+				? tr( "The other shortcut will be removed." )
+				: tr( "The other shortcut will be disabled (it can be reset later)." );
+			const auto answer = QMessageBox::question( this, tr( "Shortcut conflict" ),
+				tr( "This key combination is already used by “%1”.\n\nTake it over? %2" )
+					.arg( conflict->description, consequence ),
+				QMessageBox::Yes | QMessageBox::No, QMessageBox::No );
+			if( answer == QMessageBox::Yes )
+			{
+				appShortcuts()->resolveShortcutConflict( *conflict );
+				ok = tryAssign();
+			}
+		}
+	}
 
 	if( !ok )
 	{
