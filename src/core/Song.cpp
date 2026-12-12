@@ -370,10 +370,9 @@ void Song::removeOldAutomatedValue(AutomatableModel* am)
 void Song::processAutomations(const TrackList &tracklist, TimePos timeStart, f_cnt_t)
 {
 	// Reuse the member containers: this runs on the audio thread once per tick.
-	AutomatedValueMap& values = m_automatedValuesScratch;
+	AutomatedValueBuffer& buffer = m_automatedValuesScratch;
 	QSet<const AutomatableModel*>& recordedModels = m_recordedModelsScratch;
 	Track::clipVector& clips = m_trackClipsScratch;
-	values.clear();
 	recordedModels.clear();
 	clips.clear();
 
@@ -397,7 +396,10 @@ void Song::processAutomations(const TrackList &tracklist, TimePos timeStart, f_c
 		return;
 	}
 
-	container->automatedValuesAt(timeStart, clipNum, values);
+	buffer.beginPass();
+	container->automatedValuesAt(timeStart, clipNum, buffer);
+	buffer.endPass();
+	AutomatedValueMap& values = buffer.values();
 	const TrackList& tracks = container->tracks();
 
 	for (Track* track : tracks)
@@ -1029,7 +1031,7 @@ bpm_t Song::getTempo()
 }
 
 
-void Song::automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const
+void Song::automatedValuesAt(TimePos time, int clipNum, AutomatedValueBuffer& values) const
 {
 	// Reuse the list: this is called once per audio tick.
 	thread_local TrackList trackList;

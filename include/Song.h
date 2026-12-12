@@ -263,7 +263,7 @@ public:
 
 	//TODO: Add Q_DECL_OVERRIDE when Qt4 is dropped
 	using TrackContainer::automatedValuesAt;
-	void automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const override;
+	void automatedValuesAt(TimePos time, int clipNum, AutomatedValueBuffer& values) const override;
 
 	// file management
 	void createNewProject();
@@ -507,7 +507,7 @@ private:
 
 	//! Scratch buffers reused by processAutomations on the audio thread so
 	//! each tick does not construct new containers.
-	AutomatedValueMap m_automatedValuesScratch;
+	AutomatedValueBuffer m_automatedValuesScratch;
 	QSet<const AutomatableModel*> m_recordedModelsScratch;
 	Track::clipVector m_trackClipsScratch;
 

@@ -773,14 +773,14 @@ void Mixer::mixToChannel(const AudioBuffer& buffer, mix_ch_t dest)
 	const auto channel = m_mixerChannels[dest];
 	if (!channel->m_muteModel.value())
 	{
-		channel->m_lock.lock();
+		// Audio thread only: this lock is uncontended (see MixerChannel::m_lock).
+		const QMutexLocker locker(&channel->m_lock);
 		MixHelpers::add(channel->m_buffer.groupBuffers(0), buffer.groupBuffers(0));
 
 		// Copy the planar buffer to the temporary interleaved buffer so they stay in sync
 		toInterleaved(channel->m_buffer.groupBuffers(0), channel->m_buffer.interleavedBuffer());
 
 		channel->m_buffer.mixSilenceFlags(buffer);
-		channel->m_lock.unlock();
 	}
 }
 

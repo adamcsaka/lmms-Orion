@@ -270,8 +270,16 @@ private:
 	 */
 	static std::vector<Track*> combineAllTracks();
 
-	// Mutex to make methods involving automation clips thread safe
-	// Mutable so we can lock it from const objects
+	// Mutex to make methods involving automation clips thread safe.
+	// Mutable so we can lock it from const objects.
+	//
+	// Locking discipline (audio-thread safety): every critical section is a
+	// bounded, in-memory operation on m_timeMap / m_objects (lookup, insert,
+	// erase) - never file I/O, repainting, dialogs or any wait. The audio
+	// thread takes it once per automated note and buffer in valueAt() and
+	// recordValue(); the GUI takes it for edits. It is recursive because
+	// locked methods call helpers (e.g. valueAt(iterator, offset)) that must
+	// not re-lock a different mutex.
 	mutable QRecursiveMutex m_clipMutex;
 
 	AutomationTrack * m_autoTrack;

@@ -392,7 +392,7 @@ void PatternStore::endLiveAutomation(AutomatableModel* model)
 
 
 
-void PatternStore::automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const
+void PatternStore::automatedValuesAt(TimePos time, int clipNum, AutomatedValueBuffer& values) const
 {
 	Q_ASSERT(clipNum >= 0);
 	Q_ASSERT(time.getTicks() >= 0);

@@ -62,6 +62,10 @@ public:
 	FloatModel m_volumeModel;
 	FloatModel m_panModel;
 	QString m_name;
+	//! Protects m_buffer while several sources are mixed into this channel.
+	//! Only the audio thread ever locks it (Mixer::mixToChannel), so it is
+	//! uncontended and can never be held by the GUI - it cannot cause a
+	//! priority inversion on the audio thread.
 	QMutex m_lock;
 	bool m_queued; // are we queued up for rendering yet?
 	bool m_muted; // are we muted? updated per period so we don't have to call m_muteModel.value() twice

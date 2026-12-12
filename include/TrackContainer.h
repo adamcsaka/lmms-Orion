@@ -26,6 +26,7 @@
 #ifndef LMMS_TRACK_CONTAINER_H
 #define LMMS_TRACK_CONTAINER_H
 
+#include <QHash>
 #include <QReadWriteLock>
 
 #include "Track.h"
@@ -36,6 +37,49 @@ namespace lmms
 
 class AutomationClip;
 class InstrumentTrack;
+
+
+//! Reusable target for automation values.
+/*! The audio thread fills this once per tick. Keys are kept between passes and
+ *  marked with a generation stamp, so a steady pass updates the existing QMap
+ *  nodes in place instead of clearing the map and reinserting every node. Keys
+ *  that were not touched in a pass are removed in endPass(). */
+class LMMS_EXPORT AutomatedValueBuffer
+{
+public:
+	AutomatedValueMap& values() { return m_values; }
+	const AutomatedValueMap& values() const { return m_values; }
+
+	void beginPass()
+	{
+		++m_generation;
+		if( m_generation == 0 ) // wrapped around
+		{
+			m_seen.clear();
+			m_generation = 1;
+		}
+	}
+
+	void set( AutomatableModel* model, float value )
+	{
+		m_values[model] = value;
+		m_seen[model] = m_generation;
+	}
+
+	void endPass()
+	{
+		for( auto it = m_values.begin(); it != m_values.end(); )
+		{
+			if( m_seen.value( it.key(), 0 ) != m_generation ) { it = m_values.erase( it ); }
+			else { ++it; }
+		}
+	}
+
+private:
+	AutomatedValueMap m_values;
+	QHash<AutomatableModel*, quint64> m_seen;
+	quint64 m_generation = 0;
+};
 
 namespace gui
 {
@@ -98,15 +142,17 @@ public:
 		return m_TrackContainerType;
 	}
 
-	//! Fills \a values with the automated values at \a time. Reusing the map
-	//! avoids a fresh allocation on the audio thread.
-	virtual void automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const;
+	//! Fills \a values with the automated values at \a time. The caller owns
+	//! the buffer and must call beginPass()/endPass() around the call.
+	virtual void automatedValuesAt(TimePos time, int clipNum, AutomatedValueBuffer& values) const;
 
 	AutomatedValueMap automatedValuesAt(TimePos time, int clipNum = -1) const
 	{
-		AutomatedValueMap values;
-		automatedValuesAt(time, clipNum, values);
-		return values;
+		AutomatedValueBuffer buffer;
+		buffer.beginPass();
+		automatedValuesAt(time, clipNum, buffer);
+		buffer.endPass();
+		return buffer.values();
 	}
 
 signals:
@@ -116,14 +162,16 @@ signals:
 
 protected:
 	static void automatedValuesFromTracks(const TrackList &tracks, TimePos timeStart,
-		int clipNum, AutomatedValueMap& values);
+		int clipNum, AutomatedValueBuffer& values);
 
 	static AutomatedValueMap automatedValuesFromTracks(const TrackList &tracks,
 		TimePos timeStart, int clipNum = -1)
 	{
-		AutomatedValueMap values;
-		automatedValuesFromTracks(tracks, timeStart, clipNum, values);
-		return values;
+		AutomatedValueBuffer buffer;
+		buffer.beginPass();
+		automatedValuesFromTracks(tracks, timeStart, clipNum, buffer);
+		buffer.endPass();
+		return buffer.values();
 	}
 
 	mutable QReadWriteLock m_tracksMutex;

@@ -57,7 +57,7 @@ constexpr int AutomationScratchDepth = 8;
 struct AutomationScratch
 {
 	Track::clipVector clips;
-	AutomatedValueMap patternValues;
+	AutomatedValueBuffer patternValues;
 };
 
 thread_local std::array<AutomationScratch, AutomationScratchDepth> s_automationScratch;
@@ -361,17 +361,15 @@ bool TrackContainer::isEmpty() const
 
 
 
-void TrackContainer::automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const
+void TrackContainer::automatedValuesAt(TimePos time, int clipNum, AutomatedValueBuffer& values) const
 {
 	automatedValuesFromTracks(tracks(), time, clipNum, values);
 }
 
 
 void TrackContainer::automatedValuesFromTracks(const TrackList &tracks, TimePos time, int clipNum,
-	AutomatedValueMap& valueMap)
+	AutomatedValueBuffer& valueBuffer)
 {
-	valueMap.clear();
-
 	AutomationScratchGuard scratchGuard;
 	AutomationScratch& scratch = scratchGuard.scratch();
 	Track::clipVector& clips = scratch.clips;
@@ -422,7 +420,7 @@ void TrackContainer::automatedValuesFromTracks(const TrackList &tracks, TimePos 
 
 			for (AutomatableModel* model : p->objects())
 			{
-				valueMap[model] = value;
+				valueBuffer.set(model, value);
 			}
 		}
 		else if (auto* pattern = dynamic_cast<PatternClip*>(clip))
@@ -434,11 +432,14 @@ void TrackContainer::automatedValuesFromTracks(const TrackList &tracks, TimePos 
 			patTime = std::min(patTime, clip->length());
 			patTime = patTime % (patStore->lengthOfPattern(patIndex) * TimePos::ticksPerBar());
 
+			scratch.patternValues.beginPass();
 			patStore->automatedValuesAt(patTime, patIndex, scratch.patternValues);
-			for (auto it = scratch.patternValues.cbegin(); it != scratch.patternValues.cend(); ++it)
+			scratch.patternValues.endPass();
+			for (auto it = scratch.patternValues.values().cbegin();
+				it != scratch.patternValues.values().cend(); ++it)
 			{
 				// override old values, pattern track with the highest index takes precedence
-				valueMap[it.key()] = it.value();
+				valueBuffer.set(it.key(), it.value());
 			}
 		}
 		else

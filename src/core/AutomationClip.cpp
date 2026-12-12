@@ -441,6 +441,7 @@ void AutomationClip::resetTangents(const int tick0, const int tick1)
 
 void AutomationClip::recordValue(TimePos time, float value)
 {
+	// Audio thread: bounded map insert/erase only (see m_clipMutex's rules).
 	QMutexLocker m(&m_clipMutex);
 
 	if( value != m_lastRecordedValue )
@@ -552,6 +553,7 @@ void AutomationClip::applyDragValue()
 
 float AutomationClip::valueAt( const TimePos & _time ) const
 {
+	// Audio thread: bounded map lookup only (see m_clipMutex's locking rules).
 	QMutexLocker m(&m_clipMutex);
 
 	if( m_timeMap.isEmpty() )

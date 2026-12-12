@@ -116,7 +116,7 @@ public:
 	void endLiveAutomation(class AutomatableModel* model);
 
 	using TrackContainer::automatedValuesAt;
-	void automatedValuesAt(TimePos time, int clipNum, AutomatedValueMap& values) const override;
+	void automatedValuesAt(TimePos time, int clipNum, AutomatedValueBuffer& values) const override;
 
 public slots:
 	void play();
