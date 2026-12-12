@@ -16,7 +16,7 @@ foglalni, zárat venni vagy lassú rendszerhívást csinálni.**
 | `InstrumentTrack::processOutEvent` | `m_midiNotesMutex` megszűnt (atomikus számláló + atomikus Piano billentyűállapot) | Javítva |
 | `AutomationClip::valueAt` | `m_clipMutex` zár buffer-enként, de dokumentáltan rövid, csak memória-művelet | Közepes (dokumentált) |
 | `Mixer::mixToChannel` | `MixerChannel::m_lock` csak a hangszálon, uncontended | Alacsony (dokumentált) |
-| `NotePlayHandle` | `lock()/unlock()` (Track lock) a feldolgozás közben | Közepes |
+| `NotePlayHandle` | `PlayHandle`-per-note zár csak audio workerek között, rövid note-off bejárás; GUI csak `requestChangeInModel` alatt | Alacsony (dokumentált) |
 | `Mixer::captureScope` | `QMutexLocker` a scope-mintavevőnél | Alacsony |
 
 ## Részletek
@@ -43,7 +43,13 @@ a `QMap` csomópontok helyben frissülnek (nincs `clear()` + újrabeszúrás); a
   GUI-nak kell elkerülnie (ne tartson zárat signal/repaint közben).
 - `Mixer::mixToChannel` a `MixerChannel::m_lock`-ot veszi, de ezt kizárólag a
   hangszál használja, tehát uncontended – nem tud priority inversiont okozni.
-- `NotePlayHandle::play`/`noteOff` a Track `lock()`-ját használja.
+- `NotePlayHandle::noteOff`/`forceRelease` a sub-note-ok `PlayHandle::lock()`-ját
+  veszi: a play handle-eket audio worker szálak dolgozzák fel párhuzamosan, ezért
+  kell a szinkronizáció. A kritikus szakasz rövid, memóriabeli note-off bejárás;
+  a GUI ugyanezt a zárat csak `AudioEngine::requestChangeInModel()` alatt veszi
+  (`Song::setTempo`), ami kizárja a teljes audio periódust, így nem tud
+  összeakadni a workerekkel. A zárási szabály a `PlayHandle::lock()`
+  dokumentációjában is szerepel.
 
 **Javaslat:** a `NotePlayHandle` Track-zárját hosszabb távon lock-free struktúrára
 váltani; az automatika- és mixerzárak dokumentált, rövid használatát megőrizni.

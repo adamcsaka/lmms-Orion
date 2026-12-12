@@ -94,6 +94,15 @@ public:
 		return !isFinished();
 	}
 
+	//! Per-play-handle processing lock.
+	/*! Play handles are processed by the audio worker threads, and a parent
+	 *  note can touch its sub-notes (noteOff / forceRelease) while those are
+	 *  processed in parallel - hence the lock. Every critical section is a
+	 *  short, in-memory operation (a note-off traversal of the sub-note tree),
+	 *  never file I/O or an unbounded wait. The GUI takes the same lock in
+	 *  Song::setTempo(), but only inside AudioEngine::requestChangeInModel(),
+	 *  which excludes the whole audio render period, so it can never contend
+	 *  with the workers. */
 	void lock()
 	{
 		m_processingLock.lock();

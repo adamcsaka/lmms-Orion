@@ -443,6 +443,10 @@ void NotePlayHandle::forceRelease()
 	m_releaseFramesToDo = std::min<f_cnt_t>(m_releaseFramesToDo, 128);
 	for( NotePlayHandle* n : m_subNotes )
 	{
+		// Sub-notes are separate play handles and may be processed by another
+		// audio worker in parallel. The lock only serialises that short
+		// in-memory traversal; it is never held by the GUI outside
+		// requestChangeInModel(), so it cannot block on a non-audio thread.
 		n->lock();
 		n->forceRelease();
 		n->unlock();
@@ -458,7 +462,9 @@ void NotePlayHandle::noteOff( const f_cnt_t _s )
 	}
 	m_released = true;
 
-	// first note-off all sub-notes
+	// first note-off all sub-notes. They are separate play handles and can be
+	// processed by another audio worker in parallel; the lock covers only this
+	// short in-memory call (see PlayHandle::lock()).
 	for( NotePlayHandle * n : m_subNotes )
 	{
 		n->lock();
