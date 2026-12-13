@@ -102,7 +102,6 @@ SongEditor::SongEditor( Song * song ) :
 		ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat(),
 		0.05f, 20.f, 0.01f, nullptr, tr("Scroll sensitivity"))),
 	m_proportionalSnap( false ),
-	m_scrollBack( false ),
 	m_smoothScroll( ConfigManager::inst()->value( "ui", "smoothscroll" ).toInt() ),
 	m_mode(EditMode::Draw),
 	m_origin(),
@@ -713,8 +712,11 @@ void SongEditor::keyPressEvent( QKeyEvent * ke )
 void SongEditor::adjustLeftRightScoll(int value)
 {
 	float scrollFactor = std::clamp(static_cast<float>(DEFAULT_PIXELS_PER_BAR) / pixelsPerBar(), 0.25f, 4.0f);
+	// The SENS control is shared with the knobs: higher = finer, so it scales
+	// the horizontal scroll step down.
+	const float sensitivity = std::max(0.05f, m_scrollSensModel->value());
 	m_leftRightScroll->setValue(m_leftRightScroll->value()
-						- static_cast<int>(value * 0.5f * scrollFactor));
+						- static_cast<int>(value * 0.5f * scrollFactor / sensitivity));
 }
 
 
@@ -727,11 +729,16 @@ void SongEditor::wheelEvent( QWheelEvent * we )
 		// tick based on the mouse x-position where the scroll wheel was used
 		int tick = x / pixelsPerBar() * TimePos::ticksPerBar();
 
-		// move zoom slider (pixelsPerBar will change automatically) with fine precision
-		int step = we->modifiers() & Qt::ShiftModifier ? 1 : 2;
+		// Collect fractional wheel steps: SENS wheel notches make one zoom step
+		// (higher SENS = finer zoom, matching the knob sensitivity semantics).
+		const float sensitivity = std::max(0.05f, m_scrollSensModel->value());
 		// when Alt is pressed, wheelEvent returns delta for x coordinate (mimics horizontal mouse wheel)
-		int direction = (we->angleDelta().y() + we->angleDelta().x()) > 0 ? 1 : -1;
-		m_zoomingModel->incValue(step * direction);
+		const float direction = (we->angleDelta().y() + we->angleDelta().x()) > 0 ? 1.f : -1.f;
+		m_zoomWheelAccumulator += direction * (we->modifiers() & Qt::ShiftModifier ? 0.5f : 1.f);
+		int step = 0;
+		while (m_zoomWheelAccumulator >= sensitivity) { ++step; m_zoomWheelAccumulator -= sensitivity; }
+		while (m_zoomWheelAccumulator <= -sensitivity) { --step; m_zoomWheelAccumulator += sensitivity; }
+		m_zoomingModel->incValue(step);
 
 		// scroll to zooming around cursor's tick
 		int newTick = static_cast<int>(x / pixelsPerBar() * TimePos::ticksPerBar());
@@ -952,15 +959,14 @@ void SongEditor::updatePosition()
 	// With auto scrolling disabled the view stays where the user put it:
 	// stopping playback no longer jumps back to the playhead.
 	const bool autoScrollEnabled = m_timeLine->autoScroll() != TimeLineWidget::AutoScrollState::Disabled;
-	if (autoScrollEnabled
-		&& ((m_song->isPlaying() && m_song->m_playMode == Song::PlayMode::Song) || m_scrollBack))
+	if (autoScrollEnabled && m_song->isPlaying() && m_song->m_playMode == Song::PlayMode::Song)
 	{
 		m_smoothScroll = ConfigManager::inst()->value( "ui", "smoothscroll" ).toInt();
 		const int w = width() - widgetWidth
 							- trackOpWidth
 							- contentWidget()->verticalScrollBar()->width(); // width of right scrollbar
 		
-		if (m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Stepped || m_scrollBack)
+		if (m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Stepped)
 		{
 			const auto nextPosition = m_currentPosition + w * TimePos::ticksPerBar() / pixelsPerBar();
 			if (t > nextPosition || t < m_currentPosition)
@@ -973,7 +979,6 @@ void SongEditor::updatePosition()
 			m_leftRightScroll->setValue(std::max(t.getTicks() - w * TimePos::ticksPerBar() / pixelsPerBar() / 2, 0.0f));
 		}
 	}
-	m_scrollBack = false;
 
 	updatePositionLine();
 }
@@ -1394,13 +1399,8 @@ void SongEditorWindow::recordAccompany()
 
 void SongEditorWindow::stop()
 {
-	// Arm the scroll-back before stopping so the position update emitted
-	// while the song stops can already return the view to the position at
-	// which playing was started.
-	if (m_editor->m_song->playMode() != Song::PlayMode::None)
-	{
-		m_editor->m_scrollBack = true;
-	}
+	// Stopping deliberately does not scroll the view: the playhead may jump
+	// back to the start position, but the user's viewport stays where it is.
 	m_editor->m_song->stop();
 	getGUI()->pianoRoll()->stopRecording();
 	m_editor->m_timeLine->setRecording(false);

@@ -20,7 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 - **First/last note markers stole the base-note click:** when the markers were close together, the marker nearest by *key number* was moved instead of the one actually clicked. Hit-testing now compares the drawn marker positions (and prefers the base note on a tie).
-- **Stopping playback jumped the view:** with auto-scroll disabled the Song Editor and Piano Roll still scrolled back to the playhead on stop. They now keep the view where the user put it; the scroll-back only happens when auto-scroll is enabled.
+- **Stopping playback jumped the view:** the Song Editor, Piano Roll and Automation Editor scrolled back to the play-start marker on stop, even with follow/auto-scroll disabled. The scroll-back logic was removed entirely, so stopping never moves the viewport.
+- **Zoom and horizontal scroll sensitivity:** the existing `SENS` control (Song Editor toolbar) now also scales Ctrl+wheel zooming and sideways scrolling in the Song Editor and the Piano Roll, not just knob scrolling. Higher values give finer steps; the zoom step is accumulated fractionally so it can be finer than one zoom level per wheel notch.
+- **"Fill evenly" overwrote the endpoints:** the shortcut step filler now keeps the first and last step values as entered and distributes only the steps in between (0 ... 100 with 4 steps gives 0, 33.33, 66.66, 100).
 
 ### Notes
 - The keyboard-shortcut dialog already offers "Fill evenly from min to max", which distributes the step values linearly between the control's minimum and maximum.

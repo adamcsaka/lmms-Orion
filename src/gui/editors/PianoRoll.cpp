@@ -208,7 +208,6 @@ PianoRoll::PianoRoll() :
 	m_editMode( EditMode::Draw ),
 	m_ctrlMode( EditMode::Draw ),
 	m_mouseDownRight( false ),
-	m_scrollBack( false ),
 	m_stepRecorderWidget(this, DEFAULT_PR_PPB, PR_TOP_MARGIN, PR_BOTTOM_MARGIN + m_notesEditHeight, WHITE_KEY_WIDTH, 0),
 	m_stepRecorder(*this, m_stepRecorderWidget),
 	m_barLineColor( 0, 0, 0 ),
@@ -4362,10 +4361,20 @@ void PianoRoll::resizeEvent(QResizeEvent* re)
 }
 
 
+//! Shared SENS value (edited in the Song Editor toolbar): higher = finer.
+static float scrollSensitivity()
+{
+	return std::clamp( ConfigManager::inst()->value( "ui", "knobscrollsensitivity", "1" ).toFloat(),
+		0.05f, 20.f );
+}
+
+
+
+
 void PianoRoll::adjustLeftRightScoll(int value)
 {
 	float zoomFactor = std::max(0.25f, m_zoomLevels[m_zoomingModel.value()]);
-	int delta = static_cast<int>(std::round((value * 0.15f) / zoomFactor));
+	int delta = static_cast<int>(std::round((value * 0.15f) / zoomFactor / scrollSensitivity()));
 	delta = std::clamp(delta, -100, 100);
 	m_leftRightScroll->setValue(m_leftRightScroll->value() - delta);
 }
@@ -4496,15 +4505,13 @@ void PianoRoll::wheelEvent(QWheelEvent * we )
 	}
 	else if( we->modifiers() & Qt::ControlModifier )
 	{
+		// Collect fractional wheel steps: SENS wheel notches make one zoom step
+		// (higher SENS = finer zoom, matching the knob sensitivity semantics).
+		const float sensitivity = scrollSensitivity();
+		m_zoomWheelAccumulator += we->angleDelta().y() > 0 ? 1.f : ( we->angleDelta().y() < 0 ? -1.f : 0.f );
 		int z = m_zoomingModel.value();
-		if(we->angleDelta().y() > 0)
-		{
-			z++;
-		}
-		else if(we->angleDelta().y() < 0)
-		{
-			z--;
-		}
+		while( m_zoomWheelAccumulator >= sensitivity ) { ++z; m_zoomWheelAccumulator -= sensitivity; }
+		while( m_zoomWheelAccumulator <= -sensitivity ) { --z; m_zoomWheelAccumulator += sensitivity; }
 		z = qBound( 0, z, m_zoomingModel.size() - 1 );
 
 		int x = (pos.x() - m_whiteKeyWidth) * TimePos::ticksPerBar();
@@ -4732,13 +4739,7 @@ bool PianoRoll::toggleStepRecording()
 
 void PianoRoll::stop()
 {
-	// Arm the scroll-back before stopping so the position update emitted
-	// while the song stops can already return the view to the position at
-	// which playing was started.
-	if (Engine::getSong()->playMode() != Song::PlayMode::None)
-	{
-		m_scrollBack = true;
-	}
+	// Stopping deliberately does not scroll the view (see SongEditor::stop()).
 	Engine::getSong()->stop();
 	m_recording = false;
 
@@ -5426,7 +5427,6 @@ void PianoRoll::autoScroll( const TimePos & t )
 	}
 	// Auto scrolling is disabled: deliberately keep the view where the user
 	// put it. Stopping playback must not jump the view to the playhead.
-	m_scrollBack = false;
 }
 
 
@@ -5434,10 +5434,9 @@ void PianoRoll::autoScroll( const TimePos & t )
 void PianoRoll::updatePosition()
 {
 	const TimePos& t = m_timeLine->timeline()->pos();
-	if ((Engine::getSong()->isPlaying()
+	if (Engine::getSong()->isPlaying()
 			&& Engine::getSong()->playMode() == Song::PlayMode::MidiClip
-			&& m_timeLine->autoScroll() != TimeLineWidget::AutoScrollState::Disabled
-		) || m_scrollBack)
+			&& m_timeLine->autoScroll() != TimeLineWidget::AutoScrollState::Disabled)
 	{
 		autoScroll(t);
 	}

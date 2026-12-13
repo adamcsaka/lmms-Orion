@@ -202,7 +202,7 @@ void ControlShortcutDialog::init( const QString& targetId, const QString& label,
 		mainLayout->addWidget( scroll, 1 );
 
 		auto* fillBtn = new QPushButton( tr( "Fill evenly from min to max" ), this );
-		fillBtn->setToolTip( tr( "Distribute the step values linearly between the control's minimum and maximum" ) );
+		fillBtn->setToolTip( tr( "Distribute the middle step values evenly between the first and last step values" ) );
 		connect( fillBtn, &QPushButton::clicked, this, &ControlShortcutDialog::onFillEvenly );
 		mainLayout->addWidget( fillBtn );
 	}
@@ -285,11 +285,17 @@ void ControlShortcutDialog::onFillEvenly()
 {
 	const int count = m_valueSpins.size();
 	if( count == 0 ) { return; }
+
+	// Keep the values the user set for the first and last step and only
+	// distribute the steps in between: 0 ... 100 with 4 steps becomes
+	// 0, 33.33, 66.66, 100 instead of overwriting the endpoints.
+	const float first = static_cast<float>( m_valueSpins.first()->value() );
+	const float last = static_cast<float>( m_valueSpins.last()->value() );
 	for( int i = 0; i < count; ++i )
 	{
 		const float v = count > 1
-			? m_minValue + ( m_maxValue - m_minValue ) * i / ( count - 1 )
-			: ( m_minValue + m_maxValue ) * 0.5f;
+			? first + ( last - first ) * i / ( count - 1 )
+			: first;
 		m_valueSpins[i]->setValue( v );
 	}
 }

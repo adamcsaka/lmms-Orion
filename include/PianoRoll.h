@@ -490,7 +490,9 @@ private:
 	bool m_mouseDownRight; //true if right click is being held down
 
 	TimeLineWidget * m_timeLine;
-	bool m_scrollBack;
+	//! Fractional wheel steps collected for zooming; the SENS value decides
+	//! how many wheel notches make one zoom step.
+	float m_zoomWheelAccumulator = 0.f;
 
 	void copyToClipboard(const NoteVector & notes ) const;
 

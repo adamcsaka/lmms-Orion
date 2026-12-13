@@ -92,7 +92,6 @@ AutomationEditor::AutomationEditor() :
 	m_editMode( EditMode::Draw ),
 	m_mouseDownLeft(false),
 	m_mouseDownRight( false ),
-	m_scrollBack( false ),
 	m_barLineColor(0, 0, 0),
 	m_beatLineColor(0, 0, 0),
 	m_lineColor(0, 0, 0),
@@ -2004,12 +2003,10 @@ void AutomationEditor::stop()
 	}
 	if (m_clip->getTrack() && inPatternEditor())
 	{
-		m_scrollBack = true;
 		Engine::patternStore()->stop();
 	}
 	else
 	{
-		m_scrollBack = true;
 		Engine::getSong()->stop();
 	}
 }
@@ -2110,10 +2107,9 @@ void AutomationEditor::setTension()
 void AutomationEditor::updatePosition()
 {
 	const TimePos& t = m_timeLine->timeline()->pos();
-	if( ( Engine::getSong()->isPlaying() &&
+	if( Engine::getSong()->isPlaying() &&
 			Engine::getSong()->playMode() ==
-					Song::PlayMode::AutomationClip ) ||
-							m_scrollBack == true )
+					Song::PlayMode::AutomationClip )
 	{
 		const int w = width() - VALUES_WIDTH;
 		if( t > m_currentPosition + w * TimePos::ticksPerBar() / m_ppb )
@@ -2128,7 +2124,6 @@ void AutomationEditor::updatePosition()
 			m_leftRightScroll->setValue( t_.getBar() *
 							TimePos::ticksPerBar() );
 		}
-		m_scrollBack = false;
 	}
 
 	updatePositionLinePos();
