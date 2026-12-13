@@ -1143,32 +1143,38 @@ MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 		static_cast<tick_t>( m_arpeggio.m_arpGateModel.value() * stepTicks / 100.0 ) );
 	const int humanizeTicks = humanize * stepTicks / 400;
 
-	// New instrument track with a copy of this track's instrument.
-	auto* newTrack = dynamic_cast<InstrumentTrack*>(
-		Track::create( Track::Type::Instrument, trackContainer() ) );
-	if( newTrack == nullptr )
+	// New instrument track with a copy of this track's instrument. The audio
+	// thread must not run while the instrument of the new track is being
+	// created/replaced, otherwise a note can reach a half-destroyed object.
+	InstrumentTrack* newTrack = nullptr;
 	{
-		return nullptr;
-	}
-
-	// Copy the whole instrument setup (instrument, effects, arp/stacking,
-	// sound shaping, volume/pan, ...). Preset mode skips the MIDI port, and the
-	// mixer routing / velocity mappings stay with the original track.
-	QDomDocument doc;
-	QDomElement settings = doc.createElement( "instrumenttrack" );
-	saveTrackSpecificSettings( doc, settings, true );
-	for( QDomElement child = settings.firstChildElement(); !child.isNull(); )
-	{
-		const QDomElement next = child.nextSiblingElement();
-		if( child.nodeName() == "velocitymappings" )
+		const auto changes = Engine::audioEngine()->requestChangesGuard();
+		newTrack = dynamic_cast<InstrumentTrack*>(
+			Track::create( Track::Type::Instrument, trackContainer() ) );
+		if( newTrack == nullptr )
 		{
-			settings.removeChild( child );
+			return nullptr;
 		}
-		child = next;
+
+		// Copy the whole instrument setup (instrument, effects, arp/stacking,
+		// sound shaping, volume/pan, ...). Preset mode skips the MIDI port, and
+		// the mixer routing / velocity mappings stay with the original track.
+		QDomDocument doc;
+		QDomElement settings = doc.createElement( "instrumenttrack" );
+		saveTrackSpecificSettings( doc, settings, true );
+		for( QDomElement child = settings.firstChildElement(); !child.isNull(); )
+		{
+			const QDomElement next = child.nextSiblingElement();
+			if( child.nodeName() == "velocitymappings" )
+			{
+				settings.removeChild( child );
+			}
+			child = next;
+		}
+		settings.removeAttribute( "mixch" );
+		settings.removeAttribute( "midigroup" );
+		newTrack->loadTrackSpecificSettings( settings );
 	}
-	settings.removeAttribute( "mixch" );
-	settings.removeAttribute( "midigroup" );
-	newTrack->loadTrackSpecificSettings( settings );
 	newTrack->setName( name() + " ARP" );
 
 	auto* clip = dynamic_cast<MidiClip*>( newTrack->createClip( sourceClip->startPosition() ) );
