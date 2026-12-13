@@ -24,13 +24,20 @@
 
 #include "InstrumentTrackWindow.h"
 
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QDropEvent>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
+#include <QTableWidget>
 #include <QVBoxLayout>
 
 #include "AutomatableButton.h"
@@ -61,6 +68,7 @@
 #include "PianoView.h"
 #include "PluginFactory.h"
 #include "PluginView.h"
+#include "ProjectJournal.h"
 #include "Song.h"
 #include "StringPairDrag.h"
 #include "SubWindow.h"
@@ -75,6 +83,176 @@ namespace lmms::gui {
 const int INSTRUMENT_WIDTH = 254;
 const int INSTRUMENT_HEIGHT = INSTRUMENT_WIDTH;
 const int PIANO_HEIGHT = 80;
+
+//! Editor for the per-track velocity mappings. Any automatable control of the
+//! track or its instrument can be bound to the played velocity with its own
+//! minimum/maximum range, like a keyboard-shortcut step list.
+class VelocityMappingDialog : public QDialog
+{
+public:
+	VelocityMappingDialog( InstrumentTrack* track, QWidget* parent ) :
+		QDialog( parent ),
+		m_track( track )
+	{
+		setWindowTitle( tr( "Velocity mappings" ) );
+		resize( 760, 340 );
+
+		auto* layout = new QVBoxLayout( this );
+		auto* hint = new QLabel( tr( "Bind any instrument control to the velocity of the played note. "
+			"The control is set to Min at velocity 0 and to Max at velocity 127 (Invert swaps them)." ), this );
+		hint->setWordWrap( true );
+		layout->addWidget( hint );
+
+		QList<AutomatableModel*> models = track->findChildren<AutomatableModel*>();
+		if( track->instrument() )
+		{
+			models.append( track->instrument()->findChildren<AutomatableModel*>() );
+		}
+		for( auto* model : models )
+		{
+			if( model && !model->displayName().isEmpty() )
+			{
+				m_models.append( model );
+			}
+		}
+
+		m_table = new QTableWidget( 0, 6, this );
+		m_table->setHorizontalHeaderLabels( { tr( "Target" ), tr( "Min" ), tr( "Max" ),
+			tr( "Invert" ), tr( "On" ), QString() } );
+		m_table->horizontalHeader()->setSectionResizeMode( 0, QHeaderView::Stretch );
+		m_table->horizontalHeader()->setStretchLastSection( true );
+		m_table->verticalHeader()->hide();
+		layout->addWidget( m_table, 1 );
+
+		for( const auto& mapping : track->velocityMappings() )
+		{
+			addRow( mapping );
+		}
+		if( m_table->rowCount() == 0 )
+		{
+			addRow( {} );
+		}
+
+		auto* addButton = new QPushButton( tr( "Add mapping" ), this );
+		connect( addButton, &QPushButton::clicked, this, [this] { addRow( {} ); } );
+		layout->addWidget( addButton );
+
+		auto* buttons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this );
+		connect( buttons, &QDialogButtonBox::accepted, this, &QDialog::accept );
+		connect( buttons, &QDialogButtonBox::rejected, this, &QDialog::reject );
+		layout->addWidget( buttons );
+	}
+
+	void accept() override
+	{
+		auto& mappings = m_track->velocityMappings();
+		mappings.clear();
+		for( int row = 0; row < m_table->rowCount(); ++row )
+		{
+			auto* target = qobject_cast<QComboBox*>( m_table->cellWidget( row, 0 ) );
+			auto* minSpin = qobject_cast<QDoubleSpinBox*>( m_table->cellWidget( row, 1 ) );
+			auto* maxSpin = qobject_cast<QDoubleSpinBox*>( m_table->cellWidget( row, 2 ) );
+			auto* invert = qobject_cast<QCheckBox*>( m_table->cellWidget( row, 3 ) );
+			auto* enabled = qobject_cast<QCheckBox*>( m_table->cellWidget( row, 4 ) );
+			if( !target || !minSpin || !maxSpin || target->currentData().toUInt() == 0 )
+			{
+				continue;
+			}
+
+			InstrumentTrack::VelocityMapping mapping;
+			mapping.targetId = target->currentData().toUInt();
+			mapping.minValue = static_cast<float>( minSpin->value() );
+			mapping.maxValue = static_cast<float>( maxSpin->value() );
+			mapping.invert = invert && invert->isChecked();
+			mapping.enabled = !enabled || enabled->isChecked();
+			mappings.push_back( mapping );
+		}
+		QDialog::accept();
+	}
+
+private:
+	jo_id_t resolvedId( const InstrumentTrack::VelocityMapping& mapping ) const
+	{
+		if( !mapping.targetIsSavedId )
+		{
+			return mapping.targetId;
+		}
+		auto* journal = Engine::projectJournal();
+		if( journal == nullptr )
+		{
+			return mapping.targetId;
+		}
+		for( const auto id : { mapping.targetId,
+			ProjectJournal::idFromSave( mapping.targetId ),
+			ProjectJournal::idToSave( mapping.targetId ) } )
+		{
+			if( auto* object = journal->journallingObject( id ) )
+			{
+				if( dynamic_cast<AutomatableModel*>( object ) )
+				{
+					return id;
+				}
+			}
+		}
+		return mapping.targetId;
+	}
+
+	void addRow( const InstrumentTrack::VelocityMapping& mapping )
+	{
+		const int row = m_table->rowCount();
+		m_table->insertRow( row );
+
+		auto* target = new QComboBox( m_table );
+		const jo_id_t wantedId = resolvedId( mapping );
+		for( auto* model : m_models )
+		{
+			target->addItem( QString( "%1  [%2]" ).arg( model->displayName(), model->objectName() ),
+				QVariant::fromValue<uint>( model->id() ) );
+			if( model->id() == wantedId )
+			{
+				target->setCurrentIndex( target->count() - 1 );
+			}
+		}
+		m_table->setCellWidget( row, 0, target );
+
+		auto* minSpin = new QDoubleSpinBox( m_table );
+		minSpin->setRange( -1000000.0, 1000000.0 );
+		minSpin->setDecimals( 4 );
+		minSpin->setValue( mapping.minValue );
+		m_table->setCellWidget( row, 1, minSpin );
+
+		auto* maxSpin = new QDoubleSpinBox( m_table );
+		maxSpin->setRange( -1000000.0, 1000000.0 );
+		maxSpin->setDecimals( 4 );
+		maxSpin->setValue( mapping.maxValue );
+		m_table->setCellWidget( row, 2, maxSpin );
+
+		auto* invert = new QCheckBox( m_table );
+		invert->setChecked( mapping.invert );
+		m_table->setCellWidget( row, 3, invert );
+
+		auto* enabled = new QCheckBox( m_table );
+		enabled->setChecked( mapping.enabled );
+		m_table->setCellWidget( row, 4, enabled );
+
+		auto* remove = new QPushButton( tr( "Remove" ), m_table );
+		connect( remove, &QPushButton::clicked, this, [this, remove] {
+			for( int r = 0; r < m_table->rowCount(); ++r )
+			{
+				if( m_table->cellWidget( r, 5 ) == remove )
+				{
+					m_table->removeRow( r );
+					break;
+				}
+			}
+		} );
+		m_table->setCellWidget( row, 5, remove );
+	}
+
+	InstrumentTrack* m_track;
+	QList<AutomatableModel*> m_models;
+	QTableWidget* m_table;
+};
 
 InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 	: QWidget()
@@ -292,6 +470,24 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 	label->setStyleSheet(labelStyleSheet);
 	basicControlsLayout->addWidget(label, 3, 10);
 	basicControlsLayout->setAlignment(label, labelAlignment);
+
+	auto velocityMapButton = new QPushButton(tr("VMAP"), this);
+	velocityMapButton->setToolTip(tr("Bind any instrument control to note velocity with its own minimum and maximum"));
+	basicControlsLayout->addWidget(velocityMapButton, 0, 12);
+	basicControlsLayout->setAlignment(velocityMapButton, widgetAlignment);
+
+	label = new QLabel(tr("VEL MAP"), this);
+	label->setStyleSheet(labelStyleSheet);
+	basicControlsLayout->addWidget(label, 1, 12);
+	basicControlsLayout->setAlignment(label, labelAlignment);
+
+	connect(velocityMapButton, &QPushButton::clicked, this, [this] {
+		if( m_track )
+		{
+			VelocityMappingDialog dialog( m_track, this );
+			dialog.exec();
+		}
+	});
 
 	generalSettingsLayout->addLayout(basicControlsLayout);
 

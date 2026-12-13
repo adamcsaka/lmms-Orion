@@ -29,6 +29,7 @@
 
 #include <array>
 #include <atomic>
+#include <vector>
 
 #include "AudioBusHandle.h"
 #include "InstrumentFunctions.h"
@@ -313,6 +314,24 @@ public:
 	//! Randomizes all automatable parameters (synth knobs, sliders, panning, and effects; pitch optionally)
 	void randomizeParameters(bool randomizePitch = false);
 
+	//! Maps a note velocity onto one automatable control.
+	struct VelocityMapping
+	{
+		jo_id_t targetId = 0;
+		float minValue = 0.0f;
+		float maxValue = 1.0f;
+		bool invert = false;
+		bool enabled = true;
+		//! Set while targetId still holds the id as written in the project file.
+		bool targetIsSavedId = false;
+	};
+
+	std::vector<VelocityMapping>& velocityMappings() { return m_velocityMappings; }
+	const std::vector<VelocityMapping>& velocityMappings() const { return m_velocityMappings; }
+
+	//! Applies every enabled velocity mapping for the given MIDI velocity.
+	void applyVelocityMappings( int velocity );
+
 signals:
 	void instrumentChanged();
 	void midiNoteOn( const lmms::Note& );
@@ -378,6 +397,7 @@ private:
 	FloatModel m_swingModel;
 	FloatModel m_velocitySensitivityModel;
 	FloatModel m_velocityRandomModel;
+	std::vector<VelocityMapping> m_velocityMappings;
 	IntModel m_mixerChannelModel;
 	IntModel m_midiGroupModel;
 	IntModel m_maxPolyphonyModel;

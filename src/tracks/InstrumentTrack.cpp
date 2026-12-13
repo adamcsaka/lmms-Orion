@@ -1049,6 +1049,59 @@ gui::TrackView* InstrumentTrack::createView( gui::TrackContainerView* tcv )
 
 
 
+void InstrumentTrack::applyVelocityMappings( int velocity )
+{
+	if( m_velocityMappings.empty() )
+	{
+		return;
+	}
+
+	auto* journal = Engine::projectJournal();
+	if( journal == nullptr )
+	{
+		return;
+	}
+
+	const float normalized = std::clamp( velocity / 127.0f, 0.0f, 1.0f );
+
+	for( auto& mapping : m_velocityMappings )
+	{
+		if( !mapping.enabled || mapping.targetId == 0 )
+		{
+			continue;
+		}
+
+		JournallingObject* object = journal->journallingObject( mapping.targetId );
+		if( object == nullptr && mapping.targetIsSavedId )
+		{
+			object = journal->journallingObject( ProjectJournal::idFromSave( mapping.targetId ) );
+			if( object == nullptr )
+			{
+				object = journal->journallingObject( ProjectJournal::idToSave( mapping.targetId ) );
+			}
+		}
+
+		auto* model = dynamic_cast<AutomatableModel*>( object );
+		if( model == nullptr )
+		{
+			continue;
+		}
+
+		// Remember the resolved id so saving writes the canonical one.
+		if( mapping.targetIsSavedId )
+		{
+			mapping.targetId = model->id();
+			mapping.targetIsSavedId = false;
+		}
+
+		const float t = mapping.invert ? 1.0f - normalized : normalized;
+		model->setValue( mapping.minValue + ( mapping.maxValue - mapping.minValue ) * t );
+	}
+}
+
+
+
+
 void InstrumentTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& thisElement, bool presetMode)
 {
 	m_volumeModel.saveSettings( doc, thisElement, "vol" );
@@ -1058,6 +1111,23 @@ void InstrumentTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& 
 	m_swingModel.saveSettings( doc, thisElement, "trackswing" );
 	m_velocitySensitivityModel.saveSettings( doc, thisElement, "velsensitivity" );
 	m_velocityRandomModel.saveSettings( doc, thisElement, "velrandom" );
+
+	if( !m_velocityMappings.empty() )
+	{
+		QDomElement mappings = doc.createElement( "velocitymappings" );
+		for( const auto& mapping : m_velocityMappings )
+		{
+			QDomElement element = doc.createElement( "mapping" );
+			element.setAttribute( "id", mapping.targetIsSavedId
+				? mapping.targetId : ProjectJournal::idToSave( mapping.targetId ) );
+			element.setAttribute( "min", mapping.minValue );
+			element.setAttribute( "max", mapping.maxValue );
+			element.setAttribute( "invert", mapping.invert ? 1 : 0 );
+			element.setAttribute( "enabled", mapping.enabled ? 1 : 0 );
+			mappings.appendChild( element );
+		}
+		thisElement.appendChild( mappings );
+	}
 
 	m_mixerChannelModel.saveSettings( doc, thisElement, "mixch" );
 	m_midiGroupModel.saveSettings( doc, thisElement, "midigroup" );
@@ -1132,6 +1202,21 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 	m_swingModel.loadSettings( thisElement, "trackswing" );
 	m_velocitySensitivityModel.loadSettings( thisElement, "velsensitivity" );
 	m_velocityRandomModel.loadSettings( thisElement, "velrandom" );
+
+	m_velocityMappings.clear();
+	for( QDomElement element = thisElement.firstChildElement( "velocitymappings" ).firstChildElement( "mapping" );
+		!element.isNull(); element = element.nextSiblingElement( "mapping" ) )
+	{
+		VelocityMapping mapping;
+		mapping.targetId = element.attribute( "id" ).toUInt();
+		mapping.minValue = element.attribute( "min" ).toFloat();
+		mapping.maxValue = element.attribute( "max" ).toFloat();
+		mapping.invert = element.attribute( "invert", "0" ).toInt() != 0;
+		mapping.enabled = element.attribute( "enabled", "1" ).toInt() != 0;
+		mapping.targetIsSavedId = true;
+		m_velocityMappings.push_back( mapping );
+	}
+
 	m_pitchModel.loadSettings( thisElement, "pitch" );
 	m_mixerChannelModel.setRange( 0, Engine::mixer()->numChannels()-1 );
 	if ( !m_previewMode )
