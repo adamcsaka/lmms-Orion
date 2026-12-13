@@ -158,7 +158,9 @@ private:
 	IntModel* m_zoomingModel;
 	ComboBoxModel* m_snappingModel;
 	FloatModel* m_scrollSensModel;
-	//! Fractional wheel steps collected for zooming; the SENS value decides
+	//! Separate sensitivity for zooming and horizontal scrolling.
+	FloatModel* m_zoomSensModel;
+	//! Fractional wheel steps collected for zooming; the ZSENS value decides
 	//! how many wheel notches make one zoom step.
 	float m_zoomWheelAccumulator = 0.f;
 	bool m_proportionalSnap;

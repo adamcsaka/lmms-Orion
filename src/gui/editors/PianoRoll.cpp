@@ -4364,7 +4364,7 @@ void PianoRoll::resizeEvent(QResizeEvent* re)
 //! Shared SENS value (edited in the Song Editor toolbar): higher = finer.
 static float scrollSensitivity()
 {
-	return std::clamp( ConfigManager::inst()->value( "ui", "knobscrollsensitivity", "1" ).toFloat(),
+	return std::clamp( ConfigManager::inst()->value( "ui", "zoomscrollsensitivity", "1" ).toFloat(),
 		0.05f, 20.f );
 }
 

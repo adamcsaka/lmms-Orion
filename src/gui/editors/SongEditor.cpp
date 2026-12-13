@@ -32,6 +32,7 @@
 #include <QKeyEvent>
 #include <QMenu>
 #include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMdiArea>
@@ -100,7 +101,10 @@ SongEditor::SongEditor( Song * song ) :
 	m_snappingModel(new ComboBoxModel()),
 	m_scrollSensModel(new FloatModel(
 		ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat(),
-		0.05f, 20.f, 0.01f, nullptr, tr("Scroll sensitivity"))),
+		0.05f, 20.f, 0.01f, nullptr, tr("Knob scroll sensitivity"))),
+	m_zoomSensModel(new FloatModel(
+		ConfigManager::inst()->value("ui", "zoomscrollsensitivity", "1").toFloat(),
+		0.05f, 20.f, 0.01f, nullptr, tr("Zoom & scroll sensitivity"))),
 	m_proportionalSnap( false ),
 	m_smoothScroll( ConfigManager::inst()->value( "ui", "smoothscroll" ).toInt() ),
 	m_mode(EditMode::Draw),
@@ -180,7 +184,8 @@ SongEditor::SongEditor( Song * song ) :
 
 	getGUI()->mainWindow()->addSpacingToToolBar( 10 );
 
-	// Global knob scroll/drag sensitivity control (persists in the config)
+	// Two independent sensitivities, both persisted in the config:
+	// SENS for knob scrolling/dragging, ZSENS for zoom and horizontal scroll.
 	m_scrollSensModel->setParent(this);
 	m_scrollSensModel->setJournalling(false);
 	connect(m_scrollSensModel, &FloatModel::dataChanged, this, [this]()
@@ -188,40 +193,62 @@ SongEditor::SongEditor( Song * song ) :
 		ConfigManager::inst()->setValue("ui", "knobscrollsensitivity",
 			QString::number(m_scrollSensModel->value()));
 	});
+	m_zoomSensModel->setParent(this);
+	m_zoomSensModel->setJournalling(false);
+	connect(m_zoomSensModel, &FloatModel::dataChanged, this, [this]()
+	{
+		ConfigManager::inst()->setValue("ui", "zoomscrollsensitivity",
+			QString::number(m_zoomSensModel->value()));
+	});
 
 	auto sensContainer = new QWidget(tb);
-	auto sensLayout = new QHBoxLayout(sensContainer);
+	auto sensLayout = new QVBoxLayout(sensContainer);
 	sensLayout->setContentsMargins(0, 0, 0, 0);
-	sensLayout->setSpacing(2);
+	sensLayout->setSpacing(0);
 
-	auto sensSpinBox = new LcdFloatSpinBox(2, 2, tr("Scroll sensitivity"), tb);
-	sensSpinBox->setModel(m_scrollSensModel);
-	sensSpinBox->setLabel(tr("SENS"));
-	sensSpinBox->setToolTip(tr("Knob scroll & drag sensitivity (higher = finer adjustments)"));
-	sensLayout->addWidget(sensSpinBox);
-
-	auto scaleSens = [this](float factor)
+	auto makeSensRow = [this, sensContainer, sensLayout]( FloatModel* model,
+		const QString& label, const QString& tooltip )
 	{
-		const float v = std::clamp(m_scrollSensModel->value() * factor,
-			m_scrollSensModel->minValue(), m_scrollSensModel->maxValue());
-		m_scrollSensModel->setValue(std::round(v * 1000.f) / 1000.f);
+		auto row = new QHBoxLayout;
+		row->setContentsMargins(0, 0, 0, 0);
+		row->setSpacing(2);
+
+		auto spinBox = new LcdFloatSpinBox(2, 2, tooltip, sensContainer);
+		spinBox->setModel(model);
+		spinBox->setLabel(label);
+		spinBox->setToolTip(tooltip);
+		row->addWidget(spinBox);
+
+		auto scale = [model](float factor)
+		{
+			const float v = std::clamp(model->value() * factor,
+				model->minValue(), model->maxValue());
+			model->setValue(std::round(v * 1000.f) / 1000.f);
+		};
+
+		auto mulButton = new QToolButton(sensContainer);
+		mulButton->setText(QStringLiteral("×2"));
+		mulButton->setAutoRaise(true);
+		mulButton->setFixedSize(20, 20);
+		mulButton->setToolTip(tr("Double sensitivity (finer)"));
+		connect(mulButton, &QToolButton::clicked, this, [scale] { scale(2.f); });
+		row->addWidget(mulButton);
+
+		auto divButton = new QToolButton(sensContainer);
+		divButton->setText(QStringLiteral("÷2"));
+		divButton->setAutoRaise(true);
+		divButton->setFixedSize(20, 20);
+		divButton->setToolTip(tr("Halve sensitivity (coarser)"));
+		connect(divButton, &QToolButton::clicked, this, [scale] { scale(0.5f); });
+		row->addWidget(divButton);
+
+		sensLayout->addLayout(row);
 	};
 
-	auto sensMulButton = new QToolButton(sensContainer);
-	sensMulButton->setText(QStringLiteral("×2"));
-	sensMulButton->setAutoRaise(true);
-	sensMulButton->setFixedSize(24, 32);
-	sensMulButton->setToolTip(tr("Double scroll sensitivity (finer)"));
-	connect(sensMulButton, &QToolButton::clicked, this, [scaleSens] { scaleSens(2.f); });
-	sensLayout->addWidget(sensMulButton);
-
-	auto sensDivButton = new QToolButton(sensContainer);
-	sensDivButton->setText(QStringLiteral("÷2"));
-	sensDivButton->setAutoRaise(true);
-	sensDivButton->setFixedSize(24, 32);
-	sensDivButton->setToolTip(tr("Halve scroll sensitivity (coarser)"));
-	connect(sensDivButton, &QToolButton::clicked, this, [scaleSens] { scaleSens(0.5f); });
-	sensLayout->addWidget(sensDivButton);
+	makeSensRow(m_scrollSensModel, tr("SENS"),
+		tr("Knob scroll & drag sensitivity (higher = finer adjustments)"));
+	makeSensRow(m_zoomSensModel, tr("ZSENS"),
+		tr("Zoom & horizontal scroll sensitivity (higher = finer adjustments)"));
 
 	getGUI()->mainWindow()->addWidgetToToolBar( sensContainer );
 
@@ -714,7 +741,7 @@ void SongEditor::adjustLeftRightScoll(int value)
 	float scrollFactor = std::clamp(static_cast<float>(DEFAULT_PIXELS_PER_BAR) / pixelsPerBar(), 0.25f, 4.0f);
 	// The SENS control is shared with the knobs: higher = finer, so it scales
 	// the horizontal scroll step down.
-	const float sensitivity = std::max(0.05f, m_scrollSensModel->value());
+	const float sensitivity = std::max(0.05f, m_zoomSensModel->value());
 	m_leftRightScroll->setValue(m_leftRightScroll->value()
 						- static_cast<int>(value * 0.5f * scrollFactor / sensitivity));
 }
@@ -731,7 +758,7 @@ void SongEditor::wheelEvent( QWheelEvent * we )
 
 		// Collect fractional wheel steps: SENS wheel notches make one zoom step
 		// (higher SENS = finer zoom, matching the knob sensitivity semantics).
-		const float sensitivity = std::max(0.05f, m_scrollSensModel->value());
+		const float sensitivity = std::max(0.05f, m_zoomSensModel->value());
 		// when Alt is pressed, wheelEvent returns delta for x coordinate (mimics horizontal mouse wheel)
 		const float direction = (we->angleDelta().y() + we->angleDelta().x()) > 0 ? 1.f : -1.f;
 		m_zoomWheelAccumulator += direction * (we->modifiers() & Qt::ShiftModifier ? 0.5f : 1.f);

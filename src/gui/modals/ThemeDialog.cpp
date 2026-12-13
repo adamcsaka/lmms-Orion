@@ -39,6 +39,46 @@
 namespace lmms::gui
 {
 
+namespace
+{
+
+//! Every individually colourable area of the application. The keys are shared
+//! with ThemeManager::generateThemeQss(), which maps them to QSS selectors.
+struct UiAreaTarget
+{
+	const char* key;
+	const char* label;
+};
+
+constexpr UiAreaTarget s_uiAreaTargets[] = {
+	{ "panels",          QT_TR_NOOP("Panels, toolbars & menus") },
+	{ "inputs",          QT_TR_NOOP("Input fields") },
+	{ "headers",         QT_TR_NOOP("Headers & group boxes") },
+	{ "buttons",         QT_TR_NOOP("Buttons") },
+	{ "tabs",            QT_TR_NOOP("Tabs") },
+	{ "menus",           QT_TR_NOOP("Menus") },
+	{ "dialogs",         QT_TR_NOOP("Dialogs") },
+	{ "lists",           QT_TR_NOOP("Lists & tables") },
+	{ "scrollbars",      QT_TR_NOOP("Scrollbars") },
+	{ "sliders",         QT_TR_NOOP("Sliders & faders") },
+	{ "tooltips",        QT_TR_NOOP("Tooltips") },
+	{ "statusBar",       QT_TR_NOOP("Status bar") },
+	{ "trackControls",   QT_TR_NOOP("Track controls & labels") },
+	{ "timeline",        QT_TR_NOOP("Timeline & position marker") },
+	{ "songEditor",      QT_TR_NOOP("Song editor") },
+	{ "patternEditor",   QT_TR_NOOP("Pattern editor") },
+	{ "pianoRoll",       QT_TR_NOOP("Piano roll") },
+	{ "pianoKeys",       QT_TR_NOOP("Piano keyboard") },
+	{ "automationEditor",QT_TR_NOOP("Automation editor") },
+	{ "mixer",           QT_TR_NOOP("Mixer & channel strips") },
+	{ "instrumentWindow",QT_TR_NOOP("Instrument window") },
+	{ "controllerRack",  QT_TR_NOOP("Controller rack") },
+	{ "effectRack",      QT_TR_NOOP("Effect rack") },
+	{ "effectView",      QT_TR_NOOP("Effect slots") },
+};
+
+} // namespace
+
 ThemeDialog::ThemeDialog(QWidget* parent) :
 	QDialog(parent)
 {
@@ -168,17 +208,20 @@ ThemeDialog::ThemeDialog(QWidget* parent) :
 
 	// 3b. Per-element style overrides (color alpha + generated textures)
 	auto elemGroup = new QGroupBox(tr("Element Styles"), this);
-	auto elemLayout = new QGridLayout(elemGroup);
+	auto elemGroupLayout = new QVBoxLayout(elemGroup);
+	auto elemContainer = new QWidget;
+	auto elemLayout = new QGridLayout(elemContainer);
 	elemLayout->setColumnStretch(1, 1);
+	auto elemScroll = new QScrollArea(elemGroup);
+	elemScroll->setWidget(elemContainer);
+	elemScroll->setWidgetResizable(true);
+	elemScroll->setFrameShape(QFrame::NoFrame);
+	elemScroll->setMinimumHeight(180);
+	elemScroll->setMaximumHeight(300);
+	elemGroupLayout->addWidget(elemScroll);
 
-	struct ElemTarget { const char* key; const char* label; };
-	static const ElemTarget targets[] = {
-		{ "panels",  QT_TR_NOOP("Panels, toolbars & menus") },
-		{ "inputs",  QT_TR_NOOP("Input fields") },
-		{ "headers", QT_TR_NOOP("Headers & group boxes") },
-	};
 	int elemRow = 0;
-	for (const auto& t : targets)
+	for (const auto& t : s_uiAreaTargets)
 	{
 		elemLayout->addWidget(new QLabel(tr(t.label), elemGroup), elemRow, 0);
 		auto* styleBtn = new QPushButton(tr("Customize..."), elemGroup);
@@ -477,12 +520,15 @@ void ThemeDialog::onElementStyleClicked()
 	if (btn == nullptr) { return; }
 
 	const QString key = btn->property("elementKey").toString();
-	static const QMap<QString, QString> titles = {
-		{ "panels",  QT_TRANSLATE_NOOP("ThemeDialog", "Panels, toolbars & menus") },
-		{ "inputs",  QT_TRANSLATE_NOOP("ThemeDialog", "Input fields") },
-		{ "headers", QT_TRANSLATE_NOOP("ThemeDialog", "Headers & group boxes") },
-	};
-	const QString title = titles.value(key, key);
+	QString title = key;
+	for (const auto& target : s_uiAreaTargets)
+	{
+		if (key == QLatin1String(target.key))
+		{
+			title = tr(target.label);
+			break;
+		}
+	}
 
 	ElementStyle current;
 	if (const ElementStyle* es = ThemeManager::inst()->elementStyle(key))

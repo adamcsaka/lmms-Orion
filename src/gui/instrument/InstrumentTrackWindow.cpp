@@ -31,18 +31,13 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QDropEvent>
-#include <QGraphicsProxyWidget>
-#include <QGraphicsScene>
-#include <QGraphicsView>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
-#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -90,96 +85,6 @@ namespace lmms::gui {
 const int INSTRUMENT_WIDTH = 254;
 const int INSTRUMENT_HEIGHT = INSTRUMENT_WIDTH;
 const int PIANO_HEIGHT = 80;
-
-//! Hosts a fixed-size (bitmap) instrument view in a graphics view so the
-//! whole interface can be zoomed by a percentage, with nearest-neighbour or
-//! smooth scaling. Mouse/keyboard events are forwarded by the proxy widget.
-class ScalablePluginView : public QWidget
-{
-public:
-	ScalablePluginView( QWidget* inner, QWidget* parent ) :
-		QWidget( parent ),
-		m_inner( inner )
-	{
-		auto* layout = new QVBoxLayout( this );
-		layout->setContentsMargins( 0, 0, 0, 0 );
-		layout->setSpacing( 0 );
-
-		auto* bar = new QWidget( this );
-		auto* barLayout = new QHBoxLayout( bar );
-		barLayout->setContentsMargins( 4, 2, 4, 2 );
-		barLayout->setSpacing( 4 );
-
-		barLayout->addWidget( new QLabel( tr( "Zoom:" ), bar ) );
-		m_zoomSpin = new QSpinBox( bar );
-		m_zoomSpin->setRange( 50, 400 );
-		m_zoomSpin->setSingleStep( 10 );
-		m_zoomSpin->setSuffix( " %" );
-		m_zoomSpin->setValue( ConfigManager::inst()->value( "ui", "instrumentviewzoom", "100" ).toInt() );
-		barLayout->addWidget( m_zoomSpin );
-
-		m_smoothCheck = new QCheckBox( tr( "Smooth" ), bar );
-		m_smoothCheck->setToolTip( tr( "Smooth scaling instead of nearest-neighbour pixels" ) );
-		m_smoothCheck->setChecked( ConfigManager::inst()->value( "ui", "instrumentviewsmooth", "0" ).toInt() != 0 );
-		barLayout->addWidget( m_smoothCheck );
-		barLayout->addStretch( 1 );
-
-		layout->addWidget( bar );
-
-		m_view = new QGraphicsView( this );
-		m_view->setFrameShape( QFrame::NoFrame );
-		m_view->setAlignment( Qt::AlignLeft | Qt::AlignTop );
-		m_view->setDragMode( QGraphicsView::NoDrag );
-		m_view->setViewportUpdateMode( QGraphicsView::FullViewportUpdate );
-		m_view->setHorizontalScrollBarPolicy( Qt::ScrollBarAsNeeded );
-		m_view->setVerticalScrollBarPolicy( Qt::ScrollBarAsNeeded );
-		m_scene = new QGraphicsScene( m_view );
-		m_view->setScene( m_scene );
-		m_proxy = m_scene->addWidget( m_inner );
-		m_scene->setSceneRect( m_inner->rect() );
-		layout->addWidget( m_view, 1 );
-
-		connect( m_zoomSpin, &QSpinBox::valueChanged, this, [this] { applyZoom(); } );
-		connect( m_smoothCheck, &QCheckBox::toggled, this, [this] { applyZoom(); } );
-		applyZoom();
-	}
-
-	~ScalablePluginView() override
-	{
-		// Detach and delete the hosted widget ourselves so its lifetime stays
-		// predictable regardless of the graphics-scene ownership rules.
-		if( m_proxy )
-		{
-			if( QWidget* inner = m_proxy->widget() )
-			{
-				m_proxy->setWidget( nullptr );
-				delete inner;
-			}
-			m_proxy = nullptr;
-		}
-		m_inner = nullptr;
-	}
-
-private:
-	void applyZoom()
-	{
-		const qreal scale = m_zoomSpin->value() / 100.0;
-		m_view->resetTransform();
-		m_view->scale( scale, scale );
-		m_view->setRenderHint( QPainter::SmoothPixmapTransform, m_smoothCheck->isChecked() );
-		ConfigManager::inst()->setValue( "ui", "instrumentviewzoom",
-			QString::number( m_zoomSpin->value() ) );
-		ConfigManager::inst()->setValue( "ui", "instrumentviewsmooth",
-			m_smoothCheck->isChecked() ? "1" : "0" );
-	}
-
-	QPointer<QWidget> m_inner;
-	QGraphicsView* m_view = nullptr;
-	QGraphicsScene* m_scene = nullptr;
-	QGraphicsProxyWidget* m_proxy = nullptr;
-	QSpinBox* m_zoomSpin = nullptr;
-	QCheckBox* m_smoothCheck = nullptr;
-};
 
 
 InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
@@ -507,12 +412,6 @@ void InstrumentTrackWindow::resizeEvent(QResizeEvent* event)
 
 InstrumentTrackWindow::~InstrumentTrackWindow()
 {
-	if (m_scalablePluginView)
-	{
-		delete m_scalablePluginView;
-		m_scalablePluginView = nullptr;
-		m_instrumentView = nullptr;
-	}
 	delete m_instrumentView;
 
 	if (parentWidget())
@@ -642,37 +541,18 @@ void InstrumentTrackWindow::updateName()
 
 void InstrumentTrackWindow::updateInstrumentView()
 {
-	// The scalable container owns the hosted view, so keep both alive until
-	// the new tab has replaced them in the tab widget.
-	ScalablePluginView* oldScalable = m_scalablePluginView;
-	PluginView* oldView = m_instrumentView;
-	m_scalablePluginView = nullptr;
+	delete m_instrumentView;
 	m_instrumentView = nullptr;
-	if (!oldScalable)
-	{
-		delete oldView;
-		oldView = nullptr;
-	}
-
 	if (m_track && m_track->m_instrument != nullptr)
 	{
 		m_instrumentView = m_track->m_instrument->createView(m_tabWidget);
-
-		// Fixed-size (bitmap) views are hosted in a zoomable container so their
-		// whole interface can be scaled by a percentage.
-		QWidget* tabContent = m_instrumentView;
-		if (!m_instrumentView->isResizable())
-		{
-			m_scalablePluginView = new ScalablePluginView(m_instrumentView, m_tabWidget);
-			tabContent = m_scalablePluginView;
-		}
-		m_tabWidget->addTab(tabContent, tr("Plugin"), "plugin_tab", 0);
+		m_tabWidget->addTab(m_instrumentView, tr("Plugin"), "plugin_tab", 0);
 		m_tabWidget->setActiveTab(0);
 
-		// If instrument is resizable (or zoomable), unset size constraints on
-		// tabs. Otherwise, prevent other tabs from exceeding the size of the
+		// If instrument is resizable, unset size constraints on tabs.
+		// Otherwise, prevent other tabs from exceeding the size of the
 		// instrument tab
-		const auto maxSize = (m_instrumentView->isResizable() || m_scalablePluginView)
+		const auto maxSize = m_instrumentView->isResizable()
 			? QSize{QWIDGETSIZE_MAX, QWIDGETSIZE_MAX}
 			: QSize{
 				  std::max(INSTRUMENT_WIDTH,
@@ -697,20 +577,15 @@ void InstrumentTrackWindow::updateInstrumentView()
 		modelChanged();			// Get the instrument window to refresh
 		m_track->dataChanged(); // Get the text on the trackButton to change
 
-		adjustTabSize(tabContent);
+		adjustTabSize(m_instrumentView);
 		m_pianoView->setVisible(m_track->m_instrument->hasNoteInput());
 		// adjust window size
 		layout()->invalidate();
 		resize(sizeHint());
 		if (parentWidget()) { parentWidget()->resize(parentWidget()->sizeHint()); }
 		update();
-		tabContent->update();
+		m_instrumentView->update();
 		updateSubWindow();
-	}
-
-	if (oldScalable)
-	{
-		delete oldScalable;
 	}
 }
 

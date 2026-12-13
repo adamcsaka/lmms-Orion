@@ -23,6 +23,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTextStream>
@@ -922,22 +923,40 @@ QString ThemeManager::generateThemeQss(const ThemePreset& p) const
 	if( !p.elementStyles.isEmpty() )
 	{
 		auto selectorFor = []( const QString& key ) -> QString {
-			if( key == QLatin1String("panels") )
-			{
-				return QStringLiteral(
+			static const QHash<QString, QString> selectors = {
+				{ "panels", QStringLiteral(
 					"QWidget#mainToolbar, QToolBar, lmms--gui--SideBar, QMenuBar, "
-					"QStatusBar, QDockWidget, QMenu");
-			}
-			if( key == QLatin1String("inputs") )
-			{
-				return QStringLiteral(
-					"QLineEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox");
-			}
-			if( key == QLatin1String("headers") )
-			{
-				return QStringLiteral("QGroupBox, QDockWidget::title, QToolTip");
-			}
-			return QString();
+					"QDockWidget") },
+				{ "inputs", QStringLiteral(
+					"QLineEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox") },
+				{ "headers", QStringLiteral("QGroupBox, QDockWidget::title") },
+				{ "buttons", QStringLiteral("QPushButton, QToolButton") },
+				{ "tabs", QStringLiteral("QTabBar, QTabWidget::pane") },
+				{ "menus", QStringLiteral("QMenu, QMenuBar") },
+				{ "dialogs", QStringLiteral("QDialog, QMessageBox, QFileDialog, QInputDialog") },
+				{ "lists", QStringLiteral(
+					"QTreeWidget, QTreeView, QListWidget, QListView, QTableView, QTableWidget") },
+				{ "scrollbars", QStringLiteral("QScrollBar") },
+				{ "sliders", QStringLiteral("QSlider, lmms--gui--Fader, lmms--gui--AutomatableSlider") },
+				{ "tooltips", QStringLiteral("QToolTip") },
+				{ "statusBar", QStringLiteral("QStatusBar") },
+				{ "trackControls", QStringLiteral(
+					"lmms--gui--TrackView, lmms--gui--TrackLabelButton, lmms--gui--TrackOperationsWidget") },
+				{ "timeline", QStringLiteral(
+					"lmms--gui--TimeLineWidget, lmms--gui--PositionLine") },
+				{ "songEditor", QStringLiteral("lmms--gui--SongEditor") },
+				{ "patternEditor", QStringLiteral("lmms--gui--PatternEditor") },
+				{ "pianoRoll", QStringLiteral("lmms--gui--PianoRoll") },
+				{ "pianoKeys", QStringLiteral("lmms--gui--PianoView") },
+				{ "automationEditor", QStringLiteral("lmms--gui--AutomationEditor") },
+				{ "mixer", QStringLiteral(
+					"lmms--gui--MixerView, lmms--gui--MixerChannelView") },
+				{ "instrumentWindow", QStringLiteral("lmms--gui--InstrumentTrackWindow") },
+				{ "controllerRack", QStringLiteral("lmms--gui--ControllerRackView") },
+				{ "effectRack", QStringLiteral("lmms--gui--EffectRackView") },
+				{ "effectView", QStringLiteral("lmms--gui--EffectView") },
+			};
+			return selectors.value( key );
 		};
 
 		for( auto it = p.elementStyles.constBegin();
