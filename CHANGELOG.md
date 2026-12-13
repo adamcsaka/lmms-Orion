@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **"Fill evenly" overwrote the endpoints:** the shortcut step filler now keeps the first and last step values as entered and distributes only the steps in between (0 ... 100 with 4 steps gives 0, 33.33, 66.66, 100).
 - **Arpeggio panel layout:** `HUMAN` and `VELO` now sit in the two free cells below the octave `RANGE` knob instead of overflowing next to `GATE`/`TIME`, the grid spacing was tightened, and the function tab is scrollable so a taller panel is never clipped.
 - **Slicer bottom controls:** the control row was moved up and the minimum height raised, so the knobs and buttons no longer touch the piano keys.
+- **Instrument window control row:** swing, velocity randomization and velocity sensitivity are now compact knobs in a second row that ends at the POLY column; the save and velocity-map buttons shrank to 24x24 icon buttons and moved next to them.
 - **Instrument window layout restored:** the experimental graphics-view zoom host broke the plugin page (blank/abstract view, zoom without effect), so it was reverted; the instrument window keeps its original layout together with the new controls.
 - **Separate zoom/scroll sensitivity:** the Song Editor toolbar now has `ZSENS` directly below `SENS`. `SENS` keeps controlling knob scrolling/dragging, while `ZSENS` controls Ctrl+wheel zooming and horizontal scrolling in the Song Editor and the Piano Roll.
 

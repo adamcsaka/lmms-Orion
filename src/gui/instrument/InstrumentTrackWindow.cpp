@@ -255,65 +255,59 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 	basicControlsLayout->addWidget(m_maxPolyphonyLabel, 1, 9);
 	basicControlsLayout->setAlignment(m_maxPolyphonyLabel, labelAlignment);
 
-	auto saveSettingsBtn = new QPushButton(embed::getIconPixmap("project_save"), QString());
-	saveSettingsBtn->setMinimumSize(32, 32);
+	// Second row, spanning only up to the POLY column: swing, velocity
+	// shaping and compact save / velocity-map buttons.
+	auto extraControls = new QWidget(this);
+	auto extraLayout = new QHBoxLayout(extraControls);
+	extraLayout->setContentsMargins(0, 0, 0, 0);
+	extraLayout->setSpacing(6);
+	extraLayout->addStretch(1);
 
-	connect(saveSettingsBtn, SIGNAL(clicked()), this, SLOT(saveSettingsBtnClicked()));
-
-	saveSettingsBtn->setToolTip(tr("Save current instrument track settings in a preset file"));
-
-	basicControlsLayout->addWidget(saveSettingsBtn, 0, 10);
-
-	label = new QLabel(tr("SAVE"), this);
-	label->setStyleSheet(labelStyleSheet);
-	basicControlsLayout->addWidget(label, 1, 10);
-	basicControlsLayout->setAlignment(label, labelAlignment);
+	auto addKnob = [&](Knob* knob, const QString& text) {
+		auto box = new QWidget(extraControls);
+		auto boxLayout = new QVBoxLayout(box);
+		boxLayout->setContentsMargins(0, 0, 0, 0);
+		boxLayout->setSpacing(0);
+		knob->setParent(box);
+		boxLayout->addWidget(knob, 0, Qt::AlignHCenter);
+		auto* boxLabel = new QLabel(text, box);
+		boxLabel->setStyleSheet(labelStyleSheet);
+		boxLabel->setAlignment(Qt::AlignHCenter);
+		boxLayout->addWidget(boxLabel);
+		extraLayout->addWidget(box);
+	};
 
 	// Per-track swing override: -1 = inherit song swing, 0-100 = percent.
-	// Scroll wheel / drag / double-click all adjust by 0.1 steps.
-	m_swingSpinBox = new LcdFloatSpinBox(3, 1, tr("Track swing (-1 = song swing)"), this);
-	m_swingSpinBox->setToolTip(tr("Track swing: -1 inherits the song swing, 0-100 sets a per-track percentage. Scroll or drag to adjust in 0.1 steps."));
-	basicControlsLayout->addWidget(m_swingSpinBox, 0, 11);
-	basicControlsLayout->setAlignment(m_swingSpinBox, widgetAlignment);
+	m_swingKnob = new Knob(KnobType::Bright26, tr("Track swing"), this,
+		Knob::LabelRendering::LegacyFixedFontSize);
+	m_swingKnob->setHintText(tr("Track swing:"), " %");
+	m_swingKnob->setToolTip(tr("Track swing: -1 inherits the song swing, 0-100 sets a per-track percentage."));
+	addKnob(m_swingKnob, tr("SWING"));
 
-	label = new QLabel(tr("SWING"), this);
-	label->setStyleSheet(labelStyleSheet);
-	basicControlsLayout->addWidget(label, 1, 11);
-	basicControlsLayout->setAlignment(label, labelAlignment);
+	// Velocity sensitivity (-100 = inverted, 0 = the piano-roll velocity has
+	// no effect, 100 = normal) and a random variation in percent.
+	m_velocityRandomKnob = new Knob(KnobType::Bright26, tr("Velocity randomization"), this,
+		Knob::LabelRendering::LegacyFixedFontSize);
+	m_velocityRandomKnob->setHintText(tr("Velocity randomization:"), " %");
+	m_velocityRandomKnob->setToolTip(tr("Randomizes each note's velocity by +/- this percentage. 0 turns it off."));
+	addKnob(m_velocityRandomKnob, tr("VRND"));
 
-	// Velocity shaping, directly under the swing control:
-	// sensitivity (-100..100, 0 = the piano-roll velocity has no effect,
-	// negative = inverted) and a random variation in percent.
-	m_velocitySensitivitySpinBox = new LcdFloatSpinBox(4, 0, tr("Velocity sensitivity (-100 = inverted, 0 = off)"), this);
-	m_velocitySensitivitySpinBox->setToolTip(tr("Velocity sensitivity: 100 = normal, 0 = the piano roll velocity is ignored, -100 = inverted. Values in between blend toward the neutral velocity."));
-	basicControlsLayout->addWidget(m_velocitySensitivitySpinBox, 2, 11);
-	basicControlsLayout->setAlignment(m_velocitySensitivitySpinBox, widgetAlignment);
+	m_velocitySensitivityKnob = new Knob(KnobType::Bright26, tr("Velocity sensitivity"), this,
+		Knob::LabelRendering::LegacyFixedFontSize);
+	m_velocitySensitivityKnob->setHintText(tr("Velocity sensitivity:"), "");
+	m_velocitySensitivityKnob->setToolTip(tr("Velocity sensitivity: 100 = normal, 0 = the piano roll velocity is ignored, -100 = inverted."));
+	addKnob(m_velocitySensitivityKnob, tr("VEL"));
 
-	label = new QLabel(tr("VEL"), this);
-	label->setStyleSheet(labelStyleSheet);
-	basicControlsLayout->addWidget(label, 3, 11);
-	basicControlsLayout->setAlignment(label, labelAlignment);
+	auto saveSettingsBtn = new QPushButton(embed::getIconPixmap("project_save"), QString(), this);
+	saveSettingsBtn->setFixedSize(24, 24);
+	saveSettingsBtn->setIconSize(QSize(16, 16));
+	saveSettingsBtn->setToolTip(tr("Save current instrument track settings in a preset file"));
+	connect(saveSettingsBtn, SIGNAL(clicked()), this, SLOT(saveSettingsBtnClicked()));
+	extraLayout->addWidget(saveSettingsBtn, 0, Qt::AlignBottom);
 
-	m_velocityRandomSpinBox = new LcdFloatSpinBox(3, 0, tr("Velocity randomization (%)"), this);
-	m_velocityRandomSpinBox->setToolTip(tr("Randomizes each note's velocity by +/- this percentage. 0 turns it off."));
-	basicControlsLayout->addWidget(m_velocityRandomSpinBox, 2, 10);
-	basicControlsLayout->setAlignment(m_velocityRandomSpinBox, widgetAlignment);
-
-	label = new QLabel(tr("VRND"), this);
-	label->setStyleSheet(labelStyleSheet);
-	basicControlsLayout->addWidget(label, 3, 10);
-	basicControlsLayout->setAlignment(label, labelAlignment);
-
-	auto velocityMapButton = new QPushButton(tr("VMAP"), this);
-	velocityMapButton->setToolTip(tr("Bind any instrument control to note velocity with its own minimum and maximum"));
-	basicControlsLayout->addWidget(velocityMapButton, 0, 12);
-	basicControlsLayout->setAlignment(velocityMapButton, widgetAlignment);
-
-	label = new QLabel(tr("VEL MAP"), this);
-	label->setStyleSheet(labelStyleSheet);
-	basicControlsLayout->addWidget(label, 1, 12);
-	basicControlsLayout->setAlignment(label, labelAlignment);
-
+	auto velocityMapButton = new QPushButton(tr("V"), this);
+	velocityMapButton->setFixedSize(24, 24);
+	velocityMapButton->setToolTip(tr("Velocity mappings: bind any instrument control to note velocity with its own minimum and maximum"));
 	connect(velocityMapButton, &QPushButton::clicked, this, [this] {
 		if( m_track )
 		{
@@ -321,6 +315,9 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 			dialog.exec();
 		}
 	});
+	extraLayout->addWidget(velocityMapButton, 0, Qt::AlignBottom);
+
+	basicControlsLayout->addWidget(extraControls, 2, 0, 1, 10);
 
 	generalSettingsLayout->addLayout(basicControlsLayout);
 
@@ -451,9 +448,9 @@ void InstrumentTrackWindow::modelChanged()
 	m_mixerChannelNumber->setModel(&m_track->m_mixerChannelModel);
 	m_midiGroupNumber->setModel(m_track->midiGroupModel());
 	m_maxPolyphonyNumber->setModel(m_track->maxPolyphonyModel());
-	m_swingSpinBox->setModel(m_track->swingModel());
-	m_velocitySensitivitySpinBox->setModel(m_track->velocitySensitivityModel());
-	m_velocityRandomSpinBox->setModel(m_track->velocityRandomModel());
+	m_swingKnob->setModel(m_track->swingModel());
+	m_velocitySensitivityKnob->setModel(m_track->velocitySensitivityModel());
+	m_velocityRandomKnob->setModel(m_track->velocityRandomModel());
 	m_pianoView->setModel(&m_track->m_piano);
 
 	if (m_track->instrument() && m_track->instrument()->isBendable())
