@@ -31,6 +31,8 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -46,8 +48,10 @@
 #include <QDoubleSpinBox>
 #include <QStyleOption>
 #include <QToolButton>
+#include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -70,6 +74,7 @@
 #include "PatternStore.h"
 #include "PianoView.h"
 #include "PositionLine.h"
+#include "VelocityMappingDialog.h"
 #include "SharedEditorSettings.h"
 #include "SimpleTextFloat.h"
 #include "SongEditor.h"
@@ -232,6 +237,8 @@ PianoRoll::PianoRoll() :
 	m_whiteKeyWidth(WHITE_KEY_WIDTH),
 	m_blackKeyWidth(BLACK_KEY_WIDTH)
 {
+	loadSemitoneColors();
+
 	// gui names of edit modes
 	m_nemStr.push_back( tr( "Note Velocity" ) );
 	m_nemStr.push_back( tr( "Note Panning" ) );
@@ -4885,8 +4892,8 @@ QColor PianoRoll::noteColorFor( const Note* note ) const
 
 	switch( m_noteColorMode )
 	{
-		case 1: // Semitone palette: one hue per pitch class, repeating
-			return QColor::fromHsv( ( note->key() % KeysPerOctave ) * 30, 210, 235 );
+		case 1: // Semitone palette: one user-assignable colour per pitch class
+			return m_semitoneColors[ note->key() % KeysPerOctave ];
 		case 2: // Full rainbow: every key gets its own hue, no 12-key repeat
 			return QColor::fromHsv( ( note->key() * 360 / NumKeys ) % 360, 220, 240 );
 		default:
@@ -4990,6 +4997,120 @@ void PianoRoll::clearNoteColors()
 		note->clearNoteColor();
 	}
 	update();
+}
+
+
+
+
+static QColor defaultSemitoneColor( int semitone )
+{
+	return QColor::fromHsv( ( semitone % KeysPerOctave ) * 30, 210, 235 );
+}
+
+
+
+
+void PianoRoll::loadSemitoneColors()
+{
+	const QStringList stored = ConfigManager::inst()->value( "ui", "semitonecolors" )
+		.split( ',', Qt::SkipEmptyParts );
+	for( int i = 0; i < KeysPerOctave; ++i )
+	{
+		const QColor color( i < stored.size() ? stored[i] : QString() );
+		m_semitoneColors[i] = color.isValid() ? color : defaultSemitoneColor( i );
+	}
+}
+
+
+
+
+void PianoRoll::saveSemitoneColors() const
+{
+	QStringList names;
+	for( const QColor& color : m_semitoneColors )
+	{
+		names << color.name( QColor::HexRgb );
+	}
+	ConfigManager::inst()->setValue( "ui", "semitonecolors", names.join( ',' ) );
+}
+
+
+
+
+void PianoRoll::editSemitoneColors()
+{
+	QDialog dialog( this );
+	dialog.setWindowTitle( tr( "Semitone colors" ) );
+	auto* layout = new QVBoxLayout( &dialog );
+
+	auto* hint = new QLabel( tr( "Assign a colour to each of the 12 semitones. "
+		"These colours are used by the Semitones note-colour mode." ), &dialog );
+	hint->setWordWrap( true );
+	layout->addWidget( hint );
+
+	auto* grid = new QGridLayout;
+	std::array<QPushButton*, KeysPerOctave> buttons{};
+
+	auto refresh = [&] {
+		for( int i = 0; i < KeysPerOctave; ++i )
+		{
+			const QColor color = m_semitoneColors[i];
+			buttons[i]->setText( color.name() );
+			buttons[i]->setStyleSheet( QString( "background:%1; color:%2;" )
+				.arg( color.name(), color.lightness() > 128 ? "black" : "white" ) );
+		}
+	};
+
+	for( int i = 0; i < KeysPerOctave; ++i )
+	{
+		buttons[i] = new QPushButton( &dialog );
+		buttons[i]->setMinimumSize( 64, 26 );
+		connect( buttons[i], &QPushButton::clicked, &dialog, [&, i] {
+			const QColor color = QColorDialog::getColor( m_semitoneColors[i], &dialog,
+				tr( "Color for semitone %1" ).arg( i ) );
+			if( color.isValid() )
+			{
+				m_semitoneColors[i] = color;
+				refresh();
+			}
+		} );
+		grid->addWidget( new QLabel( QString::number( i ), &dialog ), i / 6, ( i % 6 ) * 2 );
+		grid->addWidget( buttons[i], i / 6, ( i % 6 ) * 2 + 1 );
+	}
+	refresh();
+	layout->addLayout( grid );
+
+	auto* randomButton = new QPushButton( tr( "Randomize palette" ), &dialog );
+	connect( randomButton, &QPushButton::clicked, &dialog, [&] {
+		for( int i = 0; i < KeysPerOctave; ++i )
+		{
+			m_semitoneColors[i] = QColor::fromHsv( static_cast<int>( fastRand( 360.f ) ),
+				static_cast<int>( fastRand( 120.f, 240.f ) ), 235 );
+		}
+		refresh();
+	} );
+	layout->addWidget( randomButton );
+
+	auto* resetButton = new QPushButton( tr( "Reset palette" ), &dialog );
+	connect( resetButton, &QPushButton::clicked, &dialog, [&] {
+		for( int i = 0; i < KeysPerOctave; ++i )
+		{
+			m_semitoneColors[i] = defaultSemitoneColor( i );
+		}
+		refresh();
+	} );
+	layout->addWidget( resetButton );
+
+	auto* buttonsBox = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog );
+	connect( buttonsBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
+	connect( buttonsBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+	layout->addWidget( buttonsBox );
+
+	if( dialog.exec() == QDialog::Accepted )
+	{
+		saveSemitoneColors();
+		update();
+	}
 }
 
 
@@ -5866,15 +5987,32 @@ PianoRollWindow::PianoRollWindow() :
 		m_editor, &PianoRoll::setNoteColorMode);
 	notesActionsToolBar->addWidget(colorModeCombo);
 
+	// Velocity-mapping slot editor: bind any instrument control to velocity
+	// without leaving the piano roll.
+	auto vmapButton = new QPushButton(tr("VMAP"), notesActionsToolBar);
+	vmapButton->setToolTip(tr("Velocity mapping slots: bind any instrument control to note velocity with min/max"));
+	connect(vmapButton, &QPushButton::clicked, this, [this] {
+		const MidiClip* clip = m_editor->currentMidiClip();
+		if (clip && clip->instrumentTrack())
+		{
+			VelocityMappingDialog dialog(clip->instrumentTrack(), this);
+			dialog.exec();
+		}
+	});
+	notesActionsToolBar->addWidget(vmapButton);
+
 	auto randomColorAction = new QAction(tr("Randomize note colors"), noteToolsButton);
 	connect(randomColorAction, &QAction::triggered, m_editor, &PianoRoll::randomizeNoteColors);
 	auto pickColorAction = new QAction(tr("Color notes..."), noteToolsButton);
 	connect(pickColorAction, &QAction::triggered, m_editor, &PianoRoll::colorSelectedNotes);
 	auto clearColorAction = new QAction(tr("Clear note colors"), noteToolsButton);
 	connect(clearColorAction, &QAction::triggered, m_editor, &PianoRoll::clearNoteColors);
+	auto semitoneColorAction = new QAction(tr("Semitone colors..."), noteToolsButton);
+	connect(semitoneColorAction, &QAction::triggered, m_editor, &PianoRoll::editSemitoneColors);
 	noteToolsButton->addAction(randomColorAction);
 	noteToolsButton->addAction(pickColorAction);
 	noteToolsButton->addAction(clearColorAction);
+	noteToolsButton->addAction(semitoneColorAction);
 
 	notesActionsToolBar->addWidget(noteToolsButton);
 

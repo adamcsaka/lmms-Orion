@@ -271,6 +271,8 @@ protected slots:
 	void colorSelectedNotes();
 	//! Removes per-note colours from the selected notes (or all notes).
 	void clearNoteColors();
+	//! Opens the editor for the 12 semitone colours used by the semitone mode.
+	void editSemitoneColors();
 
 	void changeSnapMode();
 	void syncQuantizeFromSharedSettings();
@@ -564,6 +566,10 @@ private:
 	QColor m_selectedNoteColor;
 	//! Colour mode: 0 = default, 1 = semitone palette, 2 = full rainbow.
 	int m_noteColorMode = 0;
+	//! User-editable colour of each pitch class (semitone mode).
+	std::array<QColor, KeysPerOctave> m_semitoneColors;
+	void loadSemitoneColors();
+	void saveSemitoneColors() const;
 	//! Returns the colour a note should be drawn with, honouring a per-note
 	//! custom colour first and then the current colour mode.
 	QColor noteColorFor( const Note* note ) const;

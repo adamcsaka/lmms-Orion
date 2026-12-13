@@ -96,6 +96,7 @@ SET(LMMS_SRCS
 	gui/modals/RenameDialog.cpp
 	gui/modals/SetupDialog.cpp
 	gui/modals/ThemeDialog.cpp
+	gui/modals/VelocityMappingDialog.cpp
 	gui/modals/VersionedSaveDialog.cpp
 
 	gui/tracks/AutomationTrackView.cpp
