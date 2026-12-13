@@ -76,6 +76,9 @@ public slots:
 	void corruptStateUpdate();
 	void copyEffect();
 	void pasteEffect();
+	//! Resets every control of the effect to its default value (dry/wet and
+	//! bypass are deliberately left untouched).
+	void resetEffectSettings();
 
 signals:
 	void movedUp(EffectView* view);

@@ -37,6 +37,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -332,10 +333,17 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 	// create tab-widgets
 	m_ssView = new InstrumentSoundShapingView(m_tabWidget);
 
-	// FUNC tab
-	m_instrumentFunctionsView = new QWidget(m_tabWidget);
-	auto instrumentFunctionsLayout = new QVBoxLayout(m_instrumentFunctionsView);
+	// FUNC tab (inside a scroll area so taller arpeggio panels are never clipped)
+	auto functionsScroll = new QScrollArea(m_tabWidget);
+	functionsScroll->setWidgetResizable(true);
+	functionsScroll->setFrameShape(QFrame::NoFrame);
+	functionsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	functionsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	auto functionsContent = new QWidget;
+	auto instrumentFunctionsLayout = new QVBoxLayout(functionsContent);
 	instrumentFunctionsLayout->setContentsMargins(5, 5, 5, 5);
+	functionsScroll->setWidget(functionsContent);
+	m_instrumentFunctionsView = functionsScroll;
 	m_noteStackingView = new InstrumentFunctionNoteStackingView(m_track ? &m_track->m_noteStacking : nullptr);
 	m_arpeggioView = new InstrumentFunctionArpeggioView(m_track ? &m_track->m_arpeggio : nullptr);
 

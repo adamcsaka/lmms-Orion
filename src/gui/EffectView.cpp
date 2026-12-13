@@ -35,6 +35,7 @@
 #include <QDomDocument>
 
 #include "EffectView.h"
+#include "EffectControls.h"
 #include "EffectRackView.h"
 #include "DummyEffect.h"
 #include "CaptionMenu.h"
@@ -189,9 +190,49 @@ void EffectView::contextMenuEvent( QContextMenuEvent * )
 						tr( "&Remove this plugin" ),
 						this, SLOT(deletePlugin()));
 	contextMenu->addSeparator();
+	contextMenu->addAction( embed::getIconPixmap( "edit_undo" ),
+						tr( "&Reset effect settings" ),
+						this, SLOT(resetEffectSettings()));
+
+	// Which stereo side the effect is applied to.
+	auto* sideMenu = contextMenu->addMenu( tr( "Apply effect to" ) );
+	const auto addSideAction = [this, sideMenu]( const QString& text, Effect::ChannelMode mode ) {
+		auto* action = sideMenu->addAction( text );
+		action->setCheckable( true );
+		action->setChecked( effect()->m_channelModeModel.value() == static_cast<int>( mode ) );
+		connect( action, &QAction::triggered, this, [this, mode] {
+			effect()->m_channelModeModel.setValue( static_cast<int>( mode ) );
+		} );
+	};
+	addSideAction( tr( "Both sides" ), Effect::ChannelMode::Both );
+	addSideAction( tr( "Left side only" ), Effect::ChannelMode::Left );
+	addSideAction( tr( "Right side only" ), Effect::ChannelMode::Right );
+
+	contextMenu->addSeparator();
 	contextMenu->exec( QCursor::pos() );
 	delete contextMenu;
 }
+
+void EffectView::resetEffectSettings()
+{
+	Effect* e = effect();
+	if( e == nullptr || e->controls() == nullptr )
+	{
+		return;
+	}
+
+	e->controls()->addJournalCheckPoint();
+	for( auto* model : e->controls()->findChildren<AutomatableModel*>() )
+	{
+		if( model != nullptr )
+		{
+			model->reset();
+		}
+	}
+}
+
+
+
 
 void EffectView::copyEffect()
 {

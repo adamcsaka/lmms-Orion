@@ -27,6 +27,7 @@
 #define LMMS_EFFECT_H
 
 #include <span>
+#include <vector>
 
 #include "AudioEngine.h"
 #include "AutomatableModel.h"
@@ -64,6 +65,14 @@ public:
 	{
 		return "effect";
 	}
+
+	//! Which stereo side an effect is applied to.
+	enum class ChannelMode
+	{
+		Both = 0,
+		Left = 1,
+		Right = 2
+	};
 
 	//! Returns true if audio was processed and should continue being processed
 	bool processAudioBuffer(AudioBuffer& inOut);
@@ -208,6 +217,10 @@ private:
 	BoolModel m_enabledModel;
 	FloatModel m_wetDryModel;
 	TempoSyncKnobModel m_autoQuitModel;
+	//! 0 = both sides, 1 = left only, 2 = right only.
+	IntModel m_channelModeModel;
+	//! Scratch for the untouched side while an effect runs on one side only.
+	std::vector<sample_t> m_channelScratch;
 
 	bool m_autoQuitEnabled = false;
 

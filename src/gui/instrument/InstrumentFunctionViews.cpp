@@ -121,7 +121,7 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	auto mainLayout = new QGridLayout(m_arpGroupBox);
 	mainLayout->setContentsMargins( 8, 18, 8, 8 );
 	mainLayout->setColumnStretch( 0, 1 );
-	mainLayout->setHorizontalSpacing( 20 );
+	mainLayout->setHorizontalSpacing( 8 );
 	mainLayout->setVerticalSpacing( 1 );
 
 	m_arpRangeKnob->setHintText( tr( "Arpeggio range:" ), " " + tr( "octave(s)" ) );
@@ -155,15 +155,15 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	mainLayout->addWidget( m_arpCycleKnob, 0, 3, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpSkipKnob, 3, 2, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpMissKnob, 3, 3, 2, 1, Qt::AlignHCenter );
-	// HUMAN sits directly next to GATE, VELO next to TIME on the row below.
+	// HUMAN and VELO fill the two free cells below the octave RANGE knob,
+	// GATE/TIME stay in their original place.
+	mainLayout->addWidget( m_arpHumanizeKnob, 3, 1, 2, 1, Qt::AlignHCenter );
+	mainLayout->addWidget( m_arpVelocityRandomKnob, 6, 1, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpGateKnob, 6, 2, 2, 1, Qt::AlignHCenter );
-	mainLayout->addWidget( m_arpHumanizeKnob, 6, 3, 2, 1, Qt::AlignHCenter );
-	mainLayout->addWidget( m_arpTimeKnob, 9, 2, 2, 1, Qt::AlignHCenter );
-	mainLayout->addWidget( m_arpVelocityRandomKnob, 9, 3, 2, 1, Qt::AlignHCenter );
+	mainLayout->addWidget( m_arpTimeKnob, 6, 3, 2, 1, Qt::AlignHCenter );
 
 	mainLayout->setRowMinimumHeight( 2, 10 );
 	mainLayout->setRowMinimumHeight( 5, 10 );
-	mainLayout->setRowMinimumHeight( 8, 10 );
 
 	// Render the current arpeggio settings over the open MIDI clip into a new
 	// instrument track, so the result can be edited as ordinary notes.
@@ -178,7 +178,7 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 			track->bakeArpeggio( clip );
 		}
 	} );
-	mainLayout->addWidget( bakeButton, 12, 0, 1, 4 );
+	mainLayout->addWidget( bakeButton, 9, 0, 1, 4 );
 }
 
 

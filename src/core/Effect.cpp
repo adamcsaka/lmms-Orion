@@ -49,6 +49,7 @@ Effect::Effect( const Plugin::Descriptor * _desc,
 	m_enabledModel( true, this, tr( "Effect enabled" ) ),
 	m_wetDryModel( 1.0f, -1.0f, 1.0f, 0.01f, this, tr( "Wet/Dry mix" ) ),
 	m_autoQuitModel( 1.0f, 1.0f, 8000.0f, 100.0f, 1.0f, this, tr( "Decay" ) ),
+	m_channelModeModel( 0, 0, 2, this, tr( "Effect channel side" ) ),
 	m_autoQuitEnabled(ConfigManager::inst()->value("ui", "disableautoquit", "1").toInt() == 0)
 {
 	m_wetDryModel.setCenterValue(0);
@@ -63,6 +64,7 @@ void Effect::saveSettings( QDomDocument & _doc, QDomElement & _this )
 	m_enabledModel.saveSettings( _doc, _this, "on" );
 	m_wetDryModel.saveSettings( _doc, _this, "wet" );
 	m_autoQuitModel.saveSettings( _doc, _this, "autoquit" );
+	m_channelModeModel.saveSettings( _doc, _this, "side" );
 	controls()->saveState( _doc, _this );
 }
 
@@ -74,6 +76,7 @@ void Effect::loadSettings( const QDomElement & _this )
 	m_enabledModel.loadSettings( _this, "on" );
 	m_wetDryModel.loadSettings( _this, "wet" );
 	m_autoQuitModel.loadSettings( _this, "autoquit" );
+	m_channelModeModel.loadSettings( _this, "side" );
 
 	QDomNode node = _this.firstChild();
 	while( !node.isNull() )
@@ -117,7 +120,32 @@ bool Effect::processAudioBuffer(AudioBuffer& inOut)
 		return false;
 	}
 
-	const auto status = processImpl(inOut.interleavedBuffer().asSampleFrames().data(), inOut.frames());
+	auto* interleaved = inOut.interleavedBuffer().asSampleFrames().data();
+	const f_cnt_t frames = inOut.frames();
+
+	// When the effect is restricted to one side, remember the untouched
+	// channel and put it back after processing: the effect still sees a full
+	// stereo input, but only the selected side carries its output.
+	int keptChannel = -1;
+	if( m_channelModeModel.value() != 0 )
+	{
+		keptChannel = m_channelModeModel.value() == 1 ? 1 : 0;
+		m_channelScratch.resize( frames );
+		for( f_cnt_t f = 0; f < frames; ++f )
+		{
+			m_channelScratch[f] = interleaved[f][keptChannel];
+		}
+	}
+
+	const auto status = processImpl(interleaved, frames);
+
+	if( keptChannel >= 0 )
+	{
+		for( f_cnt_t f = 0; f < frames; ++f )
+		{
+			interleaved[f][keptChannel] = m_channelScratch[f];
+		}
+	}
 
 	// Copy interleaved plugin output to planar
 	toPlanar(inOut.interleavedBuffer(), inOut.groupBuffers(0));
