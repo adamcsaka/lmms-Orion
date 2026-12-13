@@ -70,6 +70,8 @@ InstrumentTrack::InstrumentTrack(TrackContainer* tc) :
 	m_pitchModel(0, MinPitchDefault, MaxPitchDefault, 0.001f, this, tr("Pitch")),
 	m_pitchRangeModel(1, 1, 60, this, tr("Pitch range")),
 	m_swingModel(-1.0f, -1.0f, 100.0f, 0.1f, this, tr("Swing")),
+	m_velocitySensitivityModel(100.0f, -100.0f, 100.0f, 1.0f, this, tr("Velocity sensitivity")),
+	m_velocityRandomModel(0.0f, 0.0f, 100.0f, 1.0f, this, tr("Velocity randomization")),
 	m_mixerChannelModel(0, 0, 0, this, tr("Mixer channel")),
 	m_midiGroupModel(0, 0, 16, this, tr("MIDI Group")),
 	m_maxPolyphonyModel(16, 0, 64, this, tr("Max polyphony")),
@@ -1054,6 +1056,8 @@ void InstrumentTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& 
 	m_pitchModel.saveSettings( doc, thisElement, "pitch" );
 	m_pitchRangeModel.saveSettings( doc, thisElement, "pitchrange" );
 	m_swingModel.saveSettings( doc, thisElement, "trackswing" );
+	m_velocitySensitivityModel.saveSettings( doc, thisElement, "velsensitivity" );
+	m_velocityRandomModel.saveSettings( doc, thisElement, "velrandom" );
 
 	m_mixerChannelModel.saveSettings( doc, thisElement, "mixch" );
 	m_midiGroupModel.saveSettings( doc, thisElement, "midigroup" );
@@ -1126,6 +1130,8 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 	m_panningModel.loadSettings( thisElement, "pan" );
 	m_pitchRangeModel.loadSettings( thisElement, "pitchrange" );
 	m_swingModel.loadSettings( thisElement, "trackswing" );
+	m_velocitySensitivityModel.loadSettings( thisElement, "velsensitivity" );
+	m_velocityRandomModel.loadSettings( thisElement, "velrandom" );
 	m_pitchModel.loadSettings( thisElement, "pitch" );
 	m_mixerChannelModel.setRange( 0, Engine::mixer()->numChannels()-1 );
 	if ( !m_previewMode )

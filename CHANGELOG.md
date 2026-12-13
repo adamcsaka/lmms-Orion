@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.1.2] - Unreleased
+
+> Instrument-shaping milestone: the SoundFont player gets per-voice envelope/filter shaping, velocity sensitivity and randomization arrive under the swing control, the arpeggiator can humanize its timing, project bundles keep their SoundFonts, piano-roll notes can be coloured, and several long-standing interaction bugs are fixed.
+
+### Added
+- **SoundFont player shaping:** the Sf2 Player now has an envelope override (attack/decay/sustain/release) and a filter (cutoff/resonance) applied to the FluidSynth voices of each new note. A small "SoundFont shaping" dialog is opened from the player panel; every value is saved with the project. The SoundFont's own envelope is kept while the override is disabled.
+- **Velocity sensitivity and randomization:** the instrument window has a `VEL` control under swing (-100 = inverted, 0 = the piano-roll velocity is ignored, 100 = normal) and a `VRND` control that randomizes each note's velocity by +/- a percentage. Both are saved per track and applied to note-on, key-pressure and MIDI-out velocities.
+- **Arpeggiator humanize:** a `HUMAN` knob next to `GATE` randomly shifts each arpeggiated note's onset and length, in every arpeggio mode and direction. The step grid itself stays regular.
+- **Project bundles include SoundFonts:** saving as a project bundle copies the configured `.sf2`/`.sf3` file into `resources/` and rewrites the instrument path, so a project keeps its sound when the original bank is moved.
+- **Piano-roll note colours:** a note-colour selector offers a semitone palette (12 hues) and a full rainbow mode (one hue per key across the whole range, not repeating each octave). The note-tools menu can randomize colours, pick a colour for the selected notes, or clear them. Per-note colours are saved in the project.
+
+### Fixed
+- **First/last note markers stole the base-note click:** when the markers were close together, the marker nearest by *key number* was moved instead of the one actually clicked. Hit-testing now compares the drawn marker positions (and prefers the base note on a tie).
+- **Stopping playback jumped the view:** with auto-scroll disabled the Song Editor and Piano Roll still scrolled back to the playhead on stop. They now keep the view where the user put it; the scroll-back only happens when auto-scroll is enabled.
+
+### Notes
+- The keyboard-shortcut dialog already offers "Fill evenly from min to max", which distributes the step values linearly between the control's minimum and maximum.
+
+---
+
 ## [v16.1.0] - Unreleased
 
 > Interaction milestone: the infinite drag no longer jumps when the cursor wraps at a screen edge, the Automation Editor joins the shared grid/zoom, every button can get a keyboard shortcut, and the Control Surface is a dockable, rearrangeable panel that can stay open while editing or playing.

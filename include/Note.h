@@ -26,6 +26,8 @@
 #ifndef LMMS_NOTE_H
 #define LMMS_NOTE_H
 
+#include <QColor>
+
 #include <memory>
 #include <optional>
 #include <vector>
@@ -242,6 +244,12 @@ public:
 		return m_panning;
 	}
 
+	//! Optional per-note colour (invalid when the note uses the editor's
+	//! default / semitone / rainbow colour).
+	QColor noteColor() const { return m_noteColor; }
+	void setNoteColor( const QColor& color ) { m_noteColor = color; }
+	void clearNoteColor() { m_noteColor = QColor(); }
+
 	static QString classNodeName()
 	{
 		return "note";
@@ -295,6 +303,7 @@ private:
 	std::shared_ptr<DetuningHelper> m_detuning;
 	std::shared_ptr<VolumeHelper> m_volumeAutomation;
 	std::shared_ptr<PanningHelper> m_panningAutomation;
+	QColor m_noteColor;
 
 	Type m_type = Type::Regular;
 };

@@ -159,8 +159,14 @@ private:
 	//! @brief Return the height of a given key
 	int getKeyHeight(int key_num) const;
 
-	//! @brief Return model and title of the marker closest to the given key
-	IntModel *getNearestMarker(int key, QString* title = nullptr);
+	//! @brief Return model and title of the marker closest to the click.
+	//! @param key the key under the cursor
+	//! @param xPosition the cursor x position in widget coordinates (or -1 to
+	//!        compare by key number only)
+	//! Ties are resolved in favour of the base note, and the marker whose drawn
+	//! position is actually closest to the cursor wins, so overlapping
+	//! first/last/base markers no longer steal each other's clicks.
+	IntModel *getNearestMarker(int key, int xPosition = -1, QString* title = nullptr);
 
 	QPixmap m_whiteKeyPm = embed::getIconPixmap("white_key");
 	QPixmap m_blackKeyPm = embed::getIconPixmap("black_key");

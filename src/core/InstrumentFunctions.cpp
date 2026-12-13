@@ -316,6 +316,7 @@ InstrumentFunctionArpeggio::InstrumentFunctionArpeggio( Model * _parent ) :
 	m_arpMissModel( 0.0f, 0.0f, 100.0f, 1.0f, this, tr( "Miss rate" ) ),
 	m_arpTimeModel( 200.0f, 25.0f, 2000.0f, 0.1f, 2000, this, tr( "Arpeggio time" ) ),
 	m_arpGateModel( 100.0f, 1.0f, 200.0f, 0.1f, this, tr( "Arpeggio gate" ) ),
+	m_arpHumanizeModel( 0.0f, 0.0f, 100.0f, 1.0f, this, tr( "Arpeggio humanize" ) ),
 	m_arpDirectionModel( this, tr( "Arpeggio direction" ) ),
 	m_arpModeModel( this, tr( "Arpeggio mode" ) )
 {
@@ -415,6 +416,13 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 	}
 
 	const auto gated_frames = (f_cnt_t)(m_arpGateModel.value() * arp_frames / 100.0f);
+
+	// Humanize: randomly shifts each arp note's onset and length a little, so a
+	// perfectly regular repetition gets a more played-by-hand feel. The maximum
+	// shift is a quarter of one arp step at 100%, and it never changes the step
+	// grid itself (the loop still advances by exactly arp_frames).
+	const f_cnt_t humanizeFrames = static_cast<f_cnt_t>(
+		std::clamp(m_arpHumanizeModel.value(), 0.0f, 100.0f) * 0.01f * arp_frames * 0.25f);
 
 	// used for calculating remaining frames for arp-note, we have to add
 	// arp_frames-1, otherwise the first arp-note will not be setup
@@ -530,12 +538,27 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 
 		// create new arp-note
 
+		// Humanize only the played note, never the step grid: the onset can move
+		// by +/- humanizeFrames and the gate length wobbles by the same amount.
+		f_cnt_t noteStart = frames_processed;
+		f_cnt_t noteLength = gated_frames;
+		if( humanizeFrames > 0 )
+		{
+			const int humanizeRange = static_cast<int>( humanizeFrames );
+			const int startJitter = fastRandInc( -humanizeRange, humanizeRange );
+			const int lengthJitter = fastRandInc( -humanizeRange, humanizeRange );
+			noteStart = static_cast<f_cnt_t>( std::max<int64_t>( 0,
+				static_cast<int64_t>( frames_processed ) + startJitter ) );
+			noteLength = static_cast<f_cnt_t>( std::max<int64_t>( 1,
+				static_cast<int64_t>( gated_frames ) + lengthJitter ) );
+		}
+
 		// create sub-note-play-handle, only ptr to note is different
 		// and is_arp_note=true
 		Engine::audioEngine()->addPlayHandle(
 				NotePlayHandleManager::acquire( _n->instrumentTrack(),
-							frames_processed,
-							gated_frames,
+							noteStart,
+							noteLength,
 							Note( TimePos( 0 ), TimePos( 0 ), sub_note_key, _n->getVolume(),
 									_n->getPanning(), _n->detuning(), _n->volumeAutomation() ),
 							_n, -1, NotePlayHandle::Origin::Arpeggio )
@@ -561,6 +584,7 @@ void InstrumentFunctionArpeggio::saveSettings( QDomDocument & _doc, QDomElement 
 	m_arpMissModel.saveSettings( _doc, _this, "arpmiss" );
 	m_arpTimeModel.saveSettings( _doc, _this, "arptime" );
 	m_arpGateModel.saveSettings( _doc, _this, "arpgate" );
+	m_arpHumanizeModel.saveSettings( _doc, _this, "arphumanize" );
 	m_arpDirectionModel.saveSettings( _doc, _this, "arpdir" );
 	m_arpModeModel.saveSettings( _doc, _this, "arpmode" );
 }
@@ -579,6 +603,7 @@ void InstrumentFunctionArpeggio::loadSettings( const QDomElement & _this )
 	m_arpMissModel.loadSettings( _this, "arpmiss" );
 	m_arpTimeModel.loadSettings( _this, "arptime" );
 	m_arpGateModel.loadSettings( _this, "arpgate" );
+	m_arpHumanizeModel.loadSettings( _this, "arphumanize" );
 	m_arpDirectionModel.loadSettings( _this, "arpdir" );
 	m_arpModeModel.loadSettings( _this, "arpmode" );
 }

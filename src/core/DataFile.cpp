@@ -67,6 +67,11 @@ static void findIds(const QDomElement& elem, QList<jo_id_t>& idList);
 const DataFile::ResourcesMap DataFile::ELEMENTS_WITH_RESOURCES = {
 { "sampleclip", {"src"} },
 { "audiofileprocessor", {"src"} },
+// SoundFont instruments: the configured .sf2/.sf3 file is copied into the
+// bundle so a project keeps its sound even when the original bank moves.
+// Both the historical display name and the plain plugin name are matched.
+{ "Sf2 Player", {"src"} },
+{ "sf2player", {"src"} },
 };
 
 // Vector with all the upgrade methods

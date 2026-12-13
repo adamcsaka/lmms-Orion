@@ -26,9 +26,15 @@
 #include "Sf2Player.h"
 
 #include <fluidsynth.h>
+#include <cmath>
+#include <QCheckBox>
 #include <QDebug>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDomElement>
+#include <QGridLayout>
 #include <QLabel>
+#include <QPushButton>
 
 #include "ArrayVector.h"
 #include "AudioEngine.h"
@@ -38,12 +44,14 @@
 #include "InstrumentTrack.h"
 #include "InstrumentPlayHandle.h"
 #include "Knob.h"
+#include "LedCheckBox.h"
 #include "NotePlayHandle.h"
 #include "PathUtil.h"
 #include "PixmapButton.h"
 #include "Song.h"
 
 #include "PatchesDialog.h"
+#include "LcdFloatSpinBox.h"
 #include "LcdSpinBox.h"
 
 #include "embed.h"
@@ -80,6 +88,33 @@ Plugin::Descriptor PLUGIN_EXPORT sf2player_plugin_descriptor =
 } ;
 
 }
+
+namespace
+{
+
+//! Convert a time in seconds to the SoundFont timecents unit used by the
+//! FluidSynth envelope generators.
+float secondsToTimecents(float seconds)
+{
+	if (seconds <= 0.0001f) { return -12000.f; }
+	return std::clamp(1200.f * std::log2(seconds), -12000.f, 8000.f);
+}
+
+//! Convert an absolute frequency to the absolute cents used by GEN_FILTERFC.
+float hzToAbsoluteCents(float hz)
+{
+	if (hz <= 0.f) { return 0.f; }
+	return std::clamp(1200.f * std::log2(hz / 8.176f), 1500.f, 13500.f);
+}
+
+//! Convert a sustain level in percent to the attenuation in centibels that
+//! the volume envelope generator expects (100% = no attenuation).
+float sustainToCentibels(float percent)
+{
+	return -200.f * std::log10(std::max(percent, 0.01f) * 0.01f);
+}
+
+} // namespace
 
 /**
  * A non-owning reference to a single FluidSynth voice. Captures some initial
@@ -143,6 +178,13 @@ Sf2Instrument::Sf2Instrument( InstrumentTrack * _instrument_track ) :
 	m_bankNum( 0, 0, 999, this, tr("Bank") ),
 	m_patchNum( 0, 0, 127, this, tr("Patch") ),
 	m_gain( 1.0f, 0.0f, 5.0f, 0.01f, this, tr( "Gain" ) ),
+	m_envelopeOverride( false, this, tr( "Override SoundFont envelope" ) ),
+	m_attack( 0.01f, 0.0f, 20.0f, 0.001f, this, tr( "Attack" ) ),
+	m_decay( 0.5f, 0.0f, 20.0f, 0.001f, this, tr( "Decay" ) ),
+	m_sustain( 100.0f, 0.0f, 100.0f, 0.1f, this, tr( "Sustain" ) ),
+	m_release( 0.3f, 0.0f, 20.0f, 0.001f, this, tr( "Release" ) ),
+	m_filterCutoff( 0.0f, 0.0f, 20000.0f, 1.0f, this, tr( "Filter cutoff (0 = SoundFont)" ) ),
+	m_filterResonance( 0.0f, 0.0f, 96.0f, 0.1f, this, tr( "Filter resonance" ) ),
 	m_reverbOn( false, this, tr( "Reverb" ) ),
 	m_reverbRoomSize( FLUID_REVERB_DEFAULT_ROOMSIZE, 0, 1.0, 0.01f, this, tr( "Reverb room size" ) ),
 	m_reverbDamping(FLUID_REVERB_DEFAULT_DAMP, 0, 1.f, 0.01f, this, tr("Reverb damping")),
@@ -251,6 +293,14 @@ void Sf2Instrument::saveSettings( QDomDocument & _doc, QDomElement & _this )
 
 	m_gain.saveSettings( _doc, _this, "gain" );
 
+	m_envelopeOverride.saveSettings( _doc, _this, "envOverride" );
+	m_attack.saveSettings( _doc, _this, "attack" );
+	m_decay.saveSettings( _doc, _this, "decay" );
+	m_sustain.saveSettings( _doc, _this, "sustain" );
+	m_release.saveSettings( _doc, _this, "release" );
+	m_filterCutoff.saveSettings( _doc, _this, "filterCutoff" );
+	m_filterResonance.saveSettings( _doc, _this, "filterResonance" );
+
 	m_reverbOn.saveSettings( _doc, _this, "reverbOn" );
 	m_reverbRoomSize.saveSettings( _doc, _this, "reverbRoomSize" );
 	m_reverbDamping.saveSettings( _doc, _this, "reverbDamping" );
@@ -278,6 +328,14 @@ void Sf2Instrument::loadSettings( const QDomElement & _this )
 	}
 	
 	m_gain.loadSettings( _this, "gain" );
+
+	m_envelopeOverride.loadSettings( _this, "envOverride" );
+	m_attack.loadSettings( _this, "attack" );
+	m_decay.loadSettings( _this, "decay" );
+	m_sustain.loadSettings( _this, "sustain" );
+	m_release.loadSettings( _this, "release" );
+	m_filterCutoff.loadSettings( _this, "filterCutoff" );
+	m_filterResonance.loadSettings( _this, "filterResonance" );
 
 	m_reverbOn.loadSettings( _this, "reverbOn" );
 	m_reverbRoomSize.loadSettings( _this, "reverbRoomSize" );
@@ -740,6 +798,30 @@ void Sf2Instrument::noteOn( Sf2PluginData * n )
 		}
 	}
 
+	// Optional per-voice shaping: envelope override and filter. These are
+	// applied after the voices were created, so the SoundFont's own values stay
+	// untouched when the controls are at their defaults.
+	for (const auto& voice : n->fluidVoices) {
+		if (!voice.isValid()) { continue; }
+		auto* v = voice.get();
+		if (m_envelopeOverride.value()) {
+			const auto setGenerator = [v](int gen, float value) {
+				fluid_voice_gen_set(v, gen, value);
+				fluid_voice_update_param(v, gen);
+			};
+			setGenerator(GEN_VOLENVATTACK, secondsToTimecents(m_attack.value()));
+			setGenerator(GEN_VOLENVDECAY, secondsToTimecents(m_decay.value()));
+			setGenerator(GEN_VOLENVSUSTAIN, sustainToCentibels(m_sustain.value()));
+			setGenerator(GEN_VOLENVRELEASE, secondsToTimecents(m_release.value()));
+		}
+		if (m_filterCutoff.value() > 0.f) {
+			fluid_voice_gen_set(v, GEN_FILTERFC, hzToAbsoluteCents(m_filterCutoff.value()));
+			fluid_voice_update_param(v, GEN_FILTERFC);
+			fluid_voice_gen_set(v, GEN_FILTERQ, m_filterResonance.value());
+			fluid_voice_update_param(v, GEN_FILTERQ);
+		}
+	}
+
 	m_synthMutex.unlock();
 
 	m_notesRunningMutex.lock();
@@ -933,6 +1015,74 @@ public:
 
 
 
+//! Small editor for the SoundFont voice shaping (envelope override + filter).
+class Sf2ShapingDialog : public QDialog
+{
+public:
+	Sf2ShapingDialog( Sf2Instrument* _inst, QWidget* _parent ) :
+		QDialog( _parent ),
+		m_inst( _inst )
+	{
+		setWindowTitle( tr( "SoundFont shaping" ) );
+
+		auto layout = new QGridLayout( this );
+		int row = 0;
+
+		auto info = new QLabel( tr( "The SoundFont already contains its own envelope.\n"
+			"Enable the override below to replace it for newly played notes,\n"
+			"or set a filter cutoff to shape the tone." ), this );
+		layout->addWidget( info, row++, 0, 1, 2 );
+
+		auto envelopeCheck = new LedCheckBox( tr( "Override SoundFont envelope" ), this );
+		envelopeCheck->setModel( &m_inst->m_envelopeOverride );
+		layout->addWidget( envelopeCheck, row++, 0, 1, 2 );
+
+		addSpinBox( layout, row, tr( "Attack" ), tr( "s" ), 4, 3, &m_inst->m_attack );
+		addSpinBox( layout, row, tr( "Decay" ), tr( "s" ), 4, 3, &m_inst->m_decay );
+		addSpinBox( layout, row, tr( "Sustain" ), tr( "%" ), 3, 1, &m_inst->m_sustain );
+		addSpinBox( layout, row, tr( "Release" ), tr( "s" ), 4, 3, &m_inst->m_release );
+
+		auto filterLabel = new QLabel( tr( "Filter (cutoff 0 keeps the SoundFont filter)" ), this );
+		layout->addWidget( filterLabel, row++, 0, 1, 2 );
+
+		addSpinBox( layout, row, tr( "Cutoff" ), tr( "Hz" ), 5, 0, &m_inst->m_filterCutoff );
+		addSpinBox( layout, row, tr( "Resonance" ), tr( "dB" ), 2, 1, &m_inst->m_filterResonance );
+
+		auto resetButton = new QPushButton( tr( "Reset" ), this );
+		connect( resetButton, &QPushButton::clicked, this, [this] {
+			m_inst->m_envelopeOverride.setValue( false );
+			m_inst->m_attack.setValue( 0.01f );
+			m_inst->m_decay.setValue( 0.5f );
+			m_inst->m_sustain.setValue( 100.0f );
+			m_inst->m_release.setValue( 0.3f );
+			m_inst->m_filterCutoff.setValue( 0.0f );
+			m_inst->m_filterResonance.setValue( 0.0f );
+		} );
+		layout->addWidget( resetButton, row, 0 );
+
+		auto closeButton = new QPushButton( tr( "Close" ), this );
+		connect( closeButton, &QPushButton::clicked, this, &QDialog::accept );
+		layout->addWidget( closeButton, row, 1 );
+	}
+
+private:
+	void addSpinBox( QGridLayout* _layout, int& _row, const QString& _name,
+		const QString& _unit, int _whole, int _frac, FloatModel* _model )
+	{
+		auto label = new QLabel( _name + " (" + _unit + ")", this );
+		auto spin = new LcdFloatSpinBox( _whole, _frac, _name, this );
+		spin->setModel( _model );
+		_layout->addWidget( label, _row, 0 );
+		_layout->addWidget( spin, _row, 1 );
+		++_row;
+	}
+
+	Sf2Instrument* m_inst;
+};
+
+
+
+
 Sf2InstrumentView::Sf2InstrumentView( Instrument * _instrument, QWidget * _parent ) :
 	InstrumentViewFixedSize( _instrument, _parent )
 {
@@ -966,6 +1116,16 @@ Sf2InstrumentView::Sf2InstrumentView( Instrument * _instrument, QWidget * _paren
 	connect(m_patchDialogButton, SIGNAL(clicked()), this, SLOT(showPatchDialog()));
 
 	m_patchDialogButton->setToolTip(tr("Choose patch"));
+
+	// SoundFont shaping (envelope override + filter) button
+	m_shapingDialogButton = new PixmapButton(this);
+	m_shapingDialogButton->setCursor(Qt::PointingHandCursor);
+	m_shapingDialogButton->setActiveGraphic(PLUGIN_NAME::getIconPixmap("patches_on"));
+	m_shapingDialogButton->setInactiveGraphic(PLUGIN_NAME::getIconPixmap("patches_off"));
+	m_shapingDialogButton->move(14, 133);
+	m_shapingDialogButton->setToolTip(tr("Edit SoundFont envelope and filter shaping"));
+
+	connect(m_shapingDialogButton, SIGNAL(clicked()), this, SLOT(showShapingDialog()));
 
 	// LCDs
 	m_bankNumLcd = new LcdSpinBox(3, "21pink", this);
@@ -1207,6 +1367,16 @@ void Sf2InstrumentView::showPatchDialog()
 	pd.setup( k->m_synth, 1, k->instrumentTrack()->name(), &k->m_bankNum, &k->m_patchNum, m_patchLabel );
 
 	pd.exec();
+}
+
+
+
+
+void Sf2InstrumentView::showShapingDialog()
+{
+	auto k = castModel<Sf2Instrument>();
+	Sf2ShapingDialog dialog( k, this );
+	dialog.exec();
 }
 
 

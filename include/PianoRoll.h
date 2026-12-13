@@ -262,6 +262,16 @@ protected slots:
 	void duplicateNotes();
 	void scaleNoteLengths(float factor);
 
+	//! Note colour helpers: mode 0 = default, 1 = semitone, 2 = rainbow.
+	void setNoteColorMode( int mode );
+	//! Assigns a random colour to the selected notes (or all notes when none
+	//! is selected).
+	void randomizeNoteColors();
+	//! Lets the user pick a colour for the selected notes (or all notes).
+	void colorSelectedNotes();
+	//! Removes per-note colours from the selected notes (or all notes).
+	void clearNoteColors();
+
 	void changeSnapMode();
 	void syncQuantizeFromSharedSettings();
 	void syncZoomFromSharedSettings();
@@ -552,6 +562,11 @@ private:
 	QColor m_ghostNoteTextColor;
 	QColor m_barColor;
 	QColor m_selectedNoteColor;
+	//! Colour mode: 0 = default, 1 = semitone palette, 2 = full rainbow.
+	int m_noteColorMode = 0;
+	//! Returns the colour a note should be drawn with, honouring a per-note
+	//! custom colour first and then the current colour mode.
+	QColor noteColorFor( const Note* note ) const;
 	QColor m_textColor;
 	QColor m_textColorLight;
 	QColor m_textShadow;

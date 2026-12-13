@@ -75,6 +75,7 @@ Note::Note( const Note & note ) :
 	m_detuning(note.m_detuning),
 	m_volumeAutomation(note.m_volumeAutomation),
 	m_panningAutomation(note.m_panningAutomation),
+	m_noteColor(note.m_noteColor),
 	m_type(note.m_type)
 {
 }
@@ -95,6 +96,7 @@ Note& Note::operator=(const Note& note)
 	m_detuning = note.m_detuning;
 	m_volumeAutomation = note.m_volumeAutomation;
 	m_panningAutomation = note.m_panningAutomation;
+	m_noteColor = note.m_noteColor;
 
 	return *this;
 }
@@ -211,6 +213,10 @@ void Note::saveSettings( QDomDocument & doc, QDomElement & parent )
 	parent.setAttribute( "len", m_length );
 	parent.setAttribute( "pos", m_pos );
 	parent.setAttribute("type", static_cast<int>(m_type));
+	if( m_noteColor.isValid() )
+	{
+		parent.setAttribute("color", m_noteColor.name(QColor::HexArgb));
+	}
 
 	if( m_detuning && m_length )
 	{
@@ -240,6 +246,11 @@ void Note::loadSettings( const QDomElement & _this )
 	// Default m_type value is 0, which corresponds to RegularNote
 	static_assert(0 == static_cast<int>(Type::Regular));
 	m_type = static_cast<Type>(_this.attribute("type", "0").toInt());
+	const QString colorName = _this.attribute("color");
+	if( !colorName.isEmpty() )
+	{
+		m_noteColor = QColor(colorName);
+	}
 
 	// Each inline curve is stored as <automationclip><detuning|volume>...</...></...>.
 	// Only create the helpers whose curve is actually present in the file, so

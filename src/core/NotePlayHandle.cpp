@@ -111,6 +111,18 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 
 	m_previousVolume = getVolume();
 
+	// Velocity randomization is decided once per note, so the note-on and all
+	// later key-pressure updates use the same velocity.
+	if( m_instrumentTrack )
+	{
+		const float randomPercent = m_instrumentTrack->m_velocityRandomModel.value();
+		if( randomPercent > 0.f )
+		{
+			m_velocityRandomFactor = std::max( 0.f,
+				1.f + fastRand( -randomPercent, randomPercent ) * 0.01f );
+		}
+	}
+	
 	setFrames( _frames );
 
 	// inform attached components about new MIDI note (used for recording in Piano Roll)
@@ -197,6 +209,31 @@ int NotePlayHandle::midiKey() const
 {
 	if (!instrumentTrack()) { return key(); }
 	return key() - m_origBaseNote + instrumentTrack()->baseNote();
+}
+
+
+
+
+int NotePlayHandle::midiVelocity( int midiBaseVelocity ) const
+{
+	int velocity = Note::midiVelocity( midiBaseVelocity );
+
+	if( m_instrumentTrack )
+	{
+		// Sensitivity blends the note velocity toward the neutral (base)
+		// velocity: 0 ignores the piano-roll velocity, negative inverts it.
+		const float sensitivity = m_instrumentTrack->m_velocitySensitivityModel.value() * 0.01f;
+		if( sensitivity != 0.f )
+		{
+			const float neutral = static_cast<float>( midiBaseVelocity );
+			velocity = static_cast<int>( std::lround(
+				neutral + ( velocity - neutral ) * sensitivity ) );
+		}
+	}
+
+	velocity = static_cast<int>( std::lround( velocity * m_velocityRandomFactor ) );
+
+	return std::clamp( velocity, 0, MidiMaxVelocity );
 }
 
 

@@ -949,17 +949,18 @@ void SongEditor::updatePosition()
 	const auto widgetWidth = compactTrackButtons ? DEFAULT_SETTINGS_WIDGET_WIDTH_COMPACT : DEFAULT_SETTINGS_WIDGET_WIDTH;
 	const auto trackOpWidth = compactTrackButtons ? TRACK_OP_WIDTH_COMPACT : TRACK_OP_WIDTH;
 
-	if ((m_song->isPlaying() && m_song->m_playMode == Song::PlayMode::Song)
-							|| m_scrollBack)
+	// With auto scrolling disabled the view stays where the user put it:
+	// stopping playback no longer jumps back to the playhead.
+	const bool autoScrollEnabled = m_timeLine->autoScroll() != TimeLineWidget::AutoScrollState::Disabled;
+	if (autoScrollEnabled
+		&& ((m_song->isPlaying() && m_song->m_playMode == Song::PlayMode::Song) || m_scrollBack))
 	{
 		m_smoothScroll = ConfigManager::inst()->value( "ui", "smoothscroll" ).toInt();
 		const int w = width() - widgetWidth
 							- trackOpWidth
 							- contentWidget()->verticalScrollBar()->width(); // width of right scrollbar
 		
-		if (m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Stepped
-			|| (m_scrollBack
-				&& m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Disabled))
+		if (m_timeLine->autoScroll() == TimeLineWidget::AutoScrollState::Stepped || m_scrollBack)
 		{
 			const auto nextPosition = m_currentPosition + w * TimePos::ticksPerBar() / pixelsPerBar();
 			if (t > nextPosition || t < m_currentPosition)
@@ -971,8 +972,8 @@ void SongEditor::updatePosition()
 		{
 			m_leftRightScroll->setValue(std::max(t.getTicks() - w * TimePos::ticksPerBar() / pixelsPerBar() / 2, 0.0f));
 		}
-		m_scrollBack = false;
 	}
+	m_scrollBack = false;
 
 	updatePositionLine();
 }

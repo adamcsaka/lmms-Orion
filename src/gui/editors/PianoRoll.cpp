@@ -29,6 +29,8 @@
 #include <QtMath>  // IWYU pragma: keep
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
+#include <QComboBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -1092,7 +1094,17 @@ void PianoRoll::drawNoteRect( QPainter & p, int x, int y,
 	QColor col{noteCol};
 	QPen pen;
 
-	if( n->selected() )
+	if( n->noteColor().isValid() )
+	{
+		// A per-note colour wins; selected notes are lightened so the
+		// selection is still recognisable.
+		col = n->noteColor();
+		if( n->selected() )
+		{
+			col = col.lighter( 140 );
+		}
+	}
+	else if( n->selected() )
 	{
 		col = QColor( selCol );
 	}
@@ -4069,7 +4081,7 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 			{
 				// We've done and checked all, let's draw the note with
 				// the appropriate color
-				const auto fillColor = note->type() == Note::Type::Regular ? m_noteColor : m_stepNoteColor;
+				const auto fillColor = noteColorFor( note );
 
 				drawNoteRect(
 					p, x + m_whiteKeyWidth, noteYPos(note->key()), note_width,
@@ -4858,6 +4870,131 @@ void PianoRoll::setEditMode(int mode)
 
 
 
+QColor PianoRoll::noteColorFor( const Note* note ) const
+{
+	if( note == nullptr )
+	{
+		return m_noteColor;
+	}
+
+	// A colour assigned to the note itself always wins.
+	if( note->noteColor().isValid() )
+	{
+		return note->noteColor();
+	}
+
+	switch( m_noteColorMode )
+	{
+		case 1: // Semitone palette: one hue per pitch class, repeating
+			return QColor::fromHsv( ( note->key() % KeysPerOctave ) * 30, 210, 235 );
+		case 2: // Full rainbow: every key gets its own hue, no 12-key repeat
+			return QColor::fromHsv( ( note->key() * 360 / NumKeys ) % 360, 220, 240 );
+		default:
+			return note->type() == Note::Type::Regular ? m_noteColor : m_stepNoteColor;
+	}
+}
+
+
+
+
+void PianoRoll::setNoteColorMode( int mode )
+{
+	m_noteColorMode = std::clamp( mode, 0, 2 );
+	update();
+}
+
+
+
+
+void PianoRoll::randomizeNoteColors()
+{
+	if( !hasValidMidiClip() )
+	{
+		return;
+	}
+
+	NoteVector notes = getSelectedNotes();
+	if( notes.empty() )
+	{
+		notes = m_midiClip->notes();
+	}
+	if( notes.empty() )
+	{
+		return;
+	}
+
+	m_midiClip->addJournalCheckPoint();
+	for( Note* note : notes )
+	{
+		note->setNoteColor( QColor::fromHsv( static_cast<int>( fastRand( 360.f ) ),
+			static_cast<int>( fastRand( 120.f, 240.f ) ), 240 ) );
+	}
+	update();
+}
+
+
+
+
+void PianoRoll::colorSelectedNotes()
+{
+	if( !hasValidMidiClip() )
+	{
+		return;
+	}
+
+	NoteVector notes = getSelectedNotes();
+	if( notes.empty() )
+	{
+		notes = m_midiClip->notes();
+	}
+	if( notes.empty() )
+	{
+		return;
+	}
+
+	const QColor color = QColorDialog::getColor( notes.front()->noteColor().isValid()
+			? notes.front()->noteColor() : m_noteColor, this,
+		tr( "Note color" ), QColorDialog::ShowAlphaChannel );
+	if( !color.isValid() )
+	{
+		return;
+	}
+
+	m_midiClip->addJournalCheckPoint();
+	for( Note* note : notes )
+	{
+		note->setNoteColor( color );
+	}
+	update();
+}
+
+
+
+
+void PianoRoll::clearNoteColors()
+{
+	if( !hasValidMidiClip() )
+	{
+		return;
+	}
+
+	NoteVector notes = getSelectedNotes();
+	if( notes.empty() )
+	{
+		notes = m_midiClip->notes();
+	}
+
+	m_midiClip->addJournalCheckPoint();
+	for( Note* note : notes )
+	{
+		note->clearNoteColor();
+	}
+	update();
+}
+
+
+
+
 void PianoRoll::selectAll()
 {
 	if( ! hasValidMidiClip() )
@@ -5166,12 +5303,8 @@ void PianoRoll::autoScroll( const TimePos & t )
 	{
 		m_leftRightScroll->setValue(std::max(t.getTicks() - w * TimePos::ticksPerBar() / m_ppb / 2, 0));
 	}
-	else if (m_scrollBack)
-	{
-		// Auto scrolling is disabled, but the view should still return to
-		// the position at which playing was started after stopping.
-		m_leftRightScroll->setValue(std::max(t.getTicks() - w * TimePos::ticksPerBar() / m_ppb / 2, static_cast<tick_t>(0)));
-	}
+	// Auto scrolling is disabled: deliberately keep the view where the user
+	// put it. Stopping playback must not jump the view to the playhead.
 	m_scrollBack = false;
 }
 
@@ -5722,6 +5855,26 @@ PianoRollWindow::PianoRollWindow() :
 	noteToolsButton->addAction(halveLenAction);
 	noteToolsButton->addAction(flipHorizAction);
 	noteToolsButton->addAction(flipVertAction);
+
+	// Note colouring: a mode selector plus per-note colour actions.
+	auto colorModeCombo = new QComboBox(notesActionsToolBar);
+	colorModeCombo->addItem(tr("Note color: Default"));
+	colorModeCombo->addItem(tr("Note color: Semitones"));
+	colorModeCombo->addItem(tr("Note color: Rainbow"));
+	colorModeCombo->setToolTip(tr("Colour notes by pitch class (semitones) or across the full pitch range (rainbow)"));
+	connect(colorModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+		m_editor, &PianoRoll::setNoteColorMode);
+	notesActionsToolBar->addWidget(colorModeCombo);
+
+	auto randomColorAction = new QAction(tr("Randomize note colors"), noteToolsButton);
+	connect(randomColorAction, &QAction::triggered, m_editor, &PianoRoll::randomizeNoteColors);
+	auto pickColorAction = new QAction(tr("Color notes..."), noteToolsButton);
+	connect(pickColorAction, &QAction::triggered, m_editor, &PianoRoll::colorSelectedNotes);
+	auto clearColorAction = new QAction(tr("Clear note colors"), noteToolsButton);
+	connect(clearColorAction, &QAction::triggered, m_editor, &PianoRoll::clearNoteColors);
+	noteToolsButton->addAction(randomColorAction);
+	noteToolsButton->addAction(pickColorAction);
+	noteToolsButton->addAction(clearColorAction);
 
 	notesActionsToolBar->addWidget(noteToolsButton);
 

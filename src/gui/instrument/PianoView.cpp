@@ -355,7 +355,7 @@ void PianoView::contextMenuEvent(QContextMenuEvent *me)
 
 	// check which control element is closest to the mouse and open the appropriate menu
 	QString title;
-	IntModel *noteModel = getNearestMarker(getKeyFromMouse(me->pos()), &title);
+	IntModel *noteModel = getNearestMarker(getKeyFromMouse(me->pos()), me->pos().x(), &title);
 
 	CaptionMenu contextMenu(title);
 	AutomatableModelView amv(noteModel, &contextMenu);
@@ -398,7 +398,7 @@ void PianoView::mousePressEvent(QMouseEvent *me)
 		else if (!m_piano->instrumentTrack()->keyRangeImport())
 		{
 			// upper section, select which marker (base / first / last note) will be moved
-			m_movedNoteModel = getNearestMarker(key_num);
+			m_movedNoteModel = getNearestMarker(key_num, pos.x());
 
 			if (me->modifiers() & Qt::ControlModifier)
 			{
@@ -658,27 +658,42 @@ int PianoView::getKeyHeight(int key_num) const
 }
 
 
-IntModel* PianoView::getNearestMarker(int key, QString* title)
+IntModel* PianoView::getNearestMarker(int key, int xPosition, QString* title)
 {
-	const int base = m_piano->instrumentTrack()->baseNote();
-	const int first = m_piano->instrumentTrack()->firstKey();
-	const int last = m_piano->instrumentTrack()->lastKey();
+	auto track = m_piano->instrumentTrack();
+	const int base = track->baseNote();
+	const int first = track->firstKey();
+	const int last = track->lastKey();
 
-	if (std::abs(key - base) < std::abs(key - first) && std::abs(key - base) < std::abs(key - last))
+	// Each marker is represented by the position where it is actually drawn:
+	// the base note fills its key, the first marker sits on the left edge of its
+	// key and the last marker on the right edge. Comparing those positions (when
+	// we have a mouse x) means the marker the user clicked is the one that moves.
+	struct Marker
 	{
-		if (title) {*title = tr("Base note");}
-		return m_piano->instrumentTrack()->baseNoteModel();
-	}
-	else if (std::abs(key - first) < std::abs(key - last))
+		IntModel* model;
+		int key;
+		int x;
+		QString name;
+	};
+	const std::array markers {
+		Marker{ track->baseNoteModel(), base, getKeyX(base) + getKeyWidth(base) / 2, tr("Base note") },
+		Marker{ track->firstKeyModel(), first, getKeyX(first) + 1, tr("First note") },
+		Marker{ track->lastKeyModel(), last, getKeyX(last) + getKeyWidth(last), tr("Last note") },
+	};
+
+	const Marker* best = &markers[0];
+	// Strictly smaller only: on a tie the earlier marker (base note) stays
+	// selected instead of the first/last handles stealing the click.
+	for (const auto& marker : markers)
 	{
-		if (title) {*title = tr("First note");}
-		return m_piano->instrumentTrack()->firstKeyModel();
+		const int distance = xPosition >= 0 ? std::abs(xPosition - marker.x) : std::abs(key - marker.key);
+		const int bestDistance = xPosition >= 0 ? std::abs(xPosition - best->x) : std::abs(key - best->key);
+		if (distance < bestDistance) { best = &marker; }
 	}
-	else
-	{
-		if (title) {*title = tr("Last note");}
-		return m_piano->instrumentTrack()->lastKeyModel();
-	}
+
+	if (title) { *title = best->name; }
+	return best->model;
 }
 
 

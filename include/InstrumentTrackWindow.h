@@ -156,6 +156,8 @@ private:
 	LcdSpinBox * m_maxPolyphonyNumber;
 	QLabel * m_maxPolyphonyLabel;
 	LcdFloatSpinBox* m_swingSpinBox;
+	LcdFloatSpinBox* m_velocitySensitivitySpinBox;
+	LcdFloatSpinBox* m_velocityRandomSpinBox;
 
 
 

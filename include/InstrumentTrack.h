@@ -244,6 +244,19 @@ public:
 		return &m_swingModel;
 	}
 
+	//! Velocity sensitivity: -100 = fully inverted, 0 = velocity ignored,
+	//! 100 = normal. Anything in between blends toward the neutral velocity.
+	FloatModel* velocitySensitivityModel()
+	{
+		return &m_velocitySensitivityModel;
+	}
+
+	//! Random velocity variation in percent, applied once per note.
+	FloatModel* velocityRandomModel()
+	{
+		return &m_velocityRandomModel;
+	}
+
 	IntModel * mixerChannelModel()
 	{
 		return &m_mixerChannelModel;
@@ -363,6 +376,8 @@ private:
 	FloatModel m_pitchModel;
 	IntModel m_pitchRangeModel;
 	FloatModel m_swingModel;
+	FloatModel m_velocitySensitivityModel;
+	FloatModel m_velocityRandomModel;
 	IntModel m_mixerChannelModel;
 	IntModel m_midiGroupModel;
 	IntModel m_maxPolyphonyModel;

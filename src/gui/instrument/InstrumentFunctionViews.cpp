@@ -104,6 +104,7 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	m_arpMissKnob(new Knob(KnobType::Bright26, tr("MISS"), this, Knob::LabelRendering::LegacyFixedFontSize)),
 	m_arpTimeKnob(new TempoSyncKnob(KnobType::Bright26, tr("TIME"), this, Knob::LabelRendering::LegacyFixedFontSize)),
 	m_arpGateKnob(new Knob(KnobType::Bright26, tr("GATE"), this, Knob::LabelRendering::LegacyFixedFontSize)),
+	m_arpHumanizeKnob(new Knob(KnobType::Bright26, tr("HUMAN"), this, Knob::LabelRendering::LegacyFixedFontSize)),
 	m_arpDirectionComboBox( new ComboBox() ),
 	m_arpModeComboBox( new ComboBox() )
 {
@@ -124,6 +125,7 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	m_arpMissKnob->setHintText( tr( "Miss rate:" ), tr( "%" ) );
 	m_arpTimeKnob->setHintText( tr( "Arpeggio time:" ), " " + tr( "ms" ) );
 	m_arpGateKnob->setHintText( tr( "Arpeggio gate:" ), tr( "%" ) );
+	m_arpHumanizeKnob->setHintText( tr( "Arpeggio humanize:" ), tr( "%" ) );
 
 	auto arpChordLabel = new QLabel(tr("Chord:"));
 	arpChordLabel->setFont(adjustedToPixelSize(arpChordLabel->font(), DEFAULT_FONT_SIZE));
@@ -147,6 +149,7 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	mainLayout->addWidget( m_arpSkipKnob, 3, 2, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpMissKnob, 3, 3, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpGateKnob, 6, 2, 2, 1, Qt::AlignHCenter );
+	mainLayout->addWidget( m_arpHumanizeKnob, 6, 4, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpTimeKnob, 6, 3, 2, 1, Qt::AlignHCenter );
 
 	mainLayout->setRowMinimumHeight( 2, 10 );
@@ -176,6 +179,7 @@ void InstrumentFunctionArpeggioView::modelChanged()
 	m_arpMissKnob->setModel( &m_a->m_arpMissModel );
 	m_arpTimeKnob->setModel( &m_a->m_arpTimeModel );
 	m_arpGateKnob->setModel( &m_a->m_arpGateModel );
+	m_arpHumanizeKnob->setModel( &m_a->m_arpHumanizeModel );
 	m_arpDirectionComboBox->setModel( &m_a->m_arpDirectionModel );
 	m_arpModeComboBox->setModel( &m_a->m_arpModeModel );
 }

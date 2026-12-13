@@ -80,6 +80,11 @@ public:
 	void setPanning( panning_t panning ) override;
 
 	int midiKey() const;
+
+	//! MIDI velocity after the track's velocity sensitivity (including the
+	//! inverted/off settings) and the per-note random variation.
+	int midiVelocity( int midiBaseVelocity ) const;
+
 	int midiChannel() const
 	{
 		return m_midiChannel;
@@ -315,6 +320,8 @@ private:
 
 	InstrumentTrack* m_instrumentTrack;		// needed for calling
 											// InstrumentTrack::playNote
+	//! Fixed random velocity factor of this note (1.0 when randomization is off).
+	float m_velocityRandomFactor = 1.0f;
 	f_cnt_t m_frames;						// total frames to play
 	f_cnt_t m_totalFramesPlayed;			// total frame-counter - used for
 											// figuring out whether a whole note

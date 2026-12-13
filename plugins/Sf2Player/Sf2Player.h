@@ -53,6 +53,7 @@ namespace gui
 class Knob;
 class PixmapButton;
 class Sf2InstrumentView;
+class Sf2ShapingDialog;
 class PatchesDialog;
 } // namespace gui
 
@@ -137,6 +138,17 @@ private:
 
 	FloatModel m_gain;
 
+	// SoundFont voice shaping. The envelope override replaces the envelope
+	// stored in the SoundFont for newly played voices; the filter is applied
+	// when its cutoff is above zero.
+	BoolModel m_envelopeOverride;
+	FloatModel m_attack;
+	FloatModel m_decay;
+	FloatModel m_sustain;
+	FloatModel m_release;
+	FloatModel m_filterCutoff;
+	FloatModel m_filterResonance;
+
 	BoolModel m_reverbOn;
 	FloatModel m_reverbRoomSize;
 	FloatModel m_reverbDamping;
@@ -159,6 +171,7 @@ private:
 	void renderFrames( f_cnt_t frames, SampleFrame* buf );
 
 	friend class gui::Sf2InstrumentView;
+	friend class gui::Sf2ShapingDialog;
 
 signals:
 	void fileLoading();
@@ -185,6 +198,7 @@ private:
 
 	PixmapButton * m_fileDialogButton;
 	PixmapButton * m_patchDialogButton;
+	PixmapButton * m_shapingDialogButton;
 
 	LcdSpinBox * m_bankNumLcd;
 	LcdSpinBox * m_patchNumLcd;
@@ -212,6 +226,7 @@ protected slots:
 	void invalidateFile();
 	void showFileDialog();
 	void showPatchDialog();
+	void showShapingDialog();
 	void updateFilename();
 	void updatePatchName();
 } ;

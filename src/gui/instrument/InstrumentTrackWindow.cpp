@@ -270,6 +270,29 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 	basicControlsLayout->addWidget(label, 1, 11);
 	basicControlsLayout->setAlignment(label, labelAlignment);
 
+	// Velocity shaping, directly under the swing control:
+	// sensitivity (-100..100, 0 = the piano-roll velocity has no effect,
+	// negative = inverted) and a random variation in percent.
+	m_velocitySensitivitySpinBox = new LcdFloatSpinBox(4, 0, tr("Velocity sensitivity (-100 = inverted, 0 = off)"), this);
+	m_velocitySensitivitySpinBox->setToolTip(tr("Velocity sensitivity: 100 = normal, 0 = the piano roll velocity is ignored, -100 = inverted. Values in between blend toward the neutral velocity."));
+	basicControlsLayout->addWidget(m_velocitySensitivitySpinBox, 2, 11);
+	basicControlsLayout->setAlignment(m_velocitySensitivitySpinBox, widgetAlignment);
+
+	label = new QLabel(tr("VEL"), this);
+	label->setStyleSheet(labelStyleSheet);
+	basicControlsLayout->addWidget(label, 3, 11);
+	basicControlsLayout->setAlignment(label, labelAlignment);
+
+	m_velocityRandomSpinBox = new LcdFloatSpinBox(3, 0, tr("Velocity randomization (%)"), this);
+	m_velocityRandomSpinBox->setToolTip(tr("Randomizes each note's velocity by +/- this percentage. 0 turns it off."));
+	basicControlsLayout->addWidget(m_velocityRandomSpinBox, 2, 10);
+	basicControlsLayout->setAlignment(m_velocityRandomSpinBox, widgetAlignment);
+
+	label = new QLabel(tr("VRND"), this);
+	label->setStyleSheet(labelStyleSheet);
+	basicControlsLayout->addWidget(label, 3, 10);
+	basicControlsLayout->setAlignment(label, labelAlignment);
+
 	generalSettingsLayout->addLayout(basicControlsLayout);
 
 	m_tabWidget = new TabWidget("", this, true, true);
@@ -391,6 +414,8 @@ void InstrumentTrackWindow::modelChanged()
 	m_midiGroupNumber->setModel(m_track->midiGroupModel());
 	m_maxPolyphonyNumber->setModel(m_track->maxPolyphonyModel());
 	m_swingSpinBox->setModel(m_track->swingModel());
+	m_velocitySensitivitySpinBox->setModel(m_track->velocitySensitivityModel());
+	m_velocityRandomSpinBox->setModel(m_track->velocityRandomModel());
 	m_pianoView->setModel(&m_track->m_piano);
 
 	if (m_track->instrument() && m_track->instrument()->isBendable())
