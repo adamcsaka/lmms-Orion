@@ -58,8 +58,10 @@ public:
 	static constexpr int s_textBoxWidth = 50;
 
 	static constexpr int s_topBarHeight = 50;
-	static constexpr int s_bottomBoxHeight = 97;
-	static constexpr int s_bottomBoxOffset = 65;
+	static constexpr int s_bottomBoxHeight = 110;
+	// Distance from the bottom edge to the control row. Kept larger than the
+	// control height so knobs and labels never reach the piano keys.
+	static constexpr int s_bottomBoxOffset = 80;
 	static constexpr int s_sampleBoxHeight = 14;
 	static constexpr int s_folderButtonWidth = 15;
 	static constexpr int s_leftBoxWidth = 400;

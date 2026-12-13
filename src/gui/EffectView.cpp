@@ -334,6 +334,32 @@ void EffectView::paintEvent( QPaintEvent * )
 	p.drawText( 6, 55, elidedText );
 	p.setPen( palette().text().color() );
 	p.drawText( 5, 54, elidedText );
+
+	// Stereo-side indicator: a small coloured arrow pointing to the side the
+	// effect is restricted to. Both sides draws nothing.
+	const int side = effect()->m_channelModeModel.value();
+	if( side != 0 )
+	{
+		const bool left = side == 1;
+		const QPointF center( width() - 14.0, 13.0 );
+		QPolygonF arrow;
+		if( left )
+		{
+			arrow << QPointF( center.x() + 6, center.y() - 6 )
+				<< QPointF( center.x() + 6, center.y() + 6 )
+				<< QPointF( center.x() - 6, center.y() );
+		}
+		else
+		{
+			arrow << QPointF( center.x() - 6, center.y() - 6 )
+				<< QPointF( center.x() - 6, center.y() + 6 )
+				<< QPointF( center.x() + 6, center.y() );
+		}
+		p.setRenderHint( QPainter::Antialiasing );
+		p.setPen( QPen( Qt::black, 1 ) );
+		p.setBrush( left ? QColor( 255, 60, 60 ) : QColor( 255, 70, 200 ) );
+		p.drawPolygon( arrow );
+	}
 }
 
 

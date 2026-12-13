@@ -31,6 +31,7 @@
 #include "ConfigManager.h"
 #include "Engine.h"
 #include "GuiApplication.h"
+#include "LmmsStyle.h"
 #include "MainWindow.h"
 #include "Song.h"
 
@@ -253,6 +254,20 @@ void ThemeManager::applyTheme(const ThemePreset& preset, bool markProject)
 	// Dynamic QSS application
 	QString dynamicQss = generateThemeQss(m_currentTheme);
 	qApp->setStyleSheet(m_baseStyleSheet + "\n" + dynamicQss);
+
+	// Keep the application palette in sync with the theme: the window/panel
+	// gray (instrument windows, controller rack, effect chain...) follows the
+	// Base Color, input fields follow the Input Fields Color. This makes those
+	// large gray areas editable from the theme color chooser too.
+	QPalette appPalette = qApp->palette();
+	appPalette.setColor(QPalette::Window, QColor(m_currentTheme.baseColor));
+	appPalette.setColor(QPalette::Button, QColor(m_currentTheme.baseColor));
+	if (!m_currentTheme.fieldColor.isEmpty())
+	{
+		appPalette.setColor(QPalette::Base, QColor(m_currentTheme.fieldColor));
+	}
+	qApp->setPalette(appPalette);
+	if (LmmsStyle::s_palette != nullptr) { *LmmsStyle::s_palette = appPalette; }
 
 	// Workspace background application
 	if (getGUI() && getGUI()->mainWindow())

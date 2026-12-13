@@ -57,7 +57,7 @@ SlicerTView::SlicerTView(SlicerT* instrument, QWidget* parent)
 	setAutoFillBackground(true);
 
 	setMaximumSize(QSize(10000, 10000));
-	setMinimumSize(QSize(516, 400));
+	setMinimumSize(QSize(516, 420));
 
 	m_wf = new SlicerTWaveform(248, 128, instrument, this);
 	m_wf->move(0, s_topBarHeight);

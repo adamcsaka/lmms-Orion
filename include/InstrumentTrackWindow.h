@@ -56,6 +56,7 @@ class LcdSpinBox;
 class LeftRightNav;
 class PianoView;
 class PluginView;
+class ScalablePluginView;
 class TabWidget;
 
 
@@ -164,6 +165,9 @@ private:
 	// tab-widget with all children
 	TabWidget * m_tabWidget;
 	PluginView * m_instrumentView;
+	//! Zoomable host for fixed-size instrument views (nullptr when the view is
+	//! resizable and shown directly).
+	ScalablePluginView* m_scalablePluginView = nullptr;
 	InstrumentSoundShapingView * m_ssView;
 	InstrumentFunctionNoteStackingView* m_noteStackingView;
 	InstrumentFunctionArpeggioView* m_arpeggioView;

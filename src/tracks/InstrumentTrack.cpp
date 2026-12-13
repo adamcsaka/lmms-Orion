@@ -1151,20 +1151,25 @@ MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 		return nullptr;
 	}
 
+	// Copy the whole instrument setup (instrument, effects, arp/stacking,
+	// sound shaping, volume/pan, ...). Preset mode skips the MIDI port, and the
+	// mixer routing / velocity mappings stay with the original track.
 	QDomDocument doc;
 	QDomElement settings = doc.createElement( "instrumenttrack" );
-	QDomElement instrumentElement = doc.createElement( "instrument" );
-	instrumentElement.setAttribute( "name", m_instrument->descriptor()->name );
-	m_instrument->saveState( doc, instrumentElement );
-	settings.appendChild( instrumentElement );
+	saveTrackSpecificSettings( doc, settings, true );
+	for( QDomElement child = settings.firstChildElement(); !child.isNull(); )
+	{
+		const QDomElement next = child.nextSiblingElement();
+		if( child.nodeName() == "velocitymappings" )
+		{
+			settings.removeChild( child );
+		}
+		child = next;
+	}
+	settings.removeAttribute( "mixch" );
+	settings.removeAttribute( "midigroup" );
 	newTrack->loadTrackSpecificSettings( settings );
 	newTrack->setName( name() + " ARP" );
-	newTrack->m_volumeModel.setValue( m_volumeModel.value() );
-	newTrack->m_panningModel.setValue( m_panningModel.value() );
-	newTrack->m_mixerChannelModel.setValue( m_mixerChannelModel.value() );
-	newTrack->m_baseNoteModel.setValue( m_baseNoteModel.value() );
-	newTrack->m_firstKeyModel.setValue( m_firstKeyModel.value() );
-	newTrack->m_lastKeyModel.setValue( m_lastKeyModel.value() );
 
 	auto* clip = dynamic_cast<MidiClip*>( newTrack->createClip( sourceClip->startPosition() ) );
 	if( clip == nullptr )
