@@ -122,8 +122,9 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 				1.f + fastRand( -randomPercent, randomPercent ) * 0.01f );
 		}
 
-		// Drive the user-configured velocity mappings of this track.
-		if( m_instrumentTrack->midiPort() )
+		// Drive the user-configured velocity mappings of this track once per
+		// played note (not again for arpeggio/chord children).
+		if( !hasParent() && m_instrumentTrack->midiPort() )
 		{
 			m_instrumentTrack->applyVelocityMappings(
 				midiVelocity( m_instrumentTrack->midiPort()->baseVelocity() ) );
