@@ -4895,8 +4895,10 @@ QColor PianoRoll::noteColorFor( const Note* note ) const
 	{
 		case 1: // Semitone palette: one user-assignable colour per pitch class
 			return m_semitoneColors[ note->key() % KeysPerOctave ];
-		case 2: // Full rainbow: every key gets its own hue, no 12-key repeat
-			return QColor::fromHsv( ( note->key() * 360 / NumKeys ) % 360, 220, 240 );
+		case 2: // Full rainbow: every key gets its own hue, no 12-key repeat;
+			// the whole spectrum can be rotated so the same pitch is not
+			// always the same colour.
+			return QColor::fromHsv( ( note->key() * 360 / NumKeys + m_rainbowHueOffset ) % 360, 220, 240 );
 		default:
 			return note->type() == Note::Type::Regular ? m_noteColor : m_stepNoteColor;
 	}
@@ -4907,8 +4909,31 @@ QColor PianoRoll::noteColorFor( const Note* note ) const
 
 void PianoRoll::setNoteColorMode( int mode )
 {
-	m_noteColorMode = std::clamp( mode, 0, 2 );
+	const int newMode = std::clamp( mode, 0, 2 );
+	if( newMode == 2 && m_noteColorMode != 2 )
+	{
+		// Entering rainbow mode: start at a fresh hue rotation.
+		randomizeRainbowOffset();
+	}
+	m_noteColorMode = newMode;
 	update();
+}
+
+
+
+
+void PianoRoll::randomizeRainbow()
+{
+	randomizeRainbowOffset();
+	update();
+}
+
+
+
+
+void PianoRoll::randomizeRainbowOffset()
+{
+	m_rainbowHueOffset = static_cast<int>( fastRand( 360.f ) );
 }
 
 
@@ -6008,10 +6033,13 @@ PianoRollWindow::PianoRollWindow() :
 	connect(clearColorAction, &QAction::triggered, m_editor, &PianoRoll::clearNoteColors);
 	auto semitoneColorAction = new QAction(tr("Semitone colors..."), noteToolsButton);
 	connect(semitoneColorAction, &QAction::triggered, m_editor, &PianoRoll::editSemitoneColors);
+	auto rainbowShiftAction = new QAction(tr("Shift rainbow colors"), noteToolsButton);
+	connect(rainbowShiftAction, &QAction::triggered, m_editor, &PianoRoll::randomizeRainbow);
 	noteToolsButton->addAction(randomColorAction);
 	noteToolsButton->addAction(pickColorAction);
 	noteToolsButton->addAction(clearColorAction);
 	noteToolsButton->addAction(semitoneColorAction);
+	noteToolsButton->addAction(rainbowShiftAction);
 
 	notesActionsToolBar->addWidget(noteToolsButton);
 

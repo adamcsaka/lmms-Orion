@@ -25,13 +25,18 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 
 #include "InstrumentFunctions.h"
 #include "InstrumentFunctionViews.h"
 #include "ComboBox.h"
 #include "GroupBox.h"
 #include "FontHelper.h"
+#include "GuiApplication.h"
+#include "InstrumentTrack.h"
 #include "Knob.h"
+#include "MidiClip.h"
+#include "PianoRoll.h"
 #include "TempoSyncKnob.h"
 
 
@@ -105,6 +110,7 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	m_arpTimeKnob(new TempoSyncKnob(KnobType::Bright26, tr("TIME"), this, Knob::LabelRendering::LegacyFixedFontSize)),
 	m_arpGateKnob(new Knob(KnobType::Bright26, tr("GATE"), this, Knob::LabelRendering::LegacyFixedFontSize)),
 	m_arpHumanizeKnob(new Knob(KnobType::Bright26, tr("HUMAN"), this, Knob::LabelRendering::LegacyFixedFontSize)),
+	m_arpVelocityRandomKnob(new Knob(KnobType::Bright26, tr("VELO"), this, Knob::LabelRendering::LegacyFixedFontSize)),
 	m_arpDirectionComboBox( new ComboBox() ),
 	m_arpModeComboBox( new ComboBox() )
 {
@@ -126,6 +132,7 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	m_arpTimeKnob->setHintText( tr( "Arpeggio time:" ), " " + tr( "ms" ) );
 	m_arpGateKnob->setHintText( tr( "Arpeggio gate:" ), tr( "%" ) );
 	m_arpHumanizeKnob->setHintText( tr( "Arpeggio humanize:" ), tr( "%" ) );
+	m_arpVelocityRandomKnob->setHintText( tr( "Arpeggio velocity randomization:" ), tr( "%" ) );
 
 	auto arpChordLabel = new QLabel(tr("Chord:"));
 	arpChordLabel->setFont(adjustedToPixelSize(arpChordLabel->font(), DEFAULT_FONT_SIZE));
@@ -148,12 +155,30 @@ InstrumentFunctionArpeggioView::InstrumentFunctionArpeggioView( InstrumentFuncti
 	mainLayout->addWidget( m_arpCycleKnob, 0, 3, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpSkipKnob, 3, 2, 2, 1, Qt::AlignHCenter );
 	mainLayout->addWidget( m_arpMissKnob, 3, 3, 2, 1, Qt::AlignHCenter );
+	// HUMAN sits directly next to GATE, VELO next to TIME on the row below.
 	mainLayout->addWidget( m_arpGateKnob, 6, 2, 2, 1, Qt::AlignHCenter );
-	mainLayout->addWidget( m_arpHumanizeKnob, 6, 4, 2, 1, Qt::AlignHCenter );
-	mainLayout->addWidget( m_arpTimeKnob, 6, 3, 2, 1, Qt::AlignHCenter );
+	mainLayout->addWidget( m_arpHumanizeKnob, 6, 3, 2, 1, Qt::AlignHCenter );
+	mainLayout->addWidget( m_arpTimeKnob, 9, 2, 2, 1, Qt::AlignHCenter );
+	mainLayout->addWidget( m_arpVelocityRandomKnob, 9, 3, 2, 1, Qt::AlignHCenter );
 
 	mainLayout->setRowMinimumHeight( 2, 10 );
 	mainLayout->setRowMinimumHeight( 5, 10 );
+	mainLayout->setRowMinimumHeight( 8, 10 );
+
+	// Render the current arpeggio settings over the open MIDI clip into a new
+	// instrument track, so the result can be edited as ordinary notes.
+	auto* bakeButton = new QPushButton( tr( "Bake arpeggio to new track" ), this );
+	bakeButton->setToolTip( tr( "Applies the arpeggio settings to the notes of the current MIDI clip and puts the result on a new track with the same instrument" ) );
+	connect( bakeButton, &QPushButton::clicked, this, [this] {
+		auto* track = dynamic_cast<InstrumentTrack*>( m_a->parentModel() );
+		auto* pianoRoll = getGUI()->pianoRoll();
+		if( track == nullptr || pianoRoll == nullptr ) { return; }
+		if( const MidiClip* clip = pianoRoll->currentMidiClip() )
+		{
+			track->bakeArpeggio( clip );
+		}
+	} );
+	mainLayout->addWidget( bakeButton, 12, 0, 1, 4 );
 }
 
 
@@ -180,6 +205,7 @@ void InstrumentFunctionArpeggioView::modelChanged()
 	m_arpTimeKnob->setModel( &m_a->m_arpTimeModel );
 	m_arpGateKnob->setModel( &m_a->m_arpGateModel );
 	m_arpHumanizeKnob->setModel( &m_a->m_arpHumanizeModel );
+	m_arpVelocityRandomKnob->setModel( &m_a->m_arpVelocityRandomModel );
 	m_arpDirectionComboBox->setModel( &m_a->m_arpDirectionModel );
 	m_arpModeComboBox->setModel( &m_a->m_arpModeModel );
 }

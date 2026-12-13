@@ -85,6 +85,13 @@ public:
 	//! inverted/off settings) and the per-note random variation.
 	int midiVelocity( int midiBaseVelocity ) const;
 
+	//! Note volume after velocity sensitivity and randomization. Internal
+	//! instruments use this for their gain, so the shaping is audible for
+	//! every instrument, not only for MIDI output.
+	float velocityScaledVolume() const;
+	//! Same shaping applied to an arbitrary raw note volume.
+	float velocityScaledVolume( float rawVolume ) const;
+
 	int midiChannel() const
 	{
 		return m_midiChannel;

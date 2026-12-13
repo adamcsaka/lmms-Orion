@@ -364,7 +364,9 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 	m_pianoView->setMaximumHeight(PIANO_HEIGHT);
 
 	// setup sizes and policies
-	generalSettingsWidget->setMaximumHeight(90);
+	// Tall enough for the second control row (velocity sensitivity, random and
+	// the velocity mapping button); a smaller cap clipped the spin boxes.
+	generalSettingsWidget->setMaximumHeight(132);
 	generalSettingsWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 	m_tabWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 

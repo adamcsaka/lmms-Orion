@@ -50,6 +50,7 @@ namespace lmms
 
 class Instrument;
 class DataFile;
+class MidiClip;
 
 namespace gui
 {
@@ -331,6 +332,11 @@ public:
 
 	//! Applies every enabled velocity mapping for the given MIDI velocity.
 	void applyVelocityMappings( int velocity );
+
+	//! Renders the current arpeggio settings over \a sourceClip's notes into a
+	//! new MIDI clip on a new instrument track (same instrument). Returns the
+	//! new clip, or nullptr when there is nothing to do.
+	MidiClip* bakeArpeggio( const MidiClip* sourceClip );
 
 signals:
 	void instrumentChanged();

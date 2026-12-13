@@ -220,6 +220,8 @@ private:
 	FloatModel m_arpGateModel;
 	//! Random timing/length variation of the arpeggiated notes, in percent.
 	FloatModel m_arpHumanizeModel;
+	//! Random velocity variation of the arpeggiated notes, in percent.
+	FloatModel m_arpVelocityRandomModel;
 	ComboBoxModel m_arpDirectionModel;
 	ComboBoxModel m_arpModeModel;
 

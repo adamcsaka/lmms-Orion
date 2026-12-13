@@ -222,24 +222,42 @@ int NotePlayHandle::midiKey() const
 
 
 
-int NotePlayHandle::midiVelocity( int midiBaseVelocity ) const
+float NotePlayHandle::velocityScaledVolume( float rawVolume ) const
 {
-	int velocity = Note::midiVelocity( midiBaseVelocity );
+	float volume = rawVolume;
 
 	if( m_instrumentTrack )
 	{
-		// Sensitivity blends the note velocity toward the neutral (base)
-		// velocity: 0 ignores the piano-roll velocity, negative inverts it.
+		// Sensitivity blends the note volume toward the neutral (default)
+		// volume: 0 ignores the piano-roll velocity, negative inverts it.
 		const float sensitivity = m_instrumentTrack->m_velocitySensitivityModel.value() * 0.01f;
 		if( sensitivity != 0.f )
 		{
-			const float neutral = static_cast<float>( midiBaseVelocity );
-			velocity = static_cast<int>( std::lround(
-				neutral + ( velocity - neutral ) * sensitivity ) );
+			const float neutral = static_cast<float>( DefaultVolume );
+			volume = neutral + ( volume - neutral ) * sensitivity;
 		}
 	}
 
-	velocity = static_cast<int>( std::lround( velocity * m_velocityRandomFactor ) );
+	volume *= m_velocityRandomFactor;
+
+	return std::clamp( volume, static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) );
+}
+
+
+
+
+float NotePlayHandle::velocityScaledVolume() const
+{
+	return velocityScaledVolume( static_cast<float>( getVolume() ) );
+}
+
+
+
+
+int NotePlayHandle::midiVelocity( int midiBaseVelocity ) const
+{
+	const int velocity = static_cast<int>( std::lround(
+		velocityScaledVolume() * midiBaseVelocity / static_cast<float>( DefaultVolume ) ) );
 
 	return std::clamp( velocity, 0, MidiMaxVelocity );
 }

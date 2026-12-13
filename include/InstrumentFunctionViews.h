@@ -90,6 +90,7 @@ private:
 	TempoSyncKnob * m_arpTimeKnob;
 	Knob * m_arpGateKnob;
 	Knob * m_arpHumanizeKnob;
+	Knob * m_arpVelocityRandomKnob;
 
 	ComboBox * m_arpDirectionComboBox;
 	ComboBox * m_arpModeComboBox;

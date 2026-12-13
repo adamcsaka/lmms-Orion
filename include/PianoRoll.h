@@ -273,6 +273,8 @@ protected slots:
 	void clearNoteColors();
 	//! Opens the editor for the 12 semitone colours used by the semitone mode.
 	void editSemitoneColors();
+	//! Shifts the rainbow hue distribution to a new random position.
+	void randomizeRainbow();
 
 	void changeSnapMode();
 	void syncQuantizeFromSharedSettings();
@@ -568,6 +570,9 @@ private:
 	QColor m_selectedNoteColor;
 	//! Colour mode: 0 = default, 1 = semitone palette, 2 = full rainbow.
 	int m_noteColorMode = 0;
+	//! Hue rotation of the rainbow mode, re-randomized on every activation.
+	int m_rainbowHueOffset = 0;
+	void randomizeRainbowOffset();
 	//! User-editable colour of each pitch class (semitone mode).
 	std::array<QColor, KeysPerOctave> m_semitoneColors;
 	void loadSemitoneColors();

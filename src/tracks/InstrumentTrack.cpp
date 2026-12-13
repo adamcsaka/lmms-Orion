@@ -41,6 +41,7 @@
 #include "MidiClient.h"
 #include "MidiClip.h"
 #include "MixHelpers.h"
+#include "lmms_math.h"
 #include "PatternStore.h"
 #include "PatternTrack.h"
 #include "PianoRoll.h"
@@ -304,8 +305,10 @@ void InstrumentTrack::processAudioBuffer( SampleFrame* buf, const f_cnt_t frames
 		// Ramp the gain from the value at the start of the buffer to the new
 		// one, so a per-note automation curve does not step at buffer
 		// boundaries (which is audible as crackle on fast curves).
-		const float endVol = ( (float) n->getVolume() * DefaultVolumeRatio );
-		const float startVol = ( (float) n->previousVolume() * DefaultVolumeRatio );
+		// Velocity sensitivity and randomization shape the gain of internal
+		// instruments too, not just the MIDI velocity.
+		const float endVol = n->velocityScaledVolume() * DefaultVolumeRatio;
+		const float startVol = n->velocityScaledVolume( n->previousVolume() ) * DefaultVolumeRatio;
 		const panning_t pan = std::clamp(n->getPanning(), PanningLeft, PanningRight);
 		const StereoVolumeVector panVol = panningToVolumeVector( pan, 1.0f );
 		const f_cnt_t framesToPlay = frames - offset;
@@ -1097,6 +1100,174 @@ void InstrumentTrack::applyVelocityMappings( int velocity )
 		const float t = mapping.invert ? 1.0f - normalized : normalized;
 		model->setValue( mapping.minValue + ( mapping.maxValue - mapping.minValue ) * t );
 	}
+}
+
+
+
+
+MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
+{
+	if( sourceClip == nullptr || m_instrument == nullptr
+		|| !m_arpeggio.m_arpEnabledModel.value() )
+	{
+		return nullptr;
+	}
+
+	const auto& chordTable = InstrumentFunctionNoteStacking::ChordTable::getInstance();
+	const int selectedArp = m_arpeggio.m_arpModel.value();
+	if( selectedArp < 0 || selectedArp >= static_cast<int>( chordTable.chords().size() ) )
+	{
+		return nullptr;
+	}
+	const auto& chord = chordTable.chords()[selectedArp];
+	const int chordSize = chord.size();
+	if( chordSize <= 0 )
+	{
+		return nullptr;
+	}
+
+	const int repeats = std::max( 1, static_cast<int>( m_arpeggio.m_arpRepeatsModel.value() ) );
+	const int range = std::max( 1, static_cast<int>( m_arpeggio.m_arpRangeModel.value() ) );
+	const int sequenceLength = std::max( 1, chordSize * range * repeats );
+	const int cycleRange = std::max( 1, sequenceLength / repeats );
+	const int cycleSteps = std::max( 0, static_cast<int>( m_arpeggio.m_arpCycleModel.value() ) );
+	const float skipRate = m_arpeggio.m_arpSkipModel.value();
+	const float missRate = m_arpeggio.m_arpMissModel.value();
+	const int humanize = std::clamp( static_cast<int>( m_arpeggio.m_arpHumanizeModel.value() ), 0, 100 );
+	const int velocityRandom = std::clamp( static_cast<int>( m_arpeggio.m_arpVelocityRandomModel.value() ), 0, 100 );
+
+	const bpm_t bpm = Engine::getSong()->getTempo();
+	const tick_t stepTicks = std::max<tick_t>( 1,
+		static_cast<tick_t>( m_arpeggio.m_arpTimeModel.value() * bpm / 1250.0 ) );
+	const tick_t gateTicks = std::max<tick_t>( 1,
+		static_cast<tick_t>( m_arpeggio.m_arpGateModel.value() * stepTicks / 100.0 ) );
+	const int humanizeTicks = humanize * stepTicks / 400;
+
+	// New instrument track with a copy of this track's instrument.
+	auto* newTrack = dynamic_cast<InstrumentTrack*>(
+		Track::create( Track::Type::Instrument, trackContainer() ) );
+	if( newTrack == nullptr )
+	{
+		return nullptr;
+	}
+
+	QDomDocument doc;
+	QDomElement settings = doc.createElement( "instrumenttrack" );
+	QDomElement instrumentElement = doc.createElement( "instrument" );
+	instrumentElement.setAttribute( "name", m_instrument->descriptor()->name );
+	m_instrument->saveState( doc, instrumentElement );
+	settings.appendChild( instrumentElement );
+	newTrack->loadTrackSpecificSettings( settings );
+	newTrack->setName( name() + " ARP" );
+	newTrack->m_volumeModel.setValue( m_volumeModel.value() );
+	newTrack->m_panningModel.setValue( m_panningModel.value() );
+	newTrack->m_mixerChannelModel.setValue( m_mixerChannelModel.value() );
+	newTrack->m_baseNoteModel.setValue( m_baseNoteModel.value() );
+	newTrack->m_firstKeyModel.setValue( m_firstKeyModel.value() );
+	newTrack->m_lastKeyModel.setValue( m_lastKeyModel.value() );
+
+	auto* clip = dynamic_cast<MidiClip*>( newTrack->createClip( sourceClip->startPosition() ) );
+	if( clip == nullptr )
+	{
+		return nullptr;
+	}
+	clip->changeLength( sourceClip->length() );
+
+	const auto direction = static_cast<InstrumentFunctionArpeggio::ArpDirection>(
+		m_arpeggio.m_arpDirectionModel.value() );
+
+	for( const Note* sourceNote : sourceClip->notes() )
+	{
+		if( sourceNote == nullptr )
+		{
+			continue;
+		}
+
+		const int noteStart = sourceNote->pos();
+		const int noteEnd = noteStart + std::max( 1, static_cast<int>( sourceNote->length() ) );
+		int step = 0;
+
+		for( int stepStart = noteStart; stepStart < noteEnd; stepStart += stepTicks, ++step )
+		{
+			if( skipRate > 0.f && fastRandInc( 100.f ) <= skipRate )
+			{
+				continue;
+			}
+
+			auto dir = direction;
+			if( missRate > 0.f && fastRandInc( 100.f ) <= missRate )
+			{
+				dir = InstrumentFunctionArpeggio::ArpDirection::Random;
+			}
+
+			int index = 0;
+			if( dir == InstrumentFunctionArpeggio::ArpDirection::Up
+				|| dir == InstrumentFunctionArpeggio::ArpDirection::Down )
+			{
+				index = step % sequenceLength;
+			}
+			else if( dir == InstrumentFunctionArpeggio::ArpDirection::UpAndDown
+				|| dir == InstrumentFunctionArpeggio::ArpDirection::DownAndUp )
+			{
+				int cycleLength = sequenceLength * 2 - 2 * repeats;
+				if( cycleLength <= 0 ) { cycleLength = sequenceLength; }
+				index = step % cycleLength;
+				if( index >= sequenceLength )
+				{
+					const int downDiv = std::max( 1, sequenceLength - 1 );
+					index = sequenceLength - ( index % downDiv ) - repeats;
+				}
+			}
+			else
+			{
+				index = fastRand( sequenceLength );
+			}
+
+			index = std::abs( index ) / repeats;
+			if( cycleSteps > 0 && dir != InstrumentFunctionArpeggio::ArpDirection::Random )
+			{
+				index *= cycleSteps + 1;
+				index %= cycleRange;
+			}
+			if( dir == InstrumentFunctionArpeggio::ArpDirection::Down
+				|| dir == InstrumentFunctionArpeggio::ArpDirection::DownAndUp )
+			{
+				index = std::max( 0, cycleRange - index - 1 );
+			}
+
+			const int chordIndex = std::clamp( std::abs( index ) % chordSize, 0, chordSize - 1 );
+			const int subKey = sourceNote->key()
+				+ ( index / chordSize ) * KeysPerOctave
+				+ chord[chordIndex];
+			if( subKey < 0 || subKey >= NumKeys )
+			{
+				continue;
+			}
+
+			int start = stepStart;
+			int length = gateTicks;
+			if( humanizeTicks > 0 )
+			{
+				start += fastRandInc( -humanizeTicks, humanizeTicks );
+				length += fastRandInc( -humanizeTicks, humanizeTicks );
+			}
+			start = std::clamp( start, noteStart, noteEnd - 1 );
+			length = std::clamp( length, 1, noteEnd - start );
+
+			volume_t volume = sourceNote->getVolume();
+			if( velocityRandom > 0 )
+			{
+				const float factor = 1.f + fastRand( -velocityRandom, velocityRandom ) * 0.01f;
+				volume = static_cast<volume_t>( std::clamp( volume * factor,
+					static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) ) );
+			}
+
+			clip->addNote( Note( TimePos( length ), TimePos( start ), subKey,
+				volume, sourceNote->getPanning() ), false );
+		}
+	}
+
+	return clip;
 }
 
 

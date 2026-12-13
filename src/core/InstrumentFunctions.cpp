@@ -317,6 +317,7 @@ InstrumentFunctionArpeggio::InstrumentFunctionArpeggio( Model * _parent ) :
 	m_arpTimeModel( 200.0f, 25.0f, 2000.0f, 0.1f, 2000, this, tr( "Arpeggio time" ) ),
 	m_arpGateModel( 100.0f, 1.0f, 200.0f, 0.1f, this, tr( "Arpeggio gate" ) ),
 	m_arpHumanizeModel( 0.0f, 0.0f, 100.0f, 1.0f, this, tr( "Arpeggio humanize" ) ),
+	m_arpVelocityRandomModel( 0.0f, 0.0f, 100.0f, 1.0f, this, tr( "Arpeggio velocity randomization" ) ),
 	m_arpDirectionModel( this, tr( "Arpeggio direction" ) ),
 	m_arpModeModel( this, tr( "Arpeggio mode" ) )
 {
@@ -542,6 +543,18 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 		// by +/- humanizeFrames and the gate length wobbles by the same amount.
 		f_cnt_t noteStart = frames_processed;
 		f_cnt_t noteLength = gated_frames;
+
+		// Randomize the velocity (volume) of this arp hit independently of the
+		// note's own velocity.
+		volume_t arpVolume = _n->getVolume();
+		const float velocityRandom = m_arpVelocityRandomModel.value();
+		if( velocityRandom > 0.f )
+		{
+			const float factor = 1.f + fastRand( -velocityRandom, velocityRandom ) * 0.01f;
+			arpVolume = static_cast<volume_t>( std::clamp( arpVolume * factor,
+				static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) ) );
+		}
+
 		if( humanizeFrames > 0 )
 		{
 			const int humanizeRange = static_cast<int>( humanizeFrames );
@@ -559,7 +572,7 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 				NotePlayHandleManager::acquire( _n->instrumentTrack(),
 							noteStart,
 							noteLength,
-							Note( TimePos( 0 ), TimePos( 0 ), sub_note_key, _n->getVolume(),
+							Note( TimePos( 0 ), TimePos( 0 ), sub_note_key, arpVolume,
 									_n->getPanning(), _n->detuning(), _n->volumeAutomation() ),
 							_n, -1, NotePlayHandle::Origin::Arpeggio )
 				);
@@ -585,6 +598,7 @@ void InstrumentFunctionArpeggio::saveSettings( QDomDocument & _doc, QDomElement 
 	m_arpTimeModel.saveSettings( _doc, _this, "arptime" );
 	m_arpGateModel.saveSettings( _doc, _this, "arpgate" );
 	m_arpHumanizeModel.saveSettings( _doc, _this, "arphumanize" );
+	m_arpVelocityRandomModel.saveSettings( _doc, _this, "arpvelrand" );
 	m_arpDirectionModel.saveSettings( _doc, _this, "arpdir" );
 	m_arpModeModel.saveSettings( _doc, _this, "arpmode" );
 }
@@ -604,6 +618,7 @@ void InstrumentFunctionArpeggio::loadSettings( const QDomElement & _this )
 	m_arpTimeModel.loadSettings( _this, "arptime" );
 	m_arpGateModel.loadSettings( _this, "arpgate" );
 	m_arpHumanizeModel.loadSettings( _this, "arphumanize" );
+	m_arpVelocityRandomModel.loadSettings( _this, "arpvelrand" );
 	m_arpDirectionModel.loadSettings( _this, "arpdir" );
 	m_arpModeModel.loadSettings( _this, "arpmode" );
 }
