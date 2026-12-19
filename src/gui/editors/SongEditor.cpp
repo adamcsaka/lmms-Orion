@@ -152,6 +152,24 @@ SongEditor::SongEditor( Song * song ) :
 	// snap changes are handled in zoomingChanged() and toggleProportionalSnap()
 	connect(m_snappingModel, &ComboBoxModel::dataChanged,
 		[this]() { m_timeLine->setSnapSize(getSnapSize()); });
+	m_timeLine->setSnapSize(getSnapSize());
+
+	// Magnetic loop snapping to clip start/end edges (exact tick positions).
+	m_timeLine->setSnapPointsProvider([this]() {
+		QVector<tick_t> points;
+		if (m_song == nullptr) { return points; }
+		for (auto* track : m_song->tracks())
+		{
+			if (track == nullptr) { continue; }
+			for (const auto& clip : track->getClips())
+			{
+				if (!clip) { continue; }
+				points.append(std::max<tick_t>(0, clip->startPosition().getTicks()));
+				points.append(std::max<tick_t>(0, clip->endPosition().getTicks()));
+			}
+		}
+		return points;
+	});
 
 
 	// add some essential widgets to global tool-bar

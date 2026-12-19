@@ -130,7 +130,12 @@ bool Effect::processAudioBuffer(AudioBuffer& inOut)
 	if( m_channelModeModel.value() != 0 )
 	{
 		keptChannel = m_channelModeModel.value() == 1 ? 1 : 0;
-		m_channelScratch.resize( frames );
+		// Keep capacity between periods so the audio thread never allocates
+		// in steady state (the scratch size only depends on the period size).
+		if( m_channelScratch.size() < static_cast<std::size_t>(frames) )
+		{
+			m_channelScratch.resize( frames );
+		}
 		for( f_cnt_t f = 0; f < frames; ++f )
 		{
 			m_channelScratch[f] = interleaved[f][keptChannel];

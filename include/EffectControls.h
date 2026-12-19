@@ -25,6 +25,8 @@
 #ifndef LMMS_EFFECT_CONTROLS_H
 #define LMMS_EFFECT_CONTROLS_H
 
+#include <atomic>
+
 #include "Model.h"
 #include "JournallingObject.h"
 #include "Effect.h"
@@ -59,12 +61,12 @@ public:
 
 	void setViewVisible( bool _visible )
 	{
-		m_viewVisible = _visible;
+		m_viewVisible.store(_visible, std::memory_order_relaxed);
 	}
 
 	bool isViewVisible() const
 	{
-		return m_viewVisible;
+		return m_viewVisible.load(std::memory_order_relaxed);
 	}
 
 	Effect * effect()
@@ -75,7 +77,7 @@ public:
 
 private:
 	Effect * m_effect;
-	bool m_viewVisible;
+	std::atomic<bool> m_viewVisible;
 
 } ;
 

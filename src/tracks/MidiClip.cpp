@@ -220,7 +220,8 @@ TimePos MidiClip::beatClipLength() const
 	tick_t stepTicks = 0;
 	if (m_fractionalSteps > 0.0f)
 	{
-		stepTicks = static_cast<tick_t>(std::round(m_fractionalSteps * static_cast<float>(TimePos::ticksPerBar()) / TimePos::stepsPerBar()));
+		stepTicks = static_cast<tick_t>(std::llround(
+			static_cast<double>(m_fractionalSteps) * TimePos::ticksPerBar() / TimePos::stepsPerBar()));
 	}
 	else if (m_steps > 0)
 	{
@@ -764,6 +765,12 @@ void MidiClip::setSteps( int newSteps )
 	}
 	m_steps = newSteps;
 	updateLength();
+	if (!getAutoResize() && m_instrumentTrack != nullptr
+		&& m_instrumentTrack->trackContainer() != nullptr)
+	{
+		// Explicit step count also resizes a manually resized clip.
+		changeLength(beatClipLength());
+	}
 	emit dataChanged();
 }
 
@@ -782,6 +789,12 @@ void MidiClip::setFractionalSteps( float steps )
 	}
 	m_steps = intSteps;
 	updateLength();
+	if (!getAutoResize() && m_instrumentTrack != nullptr
+		&& m_instrumentTrack->trackContainer() != nullptr)
+	{
+		// Explicit step count also resizes a manually resized clip.
+		changeLength(beatClipLength());
+	}
 	emit dataChanged();
 }
 

@@ -300,7 +300,7 @@ private:
 	bool m_mouseDownLeft;
 	bool m_mouseDownRight; //true if right click is being held down
 
-	TimeLineWidget * m_timeLine;
+	TimeLineWidget * m_timeLine = nullptr;
 
 
 	void drawCross(QPainter & p );

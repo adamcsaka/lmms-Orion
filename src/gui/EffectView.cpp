@@ -23,7 +23,6 @@
  *
  */
 
-#include <QGraphicsOpacityEffect>
 #include <QLayout>
 #include <QMouseEvent>
 #include <QKeyEvent>
@@ -103,9 +102,11 @@ EffectView::EffectView( Effect * _model, QWidget * _parent ) :
 		}
 	}
 
-	m_opacityEffect = new QGraphicsOpacityEffect(this);
-	m_opacityEffect->setOpacity(1);
-	setGraphicsEffect(m_opacityEffect);
+	// Note: a QGraphicsOpacityEffect used to be installed permanently on every
+	// effect view. Qt renders a widget with a graphics effect through an
+	// offscreen pixmap and repaints/composites it on every update, which made
+	// racks with several effects noticeably sluggish. Drag feedback is now
+	// drawn without a per-widget graphics effect.
 
 	//move above vst effect view creation
 	//setModel( _model );
@@ -286,7 +287,6 @@ void EffectView::mousePressEvent(QMouseEvent* event)
 	if (event->button() == Qt::LeftButton)
 	{
 		m_dragging = true;
-		m_opacityEffect->setOpacity(0.3);
 		QCursor c(Qt::SizeVerCursor);
 		QApplication::setOverrideCursor(c);
 		update();
@@ -298,7 +298,6 @@ void EffectView::mouseReleaseEvent(QMouseEvent* event)
 	if (event->button() == Qt::LeftButton)
 	{
 		m_dragging = false;
-		m_opacityEffect->setOpacity(1);
 		QApplication::restoreOverrideCursor();
 		update();
 	}
@@ -360,6 +359,13 @@ void EffectView::paintEvent( QPaintEvent * )
 		p.setBrush( left ? QColor( 255, 60, 60 ) : QColor( 255, 70, 200 ) );
 		p.drawPolygon( arrow );
 	}
+
+	// Lightweight drag feedback (replaces the old always-on
+	// QGraphicsOpacityEffect which forced offscreen compositing).
+	if (m_dragging)
+	{
+		p.fillRect(rect(), QColor(0, 0, 0, 70));
+	}
 }
 
 
@@ -376,7 +382,11 @@ void EffectView::corruptStateUpdate()
 {
 	if (dynamic_cast<DummyEffect*>(effect())) { return; }
 
-	if (effect()->isCorrupted())
+	const int corrupted = effect()->isCorrupted() ? 1 : 0;
+	if (corrupted == m_lastCorruptState) { return; }
+	m_lastCorruptState = corrupted;
+
+	if (corrupted)
 	{
 		m_bypass->setLedColor(LedCheckBox::LedColor::Red);
 		m_bypass->setToolTip(tr("Corrupted audio detected: muting affected channels"));

@@ -39,4 +39,16 @@ EffectControlDialog::EffectControlDialog(EffectControls* controls)
 	setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 }
 
+void EffectControlDialog::showEvent(QShowEvent* event)
+{
+	QWidget::showEvent(event);
+	if (m_effectControls != nullptr) { m_effectControls->setViewVisible(true); }
+}
+
+void EffectControlDialog::hideEvent(QHideEvent* event)
+{
+	QWidget::hideEvent(event);
+	if (m_effectControls != nullptr) { m_effectControls->setViewVisible(false); }
+}
+
 } // namespace lmms::gui

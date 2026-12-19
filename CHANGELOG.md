@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.5] - 2026-12-19
+
+> Performance and precision milestone: the native EQ stays responsive with several EQ instances open, step counts and loop markers reach exact note/clip edges even below one step, and the exit-time crash in `SubWindow` is fixed.
+
+### Fixed
+- **Exit crash (`SubWindow::isDetached()`):** on shutdown `MainWindow::~MainWindow()` destroys the editor widgets before `Engine::destroy()` resets the theme, leaving the `QMdiSubWindow` alive with a null `widget()` while a stylesheet change delivers events to it. `isDetached()`, `setVisible()`, `showEvent()`, `detach()` and `attach()` now handle a null `widget()` instead of dereferencing it (the minidump showed an access violation at offset `0x20` in `SubWindow::isDetached()` called from `changeEvent`/`setVisible` during `ThemeManager::applyTheme`).
+- **Stuttering native EQ with multiple effects:** removed the permanently installed `QGraphicsOpacityEffect` from every `EffectView` (Qt rendered each effect view through an offscreen pixmap on every repaint; drag feedback is now a lightweight overlay). `EqHandle::paint` no longer emits `positionChanged()` on every repaint (only actual item movement emits it), `EqParameterWidget::updateHandle()`/`updateModels()` only update the changed band instead of all eight handles, `EqCurve` computes its sum in a flat array with the band-type switch hoisted out of the pixel loop, and `EqSpectrumView` skips hidden views, disables the audio-thread FFT analyser when hidden, and runs at 30 Hz instead of 60 Hz while playing. `EffectView::corruptStateUpdate()` also skips redundant LED/tooltip updates.
+- **L/R side mode audio allocations:** `Effect::processAudioBuffer` reuses the side-scratch buffer capacity instead of resizing it every period; `EffectControls::m_viewVisible` is now atomic because the audio thread reads it.
+- **Steps below one step/bar did not resize automation or manually resized clips:** the Piano Roll and Automation Editor Steps spin boxes and the clip context-menu "Set track step count..." dialogs now accept values from `0.001` to `1024` with 6 decimals, and the change threshold is `1e-6`. `AutomationClip::setFractionalSteps`/`setSteps` and `MidiClip::setFractionalSteps`/`setSteps` now resize the clip even when auto-resize was disabled by a manual resize (automation clips exactly as requested, MIDI clips to the exact note/step bound), and lengths are rounded to the nearest tick instead of truncated.
+- **Loop markers snapped to whole bars in the Piano Roll, Automation Editor and Pattern Editor:** those timelines never received a snap size and stayed on the 1-bar default. They now follow the editor quantization (Pattern Editor: 1/16 bar), and loop markers snap magnetically to exact note starts/ends, automation node ticks and clip start/end edges (within 8 px) in every editor including the Song Editor. Holding Ctrl still disables snapping and places loop points at tick precision.
+
+### Notes
+- **Maximum UI refresh rate:** the main UI update timer in `MainWindow` runs at 60 Hz while playing (`m_updateTimer.start(1000 / 60)`), so the interface renders at most **60 FPS**; idle repaint throttling is unchanged.
+
+---
+
 ## [v16.1.2] - Unreleased
 
 > Instrument-shaping milestone: the SoundFont player gets per-voice envelope/filter shaping, velocity sensitivity and randomization arrive under the swing control, the arpeggiator can humanize its timing, project bundles keep their SoundFonts, piano-roll notes can be coloured, and several long-standing interaction bugs are fixed.

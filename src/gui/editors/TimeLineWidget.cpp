@@ -281,6 +281,47 @@ auto TimeLineWidget::actionCursor(Action action) const -> QCursor
 	}
 }
 
+auto TimeLineWidget::magneticSnap(const TimePos& time, bool& snapped) const -> TimePos
+{
+	snapped = false;
+	if (!m_snapPointsProvider) { return time; }
+
+	const auto points = m_snapPointsProvider();
+	if (points.isEmpty()) { return time; }
+
+	// Snap when the cursor is within 8 pixels of a content edge so the exact
+	// tick (e.g. a note or clip boundary) can always be reached even when it
+	// is not on the current snap grid.
+	const double ticksPerPixel = static_cast<double>(TimePos::ticksPerBar()) / std::max(1.0f, m_ppb);
+	const double threshold = std::max(1.0, 8.0 * ticksPerPixel);
+	double bestDist = threshold + 1.0;
+	tick_t best = time.getTicks();
+	for (const tick_t point : points)
+	{
+		const double dist = std::abs(static_cast<double>(time.getTicks()) - static_cast<double>(point));
+		if (dist < bestDist)
+		{
+			bestDist = dist;
+			best = point;
+		}
+	}
+	if (bestDist <= threshold)
+	{
+		snapped = true;
+		return TimePos{best};
+	}
+	return time;
+}
+
+auto TimeLineWidget::snapLoopTime(const TimePos& time) const -> TimePos
+{
+	bool snapped = false;
+	const auto magnetic = magneticSnap(time, snapped);
+	if (snapped) { return magnetic; }
+	if (m_snapSize <= 0.0f) { return time; }
+	return time.quantize(m_snapSize);
+}
+
 void TimeLineWidget::mousePressEvent(QMouseEvent* event)
 {
 	const auto pos = position(event);
@@ -359,7 +400,7 @@ void TimeLineWidget::mouseMoveEvent( QMouseEvent* event )
 			}
 			else
 			{
-				timeAtCursor = timeAtCursor.quantize(m_snapSize);
+				timeAtCursor = snapLoopTime(timeAtCursor);
 			}
 			// Catch begin == end
 			if (timeAtCursor == otherPoint)
@@ -379,10 +420,39 @@ void TimeLineWidget::mouseMoveEvent( QMouseEvent* event )
 		{
 			const TimePos dragDelta = timeAtCursor - m_dragStartPos;
 			auto loopPos = m_oldLoopPos;
-			for (auto& point : loopPos)
+			for (auto& point : loopPos) { point += dragDelta; }
+			if (!control)
 			{
-				point += dragDelta;
-				if (!control) { point = point.quantize(m_snapSize); }
+				// Prefer aligning either loop edge to a nearby note/clip edge
+				// (exact tick); otherwise fall back to the grid snap.
+				bool snappedBegin = false;
+				bool snappedEnd = false;
+				const auto beginSnap = magneticSnap(loopPos[0], snappedBegin);
+				const auto endSnap = magneticSnap(loopPos[1], snappedEnd);
+				if (snappedBegin || snappedEnd)
+				{
+					tick_t adjust = 0;
+					if (snappedBegin && snappedEnd)
+					{
+						const auto dBegin = beginSnap.getTicks() - loopPos[0].getTicks();
+						const auto dEnd = endSnap.getTicks() - loopPos[1].getTicks();
+						adjust = std::abs(dBegin) <= std::abs(dEnd) ? dBegin : dEnd;
+					}
+					else if (snappedBegin)
+					{
+						adjust = beginSnap.getTicks() - loopPos[0].getTicks();
+					}
+					else
+					{
+						adjust = endSnap.getTicks() - loopPos[1].getTicks();
+					}
+					loopPos[0].setTicks(loopPos[0].getTicks() + adjust);
+					loopPos[1].setTicks(loopPos[1].getTicks() + adjust);
+				}
+				else if (m_snapSize > 0.0f)
+				{
+					for (auto& point : loopPos) { point = point.quantize(m_snapSize); }
+				}
 			}
 			m_timeline->setLoopPoints(loopPos[0], loopPos[1]);
 			break;
@@ -432,7 +502,7 @@ void TimeLineWidget::contextMenuEvent(QContextMenuEvent* event)
 	menu.addAction(tr("Set loop begin here"), [this, event] {
 		auto begin = getClickedTime(event->x());
 		const auto end = m_timeline->loopEnd();
-		if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) { begin = begin.quantize(m_snapSize); }
+		if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) { begin = snapLoopTime(begin); }
 		if (begin == end) { m_timeline->setLoopEnd(end + m_snapSize * TimePos::ticksPerBar()); }
 		m_timeline->setLoopBegin(begin);
 		update();
@@ -440,7 +510,7 @@ void TimeLineWidget::contextMenuEvent(QContextMenuEvent* event)
 	menu.addAction(tr("Set loop end here"), [this, event] {
 		const auto begin = m_timeline->loopBegin();
 		auto end = getClickedTime(event->x());
-		if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) { end = end.quantize(m_snapSize); }
+		if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) { end = snapLoopTime(end); }
 		if (begin == end) { m_timeline->setLoopBegin(begin - m_snapSize * TimePos::ticksPerBar()); }
 		m_timeline->setLoopEnd(end);
 		update();

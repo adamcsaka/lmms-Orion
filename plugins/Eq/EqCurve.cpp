@@ -24,6 +24,7 @@
 #include "EqCurve.h"
 
 #include <cmath>
+#include <vector>
 #include <QGraphicsSceneMouseEvent>
 #include <QPainter>
 
@@ -106,10 +107,11 @@ float EqHandle::yPixelToGain(float y , int h, float pixelPerUnitHeight )
 void EqHandle::paint( QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget )
 {
 	painter->setRenderHint( QPainter::Antialiasing, true );
-	if ( m_mousePressed )
-	{
-		emit positionChanged();
-	}
+
+	// Never emit positionChanged() from paint: it is called on every repaint
+	// while dragging and used to trigger a full model/curve update cascade
+	// dozens of times per frame. The signal is emitted from itemChange() when
+	// the handle has actually moved, and from wheelEvent().
 
 	// graphics for the handles
 	loadPixmap();
@@ -605,31 +607,25 @@ QVariant EqHandle::itemChange( QGraphicsItem::GraphicsItemChange change, const Q
 {
 	if( change == ItemPositionChange )
 	{
+		QPointF newPos = value.toPointF();
+		QRectF rect = QRectF( 0, 0, m_width, m_heigth );
+
 		// pass filter don't move in y direction
 		if ( m_type == EqHandleType::HighPass || m_type == EqHandleType::LowPass )
 		{
-			float newX = value.toPointF().x();
-			if( newX < 0 )
-			{
-				newX = 0;
-			}
-			if( newX > m_width )
-			{
-				newX = m_width;
-			}
-			return QPointF(newX, m_heigth/2);
+			newPos.setY(m_heigth / 2);
 		}
-	}
-
-	QPointF newPos = value.toPointF();
-	QRectF rect = QRectF( 0, 0, m_width, m_heigth );
-	if( !rect.contains( newPos ) )
-	{
 		// Keep the item inside the scene rect.
 		newPos.setX( qMin( rect.right(), qMax( newPos.x(), rect.left() ) ) );
 		newPos.setY( qMin( rect.bottom(), qMax( newPos.y(), rect.top() ) ) );
 		return newPos;
 	}
+
+	if( change == ItemPositionHasChanged && m_mousePressed )
+	{
+		emit positionChanged();
+	}
+
 	return QGraphicsItem::itemChange( change, value );
 }
 
@@ -680,36 +676,33 @@ void EqCurve::paint( QPainter *painter, const QStyleOptionGraphicsItem *option, 
 				activeHandles++;
 			}
 		}
-		//Computes the main curve
-		//if a band is active the curve will be computed by averaging the curves of each band
-		QMap<float,float> mainCurve;
-		for ( int thatHandle = 0; thatHandle<m_handle->count(); thatHandle++ )
+		// Computes the main curve.
+		// If a band is active the curve is computed from the curves of each band.
+		// Use a flat vector and pick the curve function once per band instead
+		// of a QMap and a five-way branch on every single pixel.
+		std::vector<float> curveSum(m_width, 0.0f);
+		for ( int thatHandle = 0; thatHandle < m_handle->count(); thatHandle++ )
 		{
-			if ( m_handle->at(thatHandle)->isActiveHandle() == true )
+			auto* handle = m_handle->at(thatHandle);
+			if ( !handle->isActiveHandle() ) { continue; }
+
+			switch ( handle->getType() )
 			{
-				for ( int x = 0; x < m_width ; x=x+1 )
-				{
-					if ( m_handle->at( thatHandle )->getType() == EqHandleType::HighPass )
-					{
-						mainCurve[x]= ( mainCurve[x] + ( m_handle->at( thatHandle )->getLowCutCurve( x ) * ( activeHandles ) ) - ( ( activeHandles * ( m_heigth/2 ) ) - m_heigth ) );
-					}
-					if ( m_handle->at(thatHandle)->getType() == EqHandleType::LowShelf )
-					{
-						mainCurve[x]= ( mainCurve[x] + ( m_handle->at( thatHandle )->getLowShelfCurve( x ) * ( activeHandles ) ) - ( ( activeHandles * ( m_heigth/2 ) ) - m_heigth ) );
-					}
-					if ( m_handle->at( thatHandle )->getType() == EqHandleType::Para )
-					{
-						mainCurve[x]= ( mainCurve[x] + ( m_handle->at( thatHandle )->getPeakCurve( x ) * ( activeHandles ) ) - ( ( activeHandles * ( m_heigth/2 ) ) - m_heigth ) );
-					}
-					if ( m_handle->at( thatHandle )->getType() == EqHandleType::HighShelf )
-					{
-						mainCurve[x]= ( mainCurve[x] + ( m_handle->at( thatHandle )->getHighShelfCurve( x ) * ( activeHandles ) ) - ( ( activeHandles * ( m_heigth/2 ) ) - m_heigth ) );
-					}
-					if ( m_handle->at(thatHandle)->getType() == EqHandleType::LowPass )
-					{
-						mainCurve[x]= ( mainCurve[x] + ( m_handle->at( thatHandle )->getHighCutCurve( x ) * ( activeHandles ) ) - ( ( activeHandles * ( m_heigth/2 ) ) - m_heigth ) );
-					}
-				}
+				case EqHandleType::HighPass:
+					for ( int x = 0; x < m_width; ++x ) { curveSum[x] += handle->getLowCutCurve( x ); }
+					break;
+				case EqHandleType::LowShelf:
+					for ( int x = 0; x < m_width; ++x ) { curveSum[x] += handle->getLowShelfCurve( x ); }
+					break;
+				case EqHandleType::Para:
+					for ( int x = 0; x < m_width; ++x ) { curveSum[x] += handle->getPeakCurve( x ); }
+					break;
+				case EqHandleType::HighShelf:
+					for ( int x = 0; x < m_width; ++x ) { curveSum[x] += handle->getHighShelfCurve( x ); }
+					break;
+				case EqHandleType::LowPass:
+					for ( int x = 0; x < m_width; ++x ) { curveSum[x] += handle->getHighCutCurve( x ); }
+					break;
 			}
 		}
 		//compute a QPainterPath
@@ -717,14 +710,15 @@ void EqCurve::paint( QPainter *painter, const QStyleOptionGraphicsItem *option, 
 		//only draw the EQ curve if there are any activeHandles
 		if (activeHandles != 0)
 		{
+			const float offset = static_cast<float>((activeHandles * (m_heigth / 2)) - m_heigth);
 			for (int x = 0; x < m_width; x++)
 			{
-				mainCurve[x] = ((mainCurve[x] / activeHandles)) - (m_heigth / 2);
+				const float y = curveSum[x] - offset - (m_heigth / 2.0f);
 				if (x == 0)
 				{
-					m_curve.moveTo(x, mainCurve[x]);
+					m_curve.moveTo(x, y);
 				}
-				m_curve.lineTo(x, mainCurve[x]);
+				m_curve.lineTo(x, y);
 			}
 		}
 		//we cache the curve painting in a pixmap for saving cpu

@@ -140,6 +140,23 @@ AutomationEditor::AutomationEditor() :
 	);
 	connect(m_timeLine->timeline(), &Timeline::positionChanged, this, &AutomationEditor::updatePosition);
 
+	// Loop markers snap exactly to automation nodes and clip edges.
+	m_timeLine->setSnapPointsProvider([this]() {
+		QVector<tick_t> points;
+		if (m_clip == nullptr) { return points; }
+		const auto offset = m_clip->startTimeOffset().getTicks();
+		points.append(std::max<tick_t>(0, -offset));
+		points.append(std::max<tick_t>(0, m_clip->length().getTicks() - offset));
+		const auto& timeMap = m_clip->getTimeMap();
+		for (auto it = timeMap.constBegin(); it != timeMap.constEnd(); ++it)
+		{
+			points.append(std::max<tick_t>(0, static_cast<tick_t>(it.key())));
+		}
+		return points;
+	});
+	const int initialSnapTicks = std::max(1, AutomationClip::quantization());
+	m_timeLine->setSnapSize(static_cast<float>(initialSnapTicks) / TimePos::ticksPerBar());
+
 	m_positionLine = new PositionLine(this, Song::PlayMode::AutomationClip);
 	connect(Engine::getSong(), &Song::playbackStateChanged, m_positionLine, qOverload<>(&QWidget::update));
 	connect(&Engine::getSong()->getTimeline(Song::PlayMode::Song), &Timeline::positionChanged, this, &AutomationEditor::updatePositionAccompany);
@@ -2357,6 +2374,11 @@ void AutomationEditor::updateYDelta()
 void AutomationEditor::setQuantization()
 {
 	AutomationClip::setQuantization(DefaultTicksPerBar / Quantizations[m_quantizeModel.value()]);
+	if (m_timeLine != nullptr)
+	{
+		const int ticks = std::max(1, AutomationClip::quantization());
+		m_timeLine->setSnapSize(static_cast<float>(ticks) / TimePos::ticksPerBar());
+	}
 
 	update();
 }
@@ -2746,18 +2768,18 @@ AutomationEditorWindow::AutomationEditorWindow() :
 	stepsHbox->setSpacing(4);
 	auto stepsLbl = new QLabel(tr("Steps:"), stepsWidget);
 	m_stepsSpinBox = new QDoubleSpinBox(stepsWidget);
-	m_stepsSpinBox->setRange(0.25, 1024.0);
+	m_stepsSpinBox->setRange(0.001, 1024.0);
 	m_stepsSpinBox->setSingleStep(1.0);
 	m_stepsSpinBox->setDecimals(6);
 	m_stepsSpinBox->setValue(16.0);
-	m_stepsSpinBox->setToolTip(tr("Automation clip step count / length"));
+	m_stepsSpinBox->setToolTip(tr("Automation clip step count / length (supports fractions and millistep precision, e.g. 0.001 ... 1024)"));
 	stepsHbox->addWidget(stepsLbl);
 	stepsHbox->addWidget(m_stepsSpinBox);
 	stepsWidget->setLayout(stepsHbox);
 	stepsToolBar->addWidget(stepsWidget);
 
 	connect(m_stepsSpinBox, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double steps) {
-		if (m_editor->m_clip && std::abs(m_editor->m_clip->fractionalSteps() - steps) > 0.001)
+		if (m_editor->m_clip && std::abs(m_editor->m_clip->fractionalSteps() - steps) > 1e-6)
 		{
 			m_editor->m_clip->setFractionalSteps(static_cast<float>(steps));
 		}

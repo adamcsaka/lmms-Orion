@@ -106,32 +106,63 @@ EqBand *EqParameterWidget::getBandModels( int i )
 void EqParameterWidget::updateHandle()
 {
 	m_eqcurve->setModelChanged( true );
+
+	const QObject* source = sender();
+	bool anyHover = false;
+	for ( int j = 0; j < bandCount(); j++ )
+	{
+		if ( m_handleList.at(j)->isMouseHover() ) { anyHover = true; break; }
+	}
+
+	bool changed = false;
 	for( int i = 0 ; i < bandCount(); i++ )
 	{
+		// Only touch the band whose model actually changed. Updating all eight
+		// handles (and their QGraphicsItems) on every model change caused a
+		// large repaint/update cascade while dragging an EQ handle.
+		const bool isBandModel = source == m_bands[i].freq
+			|| source == m_bands[i].res
+			|| (m_bands[i].gain != nullptr && source == m_bands[i].gain)
+			|| source == m_bands[i].active;
+		if (!isBandModel) { continue; }
+
 		if (!m_handleList.at(i)->mousePressed()) // prevents a short circuit between handle and data model
 		{
 			//sets the band on active if a fader or a knob is moved
-			bool hover = false; // prevents an action if handle is moved
-			for ( int j = 0; j < bandCount(); j++ )
+			if ( !anyHover && source != m_bands[i].active )
 			{
-				if (m_handleList.at(j)->isMouseHover()) { hover = true; }
-			}
-			if ( !hover )
-			{
-				if ( sender() == m_bands[i].gain ) m_bands[i].active->setValue( true );
-				if ( sender() == m_bands[i].freq ) m_bands[i].active->setValue( true );
-				if ( sender() == m_bands[i].res ) m_bands[i].active->setValue( true );
+				if ( source == m_bands[i].gain || source == m_bands[i].freq || source == m_bands[i].res )
+				{
+					m_bands[i].active->setValue( true );
+				}
 			}
 			changeHandle( i );
 		}
 		else { m_handleList.at(i)->setHandleActive(m_bands[i].active->value()); }
+		changed = true;
 	}
-	if (m_bands[0].hp12->value()) m_handleList.at(0)->sethp12();
-	if (m_bands[0].hp24->value()) m_handleList.at(0)->sethp24();
-	if (m_bands[0].hp48->value()) m_handleList.at(0)->sethp48();
-	if (m_bands[7].lp12->value()) m_handleList.at(7)->setlp12();
-	if (m_bands[7].lp24->value()) m_handleList.at(7)->setlp24();
-	if (m_bands[7].lp48->value()) m_handleList.at(7)->setlp48();
+
+	// High-pass / low-pass filter type buttons affect the outer bands.
+	const bool hpType = source == m_bands[0].hp12 || source == m_bands[0].hp24 || source == m_bands[0].hp48;
+	const bool lpType = source == m_bands[7].lp12 || source == m_bands[7].lp24 || source == m_bands[7].lp48;
+	if (hpType || lpType)
+	{
+		if (m_bands[0].hp12->value()) m_handleList.at(0)->sethp12();
+		if (m_bands[0].hp24->value()) m_handleList.at(0)->sethp24();
+		if (m_bands[0].hp48->value()) m_handleList.at(0)->sethp48();
+		if (m_bands[7].lp12->value()) m_handleList.at(7)->setlp12();
+		if (m_bands[7].lp24->value()) m_handleList.at(7)->setlp24();
+		if (m_bands[7].lp48->value()) m_handleList.at(7)->setlp48();
+		m_handleList.at(0)->update();
+		m_handleList.at(7)->update();
+		changed = true;
+	}
+
+	if (changed)
+	{
+		m_eqcurve->setModelChanged( true );
+		m_eqcurve->update();
+	}
 }
 
 
@@ -201,20 +232,26 @@ void EqParameterWidget::changeHandle( int i )
 //this is called if a handle is moved
 void EqParameterWidget::updateModels()
 {
-	for ( int i=0 ; i < bandCount(); i++ )
+	// Only write back the band of the handle that actually moved.
+	int moved = -1;
+	for ( int i = 0; i < bandCount(); ++i )
 	{
-		m_bands[i].freq->setValue(EqHandle::xPixelToFreq(m_handleList.at(i)->x(), m_displayWidth));
-
-		if( m_bands[i].gain )
-		{
-			m_bands[i].gain->setValue(
-				EqHandle::yPixelToGain(m_handleList.at(i)->y(), m_displayHeigth, m_pixelsPerUnitHeight));
-		}
-
-		m_bands[i].res->setValue(m_handleList.at(i)->getResonance());
-		//identifies the handle which is moved and set the band active
-		if (sender() == m_handleList.at(i)) { m_bands[i].active->setValue(true); }
+		if ( sender() == m_handleList.at(i) ) { moved = i; break; }
 	}
+	if ( moved < 0 ) { return; }
+
+	auto* handle = m_handleList.at(moved);
+	auto& band = m_bands[moved];
+	band.freq->setValue(EqHandle::xPixelToFreq(handle->x(), m_displayWidth));
+	if ( band.gain != nullptr )
+	{
+		band.gain->setValue(
+			EqHandle::yPixelToGain(handle->y(), m_displayHeigth, m_pixelsPerUnitHeight));
+	}
+	band.res->setValue(handle->getResonance());
+	band.active->setValue(true);
+	handle->setHandleActive(true);
+	m_eqcurve->setModelChanged(true);
 	m_eqcurve->update();
 }
 

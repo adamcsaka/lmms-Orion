@@ -157,6 +157,15 @@ void SubWindow::changeEvent( QEvent *event )
 
 void SubWindow::setVisible(bool visible)
 {
+	// During application shutdown the child widget may already be destroyed
+	// while this subwindow is waiting for its deferred delete. Never dereference
+	// a null widget() in that state (crash on exit in isDetached()).
+	if (widget() == nullptr)
+	{
+		QMdiSubWindow::setVisible(visible);
+		return;
+	}
+
 	if (isDetached() || visible)
 	{
 		// When detached, top-level window is the child widget itself. (This is janky and is best changed at some point.)
@@ -176,6 +185,7 @@ void SubWindow::setVisible(bool visible)
 
 void SubWindow::showEvent(QShowEvent* e)
 {
+	if (widget() == nullptr) { return; }
 	if (ConfigManager::inst()->value("ui", "detachbehavior", "show") == "detached") { detach(); }
 	if (isDetached())
 	{
@@ -204,7 +214,8 @@ void SubWindow::setDetachable(bool on)
 
 bool SubWindow::isDetached() const
 {
-	return widget()->windowFlags().testFlag(Qt::Window);
+	const auto* w = widget();
+	return w != nullptr && w->windowFlags().testFlag(Qt::Window);
 }
 
 
@@ -294,7 +305,7 @@ void SubWindow::setBorderColor( const QColor &c )
 
 void SubWindow::detach()
 {
-	if (!isDetachable() || isDetached()) { return; }
+	if (!isDetachable() || isDetached() || widget() == nullptr) { return; }
 
 	const auto pos = mapToGlobal(widget()->pos());
 	const bool shown = isVisible();
@@ -314,7 +325,7 @@ void SubWindow::detach()
 
 void SubWindow::attach()
 {
-	if (!isDetached()) { return; }
+	if (!isDetached() || widget() == nullptr) { return; }
 
 	const bool shown = widget()->isVisible();
 

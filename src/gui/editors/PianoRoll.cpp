@@ -308,6 +308,26 @@ PianoRoll::PianoRoll() :
 	);
 	connect(m_timeLine->timeline(), &Timeline::positionChanged, this, &PianoRoll::updatePosition);
 
+	// Loop markers snap exactly to note starts/ends and clip edges.
+	m_timeLine->setSnapPointsProvider([this]() {
+		QVector<tick_t> points;
+		if (!hasValidMidiClip()) { return points; }
+		const auto offset = m_midiClip->startTimeOffset().getTicks();
+		points.append(std::max<tick_t>(0, -offset));
+		points.append(std::max<tick_t>(0, m_midiClip->length().getTicks() - offset));
+		const tick_t ticksPerStep = TimePos::ticksPerBar() / TimePos::stepsPerBar();
+		for (const Note* note : m_midiClip->notes())
+		{
+			if (note == nullptr) { continue; }
+			points.append(std::max<tick_t>(0, note->pos()));
+			const tick_t noteEnd = (note->type() == Note::Type::Step || note->length() <= 0)
+				? static_cast<tick_t>(note->pos() + ticksPerStep)
+				: static_cast<tick_t>(note->endPos());
+			points.append(std::max<tick_t>(0, noteEnd));
+		}
+		return points;
+	});
+
 	// white position line follows timeline marker
 	m_positionLine = new PositionLine(this, Song::PlayMode::MidiClip);
 
@@ -387,6 +407,15 @@ PianoRoll::PianoRoll() :
 	connect( &m_quantizeModel, SIGNAL(dataChanged()),
 					this, SLOT(quantizeChanged()));
 
+	// Loop markers use the same grid as the editor instead of a whole bar.
+	auto updateTimelineSnap = [this]() {
+		const int ticks = std::max(1, quantization());
+		m_timeLine->setSnapSize(static_cast<float>(ticks) / TimePos::ticksPerBar());
+	};
+	updateTimelineSnap();
+	connect(&m_quantizeModel, &ComboBoxModel::dataChanged, this,
+		[updateTimelineSnap]() { updateTimelineSnap(); });
+
 	// Set up note length model
 	m_noteLenModel.addItem( tr( "Last note" ),
 					std::make_unique<PixmapLoader>( "edit_draw" ) );
@@ -406,6 +435,8 @@ PianoRoll::PianoRoll() :
 		m_noteLenModel.addItem( "1/" + QString::number( (1 << i) * 3 ), std::move(loader) );
 	}
 	m_noteLenModel.setInitValue(ConfigManager::inst()->value("ui", "pianorollnotelength", "0").toInt());
+	connect(&m_noteLenModel, &ComboBoxModel::dataChanged, this,
+		[updateTimelineSnap]() { updateTimelineSnap(); });
 
 	// Note length change can cause a redraw if Q is set to lock
 	connect( &m_noteLenModel, SIGNAL(dataChanged()),
@@ -6611,18 +6642,18 @@ PianoRollWindow::PianoRollWindow() :
 	stepsHbox->setSpacing(4);
 	auto stepsLbl = new QLabel(tr("Steps:"), stepsWidget);
 	m_stepsSpinBox = new QDoubleSpinBox(stepsWidget);
-	m_stepsSpinBox->setRange(0.25, 1024.0);
+	m_stepsSpinBox->setRange(0.001, 1024.0);
 	m_stepsSpinBox->setSingleStep(1.0);
 	m_stepsSpinBox->setDecimals(6);
 	m_stepsSpinBox->setValue(16.0);
-	m_stepsSpinBox->setToolTip(tr("Pattern step count for current clip (supports fractions like 1, 2, 3 in 4/4 or decimals)"));
+	m_stepsSpinBox->setToolTip(tr("Pattern step count for current clip (supports fractions and millistep precision, e.g. 0.001 ... 1024)"));
 	stepsHbox->addWidget(stepsLbl);
 	stepsHbox->addWidget(m_stepsSpinBox);
 	stepsWidget->setLayout(stepsHbox);
 	stepsToolBar->addWidget(stepsWidget);
 
 	connect(m_stepsSpinBox, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double steps) {
-		if (m_editor->hasValidMidiClip() && std::abs(m_editor->currentMidiClip()->fractionalSteps() - steps) > 0.001)
+		if (m_editor->hasValidMidiClip() && std::abs(m_editor->currentMidiClip()->fractionalSteps() - steps) > 1e-6)
 		{
 			const_cast<MidiClip*>(m_editor->currentMidiClip())->setFractionalSteps(static_cast<float>(steps));
 		}

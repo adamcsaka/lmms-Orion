@@ -144,11 +144,11 @@ void AutomationClipView::changeStepCount()
 	if (!m_clip) { return; }
 	bool ok = false;
 	double curSteps = m_clip->fractionalSteps() > 0.0f ? static_cast<double>(m_clip->fractionalSteps()) : (m_clip->length().getTicks() * TimePos::stepsPerBar() / static_cast<double>(TimePos::ticksPerBar()));
-	if (curSteps < 0.25) curSteps = 16.0;
+	if (curSteps < 0.001) curSteps = 16.0;
 	double newSteps = QInputDialog::getDouble(
 		this, tr("Set track steps"),
-		tr("Number of steps for this automation track (e.g. 1, 2, 3 in 4/4, 12 for 3/4, or decimals like 2.5):"),
-		curSteps, 0.25, 1024.0, 6, &ok );
+		tr("Number of steps for this automation track (e.g. 1, 2, 3 in 4/4, 12 for 3/4, or decimals like 2.5 or 0.125):"),
+		curSteps, 0.001, 1024.0, 6, &ok );
 	if (ok)
 	{
 		m_clip->setFractionalSteps(static_cast<float>(newSteps));

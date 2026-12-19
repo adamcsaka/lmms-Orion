@@ -203,16 +203,24 @@ void AutomationClip::setSteps(int newSteps)
 	if (newSteps < 1 || newSteps == m_steps) { return; }
 	m_fractionalSteps = static_cast<float>(newSteps);
 	m_steps = newSteps;
-	updateLength();
+	// An explicitly requested step count always resizes the clip, even after
+	// the clip was manually resized with the mouse (auto-resize disabled).
+	// Otherwise the Steps control appeared to do nothing below one bar.
+	const tick_t ticks = static_cast<tick_t>(std::llround(
+		static_cast<double>(m_fractionalSteps) * TimePos::ticksPerBar() / TimePos::stepsPerBar()));
+	changeLength(TimePos(std::max<tick_t>(1, ticks)));
 	emit dataChanged();
 }
 
 void AutomationClip::setFractionalSteps(float steps)
 {
+	// Allow millistep precision (0.001 step) as well as very short clips.
 	if (steps <= 0.0f) { return; }
 	m_fractionalSteps = steps;
 	m_steps = std::max(1, static_cast<int>(std::ceil(steps)));
-	updateLength();
+	const tick_t ticks = static_cast<tick_t>(std::llround(
+		static_cast<double>(m_fractionalSteps) * TimePos::ticksPerBar() / TimePos::stepsPerBar()));
+	changeLength(TimePos(std::max<tick_t>(1, ticks)));
 	emit dataChanged();
 }
 
@@ -227,7 +235,9 @@ void AutomationClip::updateLength()
 	{
 		if (m_fractionalSteps > 0.0f)
 		{
-			changeLength(TimePos(static_cast<tick_t>(m_fractionalSteps * TimePos::ticksPerBar() / TimePos::stepsPerBar())));
+			const tick_t ticks = static_cast<tick_t>(std::llround(
+				static_cast<double>(m_fractionalSteps) * TimePos::ticksPerBar() / TimePos::stepsPerBar()));
+			changeLength(TimePos(std::max<tick_t>(1, ticks)));
 			return;
 		}
 		if (m_steps > 0)

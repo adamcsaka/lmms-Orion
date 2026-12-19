@@ -80,6 +80,9 @@ PatternEditor::PatternEditor(PatternStore* ps) :
 		m_currentPosition, this
 	);
 	connect(m_timeLine->timeline(), &Timeline::positionChanged, this, &PatternEditor::updatePosition);
+	// Pattern loops are usually much shorter than a bar; use a fine grid
+	// rather than snapping manual loop markers to whole bars.
+	m_timeLine->setSnapSize(1.0f / 16.0f);
 	static_cast<QVBoxLayout*>(layout())->insertWidget(0, m_timeLine);
 
 	connect(m_ps, &PatternStore::trackUpdated,

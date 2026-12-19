@@ -26,8 +26,10 @@
 #define LMMS_GUI_TIMELINE_WIDGET_H
 
 #include <array>
+#include <functional>
 
 #include <QSize>
+#include <QVector>
 #include <QWidget>
 
 #include "Song.h"
@@ -147,6 +149,14 @@ public:
 
 	void addToolButtons(QToolBar* _tool_bar );
 
+	//! Supplies exact timeline ticks (note starts/ends, automation nodes,
+	//! clip edges) that loop markers snap to magnetically when dragged
+	//! without Ctrl. Called on demand, so the list is always current.
+	void setSnapPointsProvider(std::function<QVector<tick_t>()> provider)
+	{
+		m_snapPointsProvider = std::move(provider);
+	}
+
 	inline int markerX( const TimePos & _t ) const
 	{
 		return m_xOffset + static_cast<int>( ( _t - m_begin ) *
@@ -196,6 +206,8 @@ private:
 	auto getClickedTime(int xPosition) const -> TimePos;
 	auto getLoopAction(QMouseEvent* event) const -> Action;
 	auto actionCursor(Action action) const -> QCursor;
+	auto magneticSnap(const TimePos& time, bool& snapped) const -> TimePos;
+	auto snapLoopTime(const TimePos& time) const -> TimePos;
 
 	QPixmap m_posMarkerPixmap = embed::getIconPixmap("playpos_marker");
 	QPixmap m_recordingPosMarkerPixmap = embed::getIconPixmap("recording_playpos_marker");
@@ -239,6 +251,8 @@ private:
 
 	TextFloat* m_hint = nullptr;
 	int m_initalXSelect;
+
+	std::function<QVector<tick_t>()> m_snapPointsProvider;
 
 	Action m_action = Action::NoAction;
 };

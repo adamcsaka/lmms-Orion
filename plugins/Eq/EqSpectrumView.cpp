@@ -32,6 +32,7 @@
 #include "EqCurve.h"
 #include "GuiApplication.h"
 #include "MainWindow.h"
+#include "Song.h"
 
 namespace lmms
 {
@@ -79,7 +80,7 @@ EqAnalyser::~EqAnalyser()
 void EqAnalyser::analyze( SampleFrame* buf, const f_cnt_t frames )
 {
 	//only analyse if the view is visible
-	if ( m_active )
+	if ( m_active.load(std::memory_order_relaxed) )
 	{
 		m_inProgress=true;
 		const int FFT_BUFFER_SIZE = 2048;
@@ -149,7 +150,7 @@ int EqAnalyser::getSampleRate() const
 
 bool EqAnalyser::getActive() const
 {
-	return m_active;
+	return m_active.load(std::memory_order_relaxed);
 }
 
 
@@ -157,7 +158,7 @@ bool EqAnalyser::getActive() const
 
 void EqAnalyser::setActive(bool active)
 {
-	m_active = active;
+	m_active.store(active, std::memory_order_relaxed);
 }
 
 
@@ -165,7 +166,7 @@ void EqAnalyser::setActive(bool active)
 
 bool EqAnalyser::getInProgress()
 {
-	return m_inProgress;
+	return m_inProgress.load(std::memory_order_relaxed);
 }
 
 
@@ -298,8 +299,31 @@ float EqSpectrumView::bandToFreq( int index )
 
 void EqSpectrumView::periodicalUpdate()
 {
+	// Hidden EQ dialogs are still subscribed to the main window's periodic
+	// update. Do not schedule repaints (or keep the audio-thread analyser
+	// alive) for a view nobody can see.
+	if ( !isVisible() )
+	{
+		m_updateDivider = 0;
+		if ( m_analyser->getActive() ) { m_analyser->setActive(false); }
+		return;
+	}
+
+	// While playing this runs at 60 Hz; a 30 Hz spectrum is visually
+	// indistinguishable and halves the painting cost when several EQ windows
+	// are open at once.
+	if ( Engine::getSong() != nullptr && Engine::getSong()->isPlaying() )
+	{
+		if ( ++m_updateDivider < 2 ) { return; }
+		m_updateDivider = 0;
+	}
+	else
+	{
+		m_updateDivider = 0;
+	}
+
 	m_periodicalUpdate = true;
-	m_analyser->setActive( isVisible() );
+	m_analyser->setActive( true );
 	update();
 }
 

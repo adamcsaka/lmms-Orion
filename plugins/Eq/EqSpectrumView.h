@@ -23,6 +23,8 @@
 #ifndef EQSPECTRUMVIEW_H
 #define EQSPECTRUMVIEW_H
 
+#include <atomic>
+
 #include <QPainterPath>
 #include <QWidget>
 
@@ -61,8 +63,8 @@ private:
 	int m_framesFilledUp;
 	float m_energy;
 	int m_sampleRate;
-	bool m_active;
-	bool m_inProgress;
+	std::atomic<bool> m_active;
+	std::atomic<bool> m_inProgress;
 	float m_fftWindow[FFT_BUFFER_SIZE];
 };
 
@@ -95,6 +97,7 @@ private:
 	float m_scale;
 	int m_skipBands;
 	bool m_periodicalUpdate;
+	int m_updateDivider = 0;
 	QList<float> m_bandHeight;
 
 	float bandToFreq ( int index );

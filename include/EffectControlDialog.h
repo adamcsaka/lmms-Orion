@@ -45,6 +45,9 @@ public:
 	~EffectControlDialog() override = default;
 
 protected:
+	void showEvent(QShowEvent* event) override;
+	void hideEvent(QHideEvent* event) override;
+
 	EffectControls* m_effectControls;
 };
 
