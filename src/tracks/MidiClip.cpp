@@ -158,8 +158,18 @@ void MidiClip::updateLength()
 			? (static_cast<float>(max_note_tick) / ticksPerStep)
 			: 0.0f;
 
-		float baseSteps = m_userSteps > 0.0f ? m_userSteps : static_cast<float>(TimePos::stepsPerBar());
+		// Auto mode follows the notes exactly (no bar/grid rounding); a
+		// manually entered step count stays a lower bound.
+		float baseSteps = m_userSteps;
+		if (baseSteps <= 0.0f && max_note_tick <= 0)
+		{
+			baseSteps = static_cast<float>(TimePos::stepsPerBar());
+		}
 		float effectiveSteps = std::max(baseSteps, neededSteps);
+		if (effectiveSteps <= 0.0f)
+		{
+			effectiveSteps = static_cast<float>(TimePos::stepsPerBar());
+		}
 		m_fractionalSteps = effectiveSteps;
 		m_steps = std::max(1, static_cast<int>(std::ceil(effectiveSteps)));
 
@@ -176,13 +186,10 @@ void MidiClip::updateLength()
 			max_length = std::max<tick_t>(max_length, max_note_tick);
 		}
 
+		// The clip container may stay bar-aligned for the arrangement, but the
+		// step count is not rounded to it: it comes from the exact note end.
 		changeLength( TimePos( max_length ).nextFullBar() *
 							TimePos::ticksPerBar() );
-		if (ticksPerStep > 0.0f)
-		{
-			m_fractionalSteps = static_cast<float>(length()) / ticksPerStep;
-			m_steps = std::max(1, static_cast<int>(std::ceil(m_fractionalSteps)));
-		}
 		setStartTimeOffset(TimePos(0));
 		updatePatternTrack();
 	}
@@ -547,11 +554,11 @@ void MidiClip::exportToXML(QDomDocument& doc, QDomElement& midiClipElement, bool
 	midiClipElement.setAttribute("steps", m_steps);
 	if (m_fractionalSteps > 0.0f)
 	{
-		midiClipElement.setAttribute("fractionalSteps", QString::number(m_fractionalSteps, 'f', 2));
+		midiClipElement.setAttribute("fractionalSteps", QString::number(m_fractionalSteps, 'f', 6));
 	}
 	if (m_userSteps > 0.0f)
 	{
-		midiClipElement.setAttribute("userSteps", QString::number(m_userSteps, 'f', 2));
+		midiClipElement.setAttribute("userSteps", QString::number(m_userSteps, 'f', 6));
 	}
 	midiClipElement.setAttribute("len", length());
 
@@ -627,10 +634,8 @@ void MidiClip::loadSettings( const QDomElement & _this )
 	{
 		m_userSteps = _this.attribute("userSteps").toFloat();
 	}
-	else if (_this.hasAttribute("fractionalSteps") && _this.attribute("fractionalSteps").toFloat() != static_cast<float>(TimePos::stepsPerBar()))
-	{
-		m_userSteps = _this.attribute("fractionalSteps").toFloat();
-	}
+	// Older projects without userSteps are treated as automatic again, so the
+	// step count can follow the notes after loading.
 
 	checkType();
 

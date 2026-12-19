@@ -822,7 +822,7 @@ void AutomationClip::saveSettings( QDomDocument & _doc, QDomElement & _this )
 	}
 	if (m_fractionalSteps > 0.0f)
 	{
-		_this.setAttribute("fractionalSteps", QString::number(m_fractionalSteps, 'f', 2));
+		_this.setAttribute("fractionalSteps", QString::number(m_fractionalSteps, 'f', 6));
 	}
 
 	if (const auto& c = color())

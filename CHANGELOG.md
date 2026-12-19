@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Bake arpeggio copies the whole instrument:** the generated MIDI goes to a new track that keeps the source instrument's sound, effects, arp/stacking and track settings (only MIDI routing, mixer channel and velocity mappings stay with the original).
 - **Theme palette sync:** the large gray areas (instrument windows, controller rack, effect chain) now follow the theme's Base Color and the input fields its Input Fields Color, so they can be recoloured from the theme color chooser instead of staying at the hard-coded palette gray.
 
+### Added
+- **Loop auto-fit can be toggled per editor:** right-clicking the loop area offers "Auto-fit loop to content". In auto mode the loop follows the exact first note start and last note end (no grid snapping, no gap); switching it off keeps the loop exactly where it is, so it can be dragged freely.
+- **Exact automatic step count:** with auto-resize enabled the MIDI clip's step count now follows the exact end of the last note instead of being rounded to full bars, and is stored/shown with 6 decimals (Song Editor, Pattern Editor, Piano Roll, Automation Editor and MIDI export all use the same value).
+
 ### Fixed
 - **First/last note markers stole the base-note click:** when the markers were close together, the marker nearest by *key number* was moved instead of the one actually clicked. Hit-testing now compares the drawn marker positions (and prefers the base note on a tie).
 - **Stopping playback jumped the view:** the Song Editor, Piano Roll and Automation Editor scrolled back to the play-start marker on stop, even with follow/auto-scroll disabled. The scroll-back logic was removed entirely, so stopping never moves the viewport.

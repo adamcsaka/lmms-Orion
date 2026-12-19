@@ -82,6 +82,11 @@ public:
 	//! Sets the content bounds the loop points snap to while loopAutoFit()
 	//! is active. An end position < 0 disables auto-fitting.
 	void setLoopAutoFitRange(const TimePos& begin, const TimePos& end);
+	//! Manual mode keeps the loop where the user put it, even while
+	//! auto-fitting is globally enabled. Re-enabling auto-fit restores the
+	//! content-following behaviour.
+	auto loopAutoFitManual() const -> bool { return m_loopAutoFitManual; }
+	void setLoopAutoFitManual(bool manual);
 
 	void setLoopBegin(TimePos begin);
 	void setLoopEnd(TimePos end);
@@ -117,6 +122,8 @@ private:
 	// means no valid range has been provided (auto-fit inactive).
 	TimePos m_autoFitLoopBegin = TimePos{-1};
 	TimePos m_autoFitLoopEnd = TimePos{-1};
+	//! User override: when true the loop points stay where they were put.
+	bool m_loopAutoFitManual = false;
 	TimePos m_pos = TimePos{0};
 
 	float m_frameOffset = 0;

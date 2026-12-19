@@ -417,6 +417,15 @@ void TimeLineWidget::contextMenuEvent(QContextMenuEvent* event)
 
 	auto menu = QMenu{};
 
+	// Right-click toggle between content-following and manually placed loop.
+	auto* autoFitAction = menu.addAction(tr("Auto-fit loop to content"));
+	autoFitAction->setCheckable(true);
+	autoFitAction->setChecked(!m_timeline->loopAutoFitManual());
+	connect(autoFitAction, &QAction::toggled, this, [this](bool on) {
+		m_timeline->setLoopAutoFitManual(!on);
+		update();
+	});
+
 	const auto loopAutoFit = m_timeline->loopAutoFit();
 
 	menu.addAction(tr("Set loop begin here"), [this, event] {

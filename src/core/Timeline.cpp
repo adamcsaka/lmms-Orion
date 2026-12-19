@@ -44,8 +44,24 @@ auto Timeline::loopEnd() const -> TimePos
 
 auto Timeline::loopAutoFit() const -> bool
 {
-	return m_autoFitLoopEnd.getTicks() >= 0
+	return !m_loopAutoFitManual
+		&& m_autoFitLoopEnd.getTicks() >= 0
 		&& ConfigManager::inst()->value("app", "autofitlooppoints", "1").toInt() != 0;
+}
+
+void Timeline::setLoopAutoFitManual(bool manual)
+{
+	if (manual == m_loopAutoFitManual)
+	{
+		return;
+	}
+	// Switching to manual keeps the loop exactly where it is right now.
+	if (manual && loopAutoFit())
+	{
+		m_loopBegin = m_autoFitLoopBegin;
+		m_loopEnd = m_autoFitLoopEnd;
+	}
+	m_loopAutoFitManual = manual;
 }
 
 void Timeline::setLoopAutoFitRange(const TimePos& begin, const TimePos& end)

@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include "AutomationEditor.h"
@@ -986,6 +987,8 @@ void PianoRoll::setCurrentMidiClip( MidiClip* newMidiClip )
 		this, SLOT(update()));
 	connect(m_midiClip, &MidiClip::lengthChanged, this, qOverload<>(&QWidget::update));
 	connect(m_midiClip, &MidiClip::lengthChanged, this, &PianoRoll::updateLoopAutoFitRange);
+	// Notes moving/resizing also updates the auto-fitted loop.
+	connect(m_midiClip, &MidiClip::dataChanged, this, &PianoRoll::updateLoopAutoFitRange);
 
 	update();
 	emit currentMidiClipChanged();
@@ -1003,12 +1006,32 @@ void PianoRoll::updateLoopAutoFitRange()
 		return;
 	}
 
-	// Use the same bounds the playhead is clamped to, so the auto-fitted
-	// loop points cover the whole MIDI clip content.
+	// Follow the actual note bounds (not the bar grid), so the loop matches
+	// the first note start and the last note end exactly.
 	const auto offset = m_midiClip->startTimeOffset().getTicks();
+	const auto& notes = m_midiClip->notes();
+	if (notes.empty())
+	{
+		timeline->setLoopAutoFitRange(
+			TimePos{std::max<tick_t>(0, -offset)},
+			m_midiClip->length() - m_midiClip->startTimeOffset());
+		return;
+	}
+
+	const tick_t ticksPerStep = TimePos::ticksPerBar() / TimePos::stepsPerBar();
+	tick_t begin = std::numeric_limits<tick_t>::max();
+	tick_t end = 0;
+	for (const Note* note : notes)
+	{
+		const tick_t noteEnd = ( note->type() == Note::Type::Step || note->length() <= 0 )
+			? static_cast<tick_t>( note->pos() + ticksPerStep )
+			: static_cast<tick_t>( note->endPos() );
+		begin = std::min<tick_t>( begin, note->pos() );
+		end = std::max<tick_t>( end, noteEnd );
+	}
 	timeline->setLoopAutoFitRange(
-		TimePos{std::max<tick_t>(0, -offset)},
-		m_midiClip->length() - m_midiClip->startTimeOffset());
+		TimePos{std::max<tick_t>(0, begin - offset)},
+		TimePos{std::max<tick_t>(1, end - offset)});
 }
 
 
@@ -6214,7 +6237,7 @@ PianoRollWindow::PianoRollWindow() :
 	m_stepsSpinBox = new QDoubleSpinBox(stepsWidget);
 	m_stepsSpinBox->setRange(0.25, 1024.0);
 	m_stepsSpinBox->setSingleStep(1.0);
-	m_stepsSpinBox->setDecimals(2);
+	m_stepsSpinBox->setDecimals(6);
 	m_stepsSpinBox->setValue(16.0);
 	m_stepsSpinBox->setToolTip(tr("Pattern step count for current clip (supports fractions like 1, 2, 3 in 4/4 or decimals)"));
 	stepsHbox->addWidget(stepsLbl);

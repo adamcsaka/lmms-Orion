@@ -2748,7 +2748,7 @@ AutomationEditorWindow::AutomationEditorWindow() :
 	m_stepsSpinBox = new QDoubleSpinBox(stepsWidget);
 	m_stepsSpinBox->setRange(0.25, 1024.0);
 	m_stepsSpinBox->setSingleStep(1.0);
-	m_stepsSpinBox->setDecimals(2);
+	m_stepsSpinBox->setDecimals(6);
 	m_stepsSpinBox->setValue(16.0);
 	m_stepsSpinBox->setToolTip(tr("Automation clip step count / length"));
 	stepsHbox->addWidget(stepsLbl);

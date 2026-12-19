@@ -106,7 +106,7 @@ void MidiClipView::changeStepCount()
 	double newSteps = QInputDialog::getDouble(
 		this, tr("Set track steps"),
 		tr("Number of steps for this track (e.g. 1, 2, 3 in 4/4, 12 for 3/4, or decimals like 2.5):"),
-		currentSteps, 0.25, 1024.0, 2, &ok );
+		currentSteps, 0.25, 1024.0, 6, &ok );
 	if (ok)
 	{
 		m_clip->setFractionalSteps(static_cast<float>(newSteps));
