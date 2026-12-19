@@ -561,6 +561,10 @@ void MidiClip::exportToXML(QDomDocument& doc, QDomElement& midiClipElement, bool
 		midiClipElement.setAttribute("userSteps", QString::number(m_userSteps, 'f', 6));
 	}
 	midiClipElement.setAttribute("len", length());
+	if (!m_generatorData.isEmpty())
+	{
+		midiClipElement.setAttribute("generator", m_generatorData);
+	}
 
 	// now save settings of all notes
 	for (auto& note : m_notes)
@@ -639,7 +643,9 @@ void MidiClip::loadSettings( const QDomElement & _this )
 
 	checkType();
 
-	int len = _this.attribute("len").toInt();
+	m_generatorData = _this.attribute("generator");
+
+	int len = _this.attribute("len").toInt();     
 	if (len <= 0)
 	{
 		// TODO: Handle with an upgrade method

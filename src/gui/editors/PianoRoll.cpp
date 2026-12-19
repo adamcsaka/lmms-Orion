@@ -46,6 +46,8 @@
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QSlider>
 #include <QStyleOption>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -54,6 +56,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <random>
 #include <utility>
 
 #include "AutomationEditor.h"
@@ -5165,6 +5168,198 @@ void PianoRoll::editSemitoneColors()
 
 
 
+void PianoRoll::generateMelody()
+{
+	if( !hasValidMidiClip() )
+	{
+		return;
+	}
+
+	// Use the settings stored on the clip as defaults, if any.
+	QMap<QString, QString> stored;
+	for( const QString& part : m_midiClip->generatorData().split( ';', Qt::SkipEmptyParts ) )
+	{
+		const QStringList kv = part.split( '=' );
+		if( kv.size() == 2 ) { stored[kv[0]] = kv[1]; }
+	}
+
+	QDialog dialog( this );
+	dialog.setWindowTitle( tr( "Generate melody" ) );
+	auto* layout = new QFormLayout( &dialog );
+
+	auto* seedSpin = new QSpinBox( &dialog );
+	seedSpin->setRange( 0, 999999 );
+	seedSpin->setValue( stored.value( "seed", QString::number( static_cast<int>( fastRand( 1000000.f ) ) ) ).toInt() );
+	auto* seedRow = new QHBoxLayout;
+	seedRow->addWidget( seedSpin );
+	auto* seedButton = new QPushButton( tr( "Randomize" ), &dialog );
+	connect( seedButton, &QPushButton::clicked, &dialog, [seedSpin] {
+		seedSpin->setValue( static_cast<int>( fastRand( 1000000.f ) ) );
+	} );
+	seedRow->addWidget( seedButton );
+	layout->addRow( tr( "Seed:" ), seedRow );
+
+	auto* density = new QSlider( Qt::Horizontal, &dialog );
+	density->setRange( 0, 100 );
+	density->setValue( stored.value( "density", "65" ).toInt() );
+	layout->addRow( tr( "Density:" ), density );
+
+	auto* octaves = new QSpinBox( &dialog );
+	octaves->setRange( 1, 4 );
+	octaves->setValue( stored.value( "oct", "2" ).toInt() );
+	layout->addRow( tr( "Octaves:" ), octaves );
+
+	auto* feel = new QComboBox( &dialog );
+	feel->addItem( tr( "Mixed" ) );
+	feel->addItem( tr( "Short" ) );
+	feel->addItem( tr( "Long" ) );
+	feel->setCurrentIndex( stored.value( "feel", "0" ).toInt() );
+	layout->addRow( tr( "Note lengths:" ), feel );
+
+	auto* replace = new QCheckBox( tr( "Replace existing notes" ), &dialog );
+	replace->setChecked( stored.value( "replace", "1" ).toInt() != 0 );
+	layout->addRow( replace );
+
+	auto* buttons = new QDialogButtonBox( QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog );
+	connect( buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept );
+	connect( buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject );
+	layout->addRow( buttons );
+
+	if( dialog.exec() != QDialog::Accepted )
+	{
+		return;
+	}
+
+	const QString spec = QString( "seed=%1;density=%2;oct=%3;feel=%4;replace=%5;root=%6;scale=%7" )
+		.arg( seedSpin->value() )
+		.arg( density->value() )
+		.arg( octaves->value() )
+		.arg( feel->currentIndex() )
+		.arg( replace->isChecked() ? 1 : 0 )
+		.arg( std::max( 0, m_keyModel.value() - 1 ) )
+		.arg( m_scaleModel.value() );
+	applyGeneratedMelody( spec );
+}
+
+
+
+
+void PianoRoll::regenerateMelody()
+{
+	if( hasValidMidiClip() && !m_midiClip->generatorData().isEmpty() )
+	{
+		applyGeneratedMelody( m_midiClip->generatorData() );
+	}
+}
+
+
+
+
+void PianoRoll::applyGeneratedMelody( const QString& spec )
+{
+	if( !hasValidMidiClip() )
+	{
+		return;
+	}
+
+	QMap<QString, QString> params;
+	for( const QString& part : spec.split( ';', Qt::SkipEmptyParts ) )
+	{
+		const QStringList kv = part.split( '=' );
+		if( kv.size() == 2 ) { params[kv[0]] = kv[1]; }
+	}
+
+	const unsigned int seed = params.value( "seed", "0" ).toUInt();
+	const int density = std::clamp( params.value( "density", "65" ).toInt(), 0, 100 );
+	const int octaves = std::clamp( params.value( "oct", "2" ).toInt(), 1, 4 );
+	const int feel = std::clamp( params.value( "feel", "0" ).toInt(), 0, 2 );
+	const bool replace = params.value( "replace", "1" ).toInt() != 0;
+	const int root = std::clamp( params.value( "root", "0" ).toInt(), 0, KeysPerOctave - 1 );
+	// The scale is stored as the piano-roll combo index (locale independent).
+	const int scaleIndex = params.value( "scale", "0" ).toInt();
+
+	std::array<int, 12> scaleSemitones{};
+	int scaleSize = 0;
+	if( scaleIndex > 0 )
+	{
+		int index = 0;
+		for( const auto& chord : InstrumentFunctionNoteStacking::ChordTable::getInstance().chords() )
+		{
+			if( !chord.isScale() ) { continue; }
+			if( ++index == scaleIndex )
+			{
+				scaleSize = std::min( 12, chord.size() );
+				for( int i = 0; i < scaleSize; ++i ) { scaleSemitones[i] = chord[i]; }
+				break;
+			}
+		}
+	}
+	if( scaleSize <= 0 )
+	{
+		scaleSize = KeysPerOctave;
+		for( int i = 0; i < scaleSize; ++i ) { scaleSemitones[i] = i; }
+	}
+
+	const tick_t ticksPerStep = TimePos::ticksPerBar() / TimePos::stepsPerBar();
+	const int totalSteps = std::clamp(
+		static_cast<int>( std::ceil( static_cast<float>( m_midiClip->length() ) / ticksPerStep ) ),
+		1, 4096 );
+
+	m_midiClip->addJournalCheckPoint();
+	if( replace )
+	{
+		m_midiClip->clearNotes();
+	}
+
+	std::mt19937 rng( seed );
+	std::uniform_int_distribution<int> chance( 0, 99 );
+	std::uniform_int_distribution<int> contour( -2, 2 );
+	std::uniform_int_distribution<int> lengthPick( 0, 99 );
+
+	const int baseKey = 60 + root;
+	const int scaleSpan = scaleSize * octaves;
+	int walkIndex = std::min( scaleSize, scaleSpan - 1 );
+
+	for( int step = 0; step < totalSteps; )
+	{
+		walkIndex = std::clamp( walkIndex + contour( rng ), 0, scaleSpan - 1 );
+
+		if( chance( rng ) < density )
+		{
+			const int key = baseKey
+				+ scaleSemitones[walkIndex % scaleSize]
+				+ KeysPerOctave * ( walkIndex / scaleSize );
+			if( key >= 0 && key < NumKeys )
+			{
+				const int pick = lengthPick( rng );
+				int lengthSteps = 1;
+				if( feel == 0 ) { lengthSteps = pick < 60 ? 1 : ( pick < 90 ? 2 : 4 ); }
+				else if( feel == 1 ) { lengthSteps = pick < 80 ? 1 : 2; }
+				else { lengthSteps = pick < 35 ? 1 : ( pick < 70 ? 2 : 4 ); }
+				lengthSteps = std::min( lengthSteps, totalSteps - step );
+
+				const volume_t volume = ( step % 4 == 0 ) ? MaxVolume : static_cast<volume_t>( MaxVolume * 0.8f );
+				m_midiClip->addNote( Note( TimePos( lengthSteps * ticksPerStep ),
+					TimePos( step * ticksPerStep ), key, volume, DefaultPanning ), false );
+				step += lengthSteps;
+				continue;
+			}
+		}
+		++step;
+	}
+
+	m_midiClip->setGeneratorData( spec );
+	m_midiClip->rearrangeAllNotes();
+	m_midiClip->updateLength();
+	m_midiClip->dataChanged();
+	Engine::getSong()->setModified();
+	update();
+	getGUI()->songEditor()->update();
+}
+
+
+
+
 void PianoRoll::selectAll()
 {
 	if( ! hasValidMidiClip() )
@@ -6058,6 +6253,13 @@ PianoRollWindow::PianoRollWindow() :
 	connect(semitoneColorAction, &QAction::triggered, m_editor, &PianoRoll::editSemitoneColors);
 	auto rainbowShiftAction = new QAction(tr("Shift rainbow colors"), noteToolsButton);
 	connect(rainbowShiftAction, &QAction::triggered, m_editor, &PianoRoll::randomizeRainbow);
+	auto generateAction = new QAction(tr("Generate melody..."), noteToolsButton);
+	connect(generateAction, &QAction::triggered, m_editor, &PianoRoll::generateMelody);
+	auto regenerateAction = new QAction(tr("Regenerate melody from seed"), noteToolsButton);
+	connect(regenerateAction, &QAction::triggered, m_editor, &PianoRoll::regenerateMelody);
+	noteToolsButton->addAction(generateAction);
+	noteToolsButton->addAction(regenerateAction);
+
 	noteToolsButton->addAction(randomColorAction);
 	noteToolsButton->addAction(pickColorAction);
 	noteToolsButton->addAction(clearColorAction);

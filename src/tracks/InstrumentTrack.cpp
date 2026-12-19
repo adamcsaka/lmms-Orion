@@ -73,6 +73,10 @@ InstrumentTrack::InstrumentTrack(TrackContainer* tc) :
 	m_swingModel(-1.0f, -1.0f, 100.0f, 0.1f, this, tr("Swing")),
 	m_velocitySensitivityModel(100.0f, -100.0f, 100.0f, 1.0f, this, tr("Velocity sensitivity")),
 	m_velocityRandomModel(0.0f, 0.0f, 100.0f, 1.0f, this, tr("Velocity randomization")),
+	m_humanizeTimingModel(0.0f, 0.0f, 100.0f, 1.0f, this, tr("Humanize timing")),
+	m_humanizeVelocityModel(0.0f, 0.0f, 100.0f, 1.0f, this, tr("Humanize velocity")),
+	m_humanizeLengthModel(0.0f, 0.0f, 100.0f, 1.0f, this, tr("Humanize length")),
+	m_humanizeReferenceModel(this, tr("Humanize reference")),
 	m_mixerChannelModel(0, 0, 0, this, tr("Mixer channel")),
 	m_midiGroupModel(0, 0, 16, this, tr("MIDI Group")),
 	m_maxPolyphonyModel(16, 0, 64, this, tr("Max polyphony")),
@@ -90,6 +94,10 @@ InstrumentTrack::InstrumentTrack(TrackContainer* tc) :
 	m_baseNoteModel.setInitValue( DefaultKey );
 	m_firstKeyModel.setInitValue(0);
 	m_lastKeyModel.setInitValue(NumKeys - 1);
+
+	m_humanizeReferenceModel.addItem(tr("Grid"));
+	m_humanizeReferenceModel.addItem(tr("Swing"));
+	m_humanizeReferenceModel.addItem(tr("Triplet"));
 
 	m_mixerChannelModel.setRange( 0, Engine::mixer()->numChannels()-1, 1);
 
@@ -885,6 +893,26 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 		}
 	}
 
+	// Track-level humanization: timing (relative to a chosen reference),
+	// velocity and length. Timing can only delay a note, so a negative jitter
+	// is treated as "no delay".
+	const float humanizeTiming = std::clamp(m_humanizeTimingModel.value(), 0.0f, 100.0f);
+	const float humanizeVelocity = std::clamp(m_humanizeVelocityModel.value(), 0.0f, 100.0f);
+	const float humanizeLength = std::clamp(m_humanizeLengthModel.value(), 0.0f, 100.0f);
+	const int humanizeReference = m_humanizeReferenceModel.value();
+	tick_t humanizeIntervalTicks = TimePos::ticksPerBar() / std::max( 1, TimePos::stepsPerBar() );
+	if( humanizeReference == 1 && swingSlotTicks > 0 )
+	{
+		humanizeIntervalTicks = swingSlotTicks * 2;
+	}
+	else if( humanizeReference == 2 && Engine::getSong() )
+	{
+		const TimeSig sig( Engine::getSong()->getTimeSigModel() );
+		humanizeIntervalTicks = TimePos::ticksPerBar( sig ) / std::max( 1, sig.numerator() ) / 3;
+	}
+	const int maxTimingJitter = static_cast<int>( humanizeTiming * 0.01f * humanizeIntervalTicks );
+	const int maxVelocityJitter = static_cast<int>( humanizeVelocity * 0.01f * ( MaxVolume - MinVolume ) );
+
 	for (const auto& clip : clips)
 	{
 		auto c = dynamic_cast<MidiClip*>(clip);
@@ -966,7 +994,35 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 				? 0
 				: (durationTicks - noteOverlap) * frames_per_tick;
 
-			NotePlayHandle* notePlayHandle = NotePlayHandleManager::acquire(this, _offset, noteFrames, *currentNote);
+			// Apply the humanization to a copy, leaving the stored note intact.
+			Note humanizedNote( *currentNote );
+			if( maxVelocityJitter > 0 )
+			{
+				humanizedNote.setVolume( std::clamp(
+					currentNote->getVolume() + fastRandInc( -maxVelocityJitter, maxVelocityJitter ),
+					static_cast<int>( MinVolume ), static_cast<int>( MaxVolume ) ) );
+			}
+
+			f_cnt_t humanizedFrames = noteFrames;
+			if( humanizeLength > 0.0f && noteFrames > 0 )
+			{
+				const int lengthJitter = static_cast<int>( noteFrames * humanizeLength * 0.01f );
+				humanizedFrames = std::max<f_cnt_t>( 1,
+					noteFrames + fastRandInc( -lengthJitter, lengthJitter ) );
+			}
+
+			f_cnt_t humanizedOffset = _offset;
+			if( maxTimingJitter > 0 )
+			{
+				const int timingJitter = fastRandInc( -maxTimingJitter, maxTimingJitter );
+				if( timingJitter > 0 )
+				{
+					humanizedOffset = std::min<f_cnt_t>( _frames > 0 ? _frames - 1 : 0,
+						_offset + static_cast<f_cnt_t>( timingJitter * frames_per_tick ) );
+				}
+			}
+
+			NotePlayHandle* notePlayHandle = NotePlayHandleManager::acquire(this, humanizedOffset, humanizedFrames, humanizedNote);
 			notePlayHandle->setPatternTrack(pattern_track);
 			// are we playing global song?
 			if( _clip_num < 0 )
@@ -1293,6 +1349,10 @@ void InstrumentTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& 
 	m_swingModel.saveSettings( doc, thisElement, "trackswing" );
 	m_velocitySensitivityModel.saveSettings( doc, thisElement, "velsensitivity" );
 	m_velocityRandomModel.saveSettings( doc, thisElement, "velrandom" );
+	m_humanizeTimingModel.saveSettings( doc, thisElement, "humtiming" );
+	m_humanizeVelocityModel.saveSettings( doc, thisElement, "humvelocity" );
+	m_humanizeLengthModel.saveSettings( doc, thisElement, "humlength" );
+	m_humanizeReferenceModel.saveSettings( doc, thisElement, "humreference" );
 
 	if( !m_velocityMappings.empty() )
 	{
@@ -1384,6 +1444,10 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 	m_swingModel.loadSettings( thisElement, "trackswing" );
 	m_velocitySensitivityModel.loadSettings( thisElement, "velsensitivity" );
 	m_velocityRandomModel.loadSettings( thisElement, "velrandom" );
+	m_humanizeTimingModel.loadSettings( thisElement, "humtiming" );
+	m_humanizeVelocityModel.loadSettings( thisElement, "humvelocity" );
+	m_humanizeLengthModel.loadSettings( thisElement, "humlength" );
+	m_humanizeReferenceModel.loadSettings( thisElement, "humreference" );
 
 	m_velocityMappings.clear();
 	for( QDomElement element = thisElement.firstChildElement( "velocitymappings" ).firstChildElement( "mapping" );

@@ -31,6 +31,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QDropEvent>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -346,6 +347,34 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 
 	instrumentFunctionsLayout->addWidget(m_noteStackingView);
 	instrumentFunctionsLayout->addWidget(m_arpeggioView);
+
+	// Playback-time humanization, next to the arpeggio settings.
+	auto grooveGroup = new GroupBox(tr("HUMANIZE (PLAYBACK)"));
+	auto grooveLayout = new QGridLayout(grooveGroup);
+	grooveLayout->setContentsMargins(8, 18, 8, 8);
+	grooveLayout->setHorizontalSpacing(8);
+	grooveLayout->setVerticalSpacing(1);
+
+	m_humanizeTimingKnob = new Knob(KnobType::Bright26, tr("TIMING"), this,
+		Knob::LabelRendering::LegacyFixedFontSize);
+	m_humanizeTimingKnob->setHintText(tr("Timing humanize:"), " %");
+	m_humanizeVelocityKnob = new Knob(KnobType::Bright26, tr("VELO"), this,
+		Knob::LabelRendering::LegacyFixedFontSize);
+	m_humanizeVelocityKnob->setHintText(tr("Velocity humanize:"), " %");
+	m_humanizeLengthKnob = new Knob(KnobType::Bright26, tr("LENGTH"), this,
+		Knob::LabelRendering::LegacyFixedFontSize);
+	m_humanizeLengthKnob->setHintText(tr("Length humanize:"), " %");
+
+	m_humanizeReferenceCombo = new ComboBox();
+	m_humanizeReferenceCombo->setToolTip(tr("What the timing variation is measured against"));
+
+	grooveLayout->addWidget(m_humanizeTimingKnob, 0, 0);
+	grooveLayout->addWidget(m_humanizeVelocityKnob, 0, 1);
+	grooveLayout->addWidget(m_humanizeLengthKnob, 0, 2);
+	grooveLayout->addWidget(new QLabel(tr("Reference:")), 1, 0);
+	grooveLayout->addWidget(m_humanizeReferenceCombo, 1, 1, 1, 2);
+	instrumentFunctionsLayout->addWidget(grooveGroup);
+
 	instrumentFunctionsLayout->addStretch();
 
 	// MIDI tab
@@ -451,6 +480,10 @@ void InstrumentTrackWindow::modelChanged()
 	m_swingKnob->setModel(m_track->swingModel());
 	m_velocitySensitivityKnob->setModel(m_track->velocitySensitivityModel());
 	m_velocityRandomKnob->setModel(m_track->velocityRandomModel());
+	m_humanizeTimingKnob->setModel(m_track->humanizeTimingModel());
+	m_humanizeVelocityKnob->setModel(m_track->humanizeVelocityModel());
+	m_humanizeLengthKnob->setModel(m_track->humanizeLengthModel());
+	m_humanizeReferenceCombo->setModel(m_track->humanizeReferenceModel());
 	m_pianoView->setModel(&m_track->m_piano);
 
 	if (m_track->instrument() && m_track->instrument()->isBendable())

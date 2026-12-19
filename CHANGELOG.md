@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Theme palette sync:** the large gray areas (instrument windows, controller rack, effect chain) now follow the theme's Base Color and the input fields its Input Fields Color, so they can be recoloured from the theme color chooser instead of staying at the hard-coded palette gray.
 
 ### Added
+- **Track-level humanize:** every instrument track has timing, velocity and length humanization (0-100 %) with a reference selector (Grid / Swing / Triplet) that decides what the timing variation is measured against. It runs during playback on every note of the track, so it also applies to arpeggiated notes.
+- **Seeded melody generator:** the Piano Roll note-tools menu has "Generate melody..." (seed, density, octaves, note-length feel, replace) and "Regenerate melody from seed". The generator uses the current key/scale, is fully deterministic, and stores its seed and settings on the MIDI clip so the exact melody can be reproduced later.
 - **Loop auto-fit can be toggled per editor:** right-clicking the loop area offers "Auto-fit loop to content". In auto mode the loop follows the exact first note start and last note end (no grid snapping, no gap); switching it off keeps the loop exactly where it is, so it can be dragged freely.
 - **Exact automatic step count:** with auto-resize enabled the MIDI clip's step count now follows the exact end of the last note instead of being rounded to full bars, and is stored/shown with 6 decimals (Song Editor, Pattern Editor, Piano Roll, Automation Editor and MIDI export all use the same value).
 

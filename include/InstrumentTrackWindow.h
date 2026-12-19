@@ -50,6 +50,7 @@ class InstrumentMidiIOView;
 class InstrumentTuningView;
 class InstrumentSoundShapingView;
 class InstrumentTrackView;
+class ComboBox;
 class Knob;
 class LcdFloatSpinBox;
 class LcdSpinBox;
@@ -167,6 +168,10 @@ private:
 	InstrumentSoundShapingView * m_ssView;
 	InstrumentFunctionNoteStackingView* m_noteStackingView;
 	InstrumentFunctionArpeggioView* m_arpeggioView;
+	Knob* m_humanizeTimingKnob;
+	Knob* m_humanizeVelocityKnob;
+	Knob* m_humanizeLengthKnob;
+	ComboBox* m_humanizeReferenceCombo;
 	QWidget* m_instrumentFunctionsView; // container of note stacking and arpeggio
 	InstrumentMidiIOView * m_midiView;
 	EffectRackView * m_effectView;

@@ -275,6 +275,10 @@ protected slots:
 	void editSemitoneColors();
 	//! Shifts the rainbow hue distribution to a new random position.
 	void randomizeRainbow();
+	//! Opens the seeded melody generator and fills the clip with its result.
+	void generateMelody();
+	//! Re-applies the generator settings stored in the current clip.
+	void regenerateMelody();
 
 	void changeSnapMode();
 	void syncQuantizeFromSharedSettings();
@@ -580,6 +584,9 @@ private:
 	//! Returns the colour a note should be drawn with, honouring a per-note
 	//! custom colour first and then the current colour mode.
 	QColor noteColorFor( const Note* note ) const;
+	//! Deterministically generates notes from a "key=value;..." spec and
+	//! stores the spec on the clip so the result can be reproduced.
+	void applyGeneratedMelody( const QString& spec );
 	QColor m_textColor;
 	QColor m_textColorLight;
 	QColor m_textShadow;

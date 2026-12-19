@@ -134,6 +134,11 @@ public slots:
 	void setSteps( int newSteps );
 	void setFractionalSteps( float steps );
 	int steps() const { return m_steps; }
+
+	//! Parameters of the last melody generation (seed and settings), so the
+	//! exact result can be reproduced from the clip later.
+	const QString& generatorData() const { return m_generatorData; }
+	void setGeneratorData( const QString& data ) { m_generatorData = data; }
 	float fractionalSteps() const { return m_fractionalSteps > 0.0f ? m_fractionalSteps : static_cast<float>(m_steps); }
 	void duplicateContent();
 	void scaleContent( float percentage );
@@ -163,6 +168,7 @@ private:
 	NoteVector m_notes;
 	int m_steps;
 	float m_fractionalSteps = 0.0f;
+	QString m_generatorData;
 	float m_userSteps = 0.0f;
 
 	MidiClip * adjacentMidiClipByOffset(int offset) const;

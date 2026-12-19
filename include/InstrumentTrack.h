@@ -259,6 +259,14 @@ public:
 		return &m_velocityRandomModel;
 	}
 
+	//! Playback-time humanization amounts (timing / velocity / length), in
+	//! percent, and the reference the timing jitter is measured against
+	//! (0 = grid, 1 = swing, 2 = triplet).
+	FloatModel* humanizeTimingModel() { return &m_humanizeTimingModel; }
+	FloatModel* humanizeVelocityModel() { return &m_humanizeVelocityModel; }
+	FloatModel* humanizeLengthModel() { return &m_humanizeLengthModel; }
+	ComboBoxModel* humanizeReferenceModel() { return &m_humanizeReferenceModel; }
+
 	IntModel * mixerChannelModel()
 	{
 		return &m_mixerChannelModel;
@@ -403,6 +411,10 @@ private:
 	FloatModel m_swingModel;
 	FloatModel m_velocitySensitivityModel;
 	FloatModel m_velocityRandomModel;
+	FloatModel m_humanizeTimingModel;
+	FloatModel m_humanizeVelocityModel;
+	FloatModel m_humanizeLengthModel;
+	ComboBoxModel m_humanizeReferenceModel;
 	std::vector<VelocityMapping> m_velocityMappings;
 	IntModel m_mixerChannelModel;
 	IntModel m_midiGroupModel;
