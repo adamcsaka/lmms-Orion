@@ -52,6 +52,10 @@ namespace lmms
 
 class MidiClip;
 
+namespace GroupEdit
+{
+class Mirror;
+}
 
 namespace gui
 {
@@ -60,6 +64,7 @@ class ComboBox;
 class PositionLine;
 class SimpleTextFloat;
 class TimeLineWidget;
+class TrackContainerView;
 
 
 class PianoRoll : public QWidget
@@ -345,6 +350,11 @@ private:
 
 	void shiftPos(int amount);
 	void shiftPos(const NoteVector& notes, int amount);
+	// -- collapsed track group editing (see GroupEdit.h) ---------
+	TrackContainerView* groupEditContainerView() const;
+	GroupEdit::Mirror groupEditMirror() const;
+	void addEditCheckPoint();
+	// -------------------------------------------------------------
 	void shiftSemiTone(int amount);
 	void shiftSemiTone(const NoteVector& notes, int amount);
 	void flipHorizontally();

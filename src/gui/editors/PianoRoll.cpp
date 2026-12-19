@@ -70,11 +70,13 @@
 #include "embed.h"
 #include "GuiApplication.h"
 #include "FontHelper.h"
+#include "GroupEdit.h"
 #include "InstrumentTrack.h"
 #include "KeyboardShortcuts.h"
 #include "lmms_math.h"
 #include "MainWindow.h"
 #include "MidiClip.h"
+#include "PatternEditor.h"
 #include "PatternStore.h"
 #include "PianoView.h"
 #include "PositionLine.h"
@@ -852,7 +854,25 @@ void PianoRoll::duplicateNotes()
 	const NoteVector selectedNotes = getSelectedNotes();
 	const auto& notes = selectedNotes.empty() ? m_midiClip->notes() : selectedNotes;
 
-	m_midiClip->duplicateNotes(notes);
+	GroupEdit::Mirror mirror = groupEditMirror();
+	tick_t offset = 0;
+	bool mirrored = false;
+	if (mirror.isActive())
+	{
+		mirror.setRange(GroupEdit::rangeOfNotes(m_midiClip, notes));
+		offset = mirror.range().end - mirror.range().start;
+		mirrored = mirror.range().valid && offset > 0;
+	}
+
+	if (mirrored)
+	{
+		mirror.addCheckPoint();
+		m_midiClip->saveJournallingState(false);
+		m_midiClip->duplicateNotes(notes);
+		m_midiClip->restoreJournallingState();
+		mirror.duplicate(offset);
+	}
+	else { m_midiClip->duplicateNotes(notes); }
 
 	update();
 	getGUI()->songEditor()->update();
@@ -1476,8 +1496,6 @@ void PianoRoll::shiftPos(int amount) //Shift notes pos by amount
 
 void PianoRoll::shiftPos(const NoteVector& notes, int amount)
 {
-	m_midiClip->addJournalCheckPoint();
-
 	if (notes.empty()) {
 		return;
 	}
@@ -1487,14 +1505,63 @@ void PianoRoll::shiftPos(const NoteVector& notes, int amount)
 	auto shiftAmount = (leftMostPos > -amount) ? amount : -leftMostPos;
 	if (shiftAmount == 0) { return; }
 
+	GroupEdit::Mirror mirror = groupEditMirror();
+	if (mirror.isActive())
+	{
+		mirror.setRange(GroupEdit::rangeOfNotes(m_midiClip, notes));
+		mirror.addCheckPoint();
+	}
+	else { m_midiClip->addJournalCheckPoint(); }
+
 	for (Note *note : notes) { note->setPos( note->pos() + shiftAmount ); }
 
 	m_midiClip->rearrangeAllNotes();
 	m_midiClip->updateLength();
 	m_midiClip->dataChanged();
+
+	if (mirror.isActive()) { mirror.moveBy(shiftAmount); }
+
 	// we modified the song
 	update();
 	getGUI()->songEditor()->update();
+}
+
+
+
+
+TrackContainerView* PianoRoll::groupEditContainerView() const
+{
+	if( m_midiClip == nullptr ) { return nullptr; }
+	if( m_midiClip->isInPattern() )
+	{
+		return getGUI()->patternEditor() != nullptr
+			? getGUI()->patternEditor()->m_editor : nullptr;
+	}
+	return getGUI()->songEditor() != nullptr
+		? getGUI()->songEditor()->m_editor : nullptr;
+}
+
+
+
+
+GroupEdit::Mirror PianoRoll::groupEditMirror() const
+{
+	return GroupEdit::Mirror(
+		m_midiClip != nullptr ? m_midiClip->getTrack() : nullptr,
+		groupEditContainerView(), m_midiClip );
+}
+
+
+
+
+void PianoRoll::addEditCheckPoint()
+{
+	if( m_midiClip == nullptr ) { return; }
+	GroupEdit::Mirror mirror = groupEditMirror();
+	// One user gesture must be one undo step: when a collapsed group is
+	// being edited, checkpoint the whole container instead of the clip.
+	if( mirror.isActive() ) { mirror.addCheckPoint(); }
+	else { m_midiClip->addJournalCheckPoint(); }
 }
 
 
@@ -2237,7 +2304,7 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 						m_currentNote->endPos() * m_ppb / TimePos::ticksPerBar() - resizeGripWidth(*m_currentNote)
 					&& m_currentNote->length() > 0 )
 				{
-					m_midiClip->addJournalCheckPoint();
+					addEditCheckPoint();
 					// then resize the note
 					m_action = Action::ResizeNote;
 
@@ -2265,7 +2332,7 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 				{
 					if( ! created_new_note )
 					{
-						m_midiClip->addJournalCheckPoint();
+						addEditCheckPoint();
 					}
 
 					// otherwise move it
@@ -2704,6 +2771,61 @@ void PianoRoll::mouseReleaseEvent( QMouseEvent * me )
 			// time in the note-array of clip
 			m_midiClip->rearrangeAllNotes();
 
+			// Mirror the committed move/resize to the other group members.
+			if( m_currentNote != nullptr )
+			{
+				GroupEdit::Mirror mirror = groupEditMirror();
+				if( mirror.isActive() )
+				{
+					mirror.setRange( GroupEdit::rangeOfNotes(
+						m_midiClip, getSelectedNotes(), true ) );
+					const tick_t posDelta =
+						m_currentNote->pos().getTicks() - m_currentNote->oldPos().getTicks();
+					const tick_t lenDelta =
+						m_currentNote->length().getTicks() - m_currentNote->oldLength().getTicks();
+					if( posDelta != 0 ) { mirror.moveBy( posDelta ); }
+					if( lenDelta != 0 ) { mirror.resizeBy( lenDelta ); }
+				}
+			}
+		}
+		else if( m_action == Action::ResizeNote )
+		{
+			if( m_currentNote != nullptr )
+			{
+				GroupEdit::Mirror mirror = groupEditMirror();
+				if( mirror.isActive() )
+				{
+					mirror.setRange( GroupEdit::rangeOfNotes(
+						m_midiClip, getSelectedNotes(), true ) );
+
+					const bool sticky = ( me->modifiers() & Qt::ShiftModifier )
+						&& ( ( me->modifiers() & Qt::ControlModifier )
+							|| selectionCount() == 1 );
+					if( sticky )
+					{
+						// The source pushed every posterior note by the amount
+						// the right-most selected note end moved; push the
+						// peers from the pre-drag frontier by the same delta.
+						tick_t oldEnd = 0;
+						tick_t newEnd = 0;
+						for( Note* note : getSelectedNotes() )
+						{
+							oldEnd = std::max( oldEnd,
+								note->oldPos().getTicks() + note->oldLength().getTicks() );
+							newEnd = std::max( newEnd,
+								note->pos().getTicks() + note->length().getTicks() );
+						}
+						mirror.shiftAfter(
+							GroupEdit::absoluteTick( m_midiClip, oldEnd ),
+							newEnd - oldEnd );
+					}
+					else if( !( me->modifiers() & Qt::ShiftModifier ) )
+					{
+						mirror.resizeBy( m_currentNote->length().getTicks()
+							- m_currentNote->oldLength().getTicks() );
+					}
+				}
+			}
 		}
 		else if (m_action == Action::Strum || m_strumEnabled)
 		{
@@ -2713,7 +2835,22 @@ void PianoRoll::mouseReleaseEvent( QMouseEvent * me )
 		{
 			bool deleteShortEnds = me->modifiers() & Qt::ShiftModifier;
 			const NoteVector selectedNotes = getSelectedNotes();
+			GroupEdit::Mirror mirror = groupEditMirror();
+			const bool mirrored = mirror.isActive();
+			if( mirrored )
+			{
+				mirror.addCheckPoint();
+				// The container checkpoint above already covers this clip.
+				m_midiClip->saveJournallingState( false );
+			}
 			m_midiClip->splitNotesAlongLine(!selectedNotes.empty() ? selectedNotes : m_midiClip->notes(), TimePos(m_knifeStartTickPos), m_knifeStartKey, TimePos(m_knifeEndTickPos), m_knifeEndKey, deleteShortEnds);
+			if( mirrored )
+			{
+				m_midiClip->restoreJournallingState();
+				const tick_t origin = GroupEdit::absoluteTick( m_midiClip, 0 );
+				mirror.knife( origin + m_knifeStartTickPos, m_knifeStartKey,
+					origin + m_knifeEndTickPos, m_knifeEndKey, deleteShortEnds );
+			}
 			m_knifeDown = false;
 		}
 
@@ -5518,6 +5655,9 @@ void PianoRoll::copyToClipboard( const NoteVector & notes ) const
 	dataFile.content().appendChild( note_list );
 
 	TimePos start_pos( notes.front()->pos().getBar(), 0 );
+	// Store the base so a paste can map the clipboard range back onto the
+	// source clip (used by collapsed-group editing).
+	note_list.setAttribute( "basepos", start_pos.getTicks() );
 	for( const Note *note : notes )
 	{
 		Note clip_note( *note );
@@ -5599,21 +5739,55 @@ void PianoRoll::pasteNotes()
 
 		if( ! list.isEmpty() )
 		{
-			m_midiClip->addJournalCheckPoint();
-		}
+			// Range the clipboard notes cover in the source clip, so the
+			// same region can be duplicated on every group member. Positions
+			// in the clipboard are relative to the bar stored as "basepos".
+			const QDomElement noteListElement =
+				dataFile.content().firstChildElement( "note-list" );
+			const tick_t clipboardBase = noteListElement.isNull() ? 0
+				: noteListElement.attribute( "basepos", "0" ).toInt();
 
-		for( int i = 0; ! list.item( i ).isNull(); ++i )
-		{
-			// create the note
-			Note cur_note;
-			cur_note.restoreState( list.item( i ).toElement() );
-			cur_note.setPos(cur_note.pos() + Note::quantized(m_timeLine->timeline()->pos(), quantization()));
+			tick_t clipMin = std::numeric_limits<tick_t>::max();
+			tick_t clipMax = std::numeric_limits<tick_t>::lowest();
+			for( int i = 0; ! list.item( i ).isNull(); ++i )
+			{
+				const QDomElement noteElement = list.item( i ).toElement();
+				const tick_t notePos = noteElement.attribute( "pos" ).toInt();
+				const tick_t noteLen = noteElement.attribute( "len" ).toInt();
+				clipMin = std::min( clipMin, notePos );
+				clipMax = std::max( clipMax, notePos + std::max<tick_t>( 0, noteLen ) );
+			}
+			clipMin += clipboardBase;
+			clipMax += clipboardBase;
 
-			// select it
-			cur_note.setSelected( true );
+			const TimePos pasteOffset =
+				Note::quantized(m_timeLine->timeline()->pos(), quantization());
 
-			// add to MIDI clip
-			m_midiClip->addNote( cur_note, false );
+			GroupEdit::Mirror mirror = groupEditMirror();
+			const bool mirrored = mirror.isActive() && clipMax > clipMin;
+			if( mirrored )
+			{
+				const tick_t origin = GroupEdit::absoluteTick(m_midiClip, 0);
+				mirror.setRange( { origin + clipMin, origin + clipMax, true } );
+				mirror.addCheckPoint();
+			}
+			else { m_midiClip->addJournalCheckPoint(); }
+
+			for( int i = 0; ! list.item( i ).isNull(); ++i )
+			{
+				// create the note
+				Note cur_note;
+				cur_note.restoreState( list.item( i ).toElement() );
+				cur_note.setPos(cur_note.pos() + pasteOffset);
+
+				// select it
+				cur_note.setSelected( true );
+
+				// add to MIDI clip
+				m_midiClip->addNote( cur_note, false );
+			}
+
+			if( mirrored ) { mirror.duplicate( pasteOffset.getTicks() ); }
 		}
 
 		// we only have to do the following lines if we pasted at

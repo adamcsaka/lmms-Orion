@@ -350,6 +350,46 @@ private slots:
 		QCOMPARE(song->automatedValuesAt(0)[&model], 50.0f);
 	}
 
+	void testSplitAt()
+	{
+		using namespace lmms;
+
+		AutomationClip c(nullptr);
+		c.setProgressionType(AutomationClip::ProgressionType::Linear);
+		c.putValue(0, 0.0f, false);
+		c.putValue(100, 1.0f, false);
+
+		// Split at 50 and push the later part by 25: the interpolated node
+		// keeps the curve's value and the old node moves to 125.
+		c.splitAt(TimePos(50), 25);
+
+		const auto& map = c.getTimeMap();
+		QVERIFY(map.contains(TimePos(0)));
+		QVERIFY(map.contains(TimePos(50)));
+		QVERIFY(!map.contains(TimePos(100)));
+		QVERIFY(map.contains(TimePos(125)));
+		QVERIFY(qAbs(map[TimePos(50)].getInValue() - 0.5f) < 0.001f);
+	}
+
+	void testShiftNodesInRange()
+	{
+		using namespace lmms;
+
+		AutomationClip c(nullptr);
+		c.putValue(0, 0.0f, false);
+		c.putValue(100, 1.0f, false);
+		c.putValue(200, 0.0f, false);
+
+		// No modulo wrap: 100 moves to 250 instead of wrapping around.
+		c.shiftNodesInRange(TimePos(50), TimePos(150), 150);
+
+		const auto& map = c.getTimeMap();
+		QVERIFY(map.contains(TimePos(0)));
+		QVERIFY(!map.contains(TimePos(100)));
+		QVERIFY(map.contains(TimePos(200)));
+		QVERIFY(map.contains(TimePos(250)));
+	}
+
 };
 
 QTEST_GUILESS_MAIN(AutomationTrackTest)

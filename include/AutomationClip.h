@@ -233,6 +233,29 @@ public:
 	void setFractionalSteps( float steps );
 	void shiftNodes( int deltaTicks );
 
+	//! @brief Splits the time map at \a cutTick.
+	//!
+	//! An interpolated node is inserted at the cut (unless one already
+	//! exists) so both sides keep their values, then every node after the cut
+	//! is shifted by \a laterDelta. Unlike shiftNodes() there is no modulo
+	//! wrap: the later part keeps its order and may move past the clip length.
+	//! Locks the clip mutex.
+	void splitAt( const TimePos& cutTick, tick_t laterDelta = 0 );
+
+	//! @brief Shifts nodes whose key is in [start, end) by \a delta.
+	//! No modulo wrap; nodes are clamped to tick 0. Locks the clip mutex.
+	void shiftNodesInRange( const TimePos& start, const TimePos& end,
+							tick_t delta );
+
+	//! @brief Shifts every node at/after \a start by \a delta.
+	//! No modulo wrap; nodes are clamped to tick 0. Locks the clip mutex.
+	void shiftNodesAfter( const TimePos& start, tick_t delta );
+
+	//! @brief Copies nodes in [start, end) to key + \a offset.
+	//! Locks the clip mutex.
+	void duplicateNodesInRange( const TimePos& start, const TimePos& end,
+								tick_t offset );
+
 	static int quantization() { return s_quantization; }
 	static void setQuantization(int q) { s_quantization = q; }
 

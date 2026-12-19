@@ -26,6 +26,8 @@
 
 #include "AutomationClip.h"
 
+#include <limits>
+
 #include "AutomationNode.h"
 #include "AutomationClipView.h"
 #include "AutomationTrack.h"
@@ -798,6 +800,115 @@ void AutomationClip::shiftNodes(int deltaTicks)
 	m_timeMap = tempMap;
 	cleanObjects();
 	generateTangents();
+	emit dataChanged();
+}
+
+
+
+
+void AutomationClip::splitAt( const TimePos& cutTick, tick_t laterDelta )
+{
+	QMutexLocker m( &m_clipMutex );
+	if( m_timeMap.isEmpty() ) { return; }
+
+	const TimePos cut( std::max<tick_t>( 0, cutTick.getTicks() ) );
+
+	// Interpolated node so both sides of the cut keep the curve's value.
+	if( !m_timeMap.contains( cut ) )
+	{
+		putValue( cut, valueAt( cut ), false, true );
+	}
+
+	if( laterDelta != 0 )
+	{
+		timeMap tempMap;
+		for( auto it = m_timeMap.begin(); it != m_timeMap.end(); ++it )
+		{
+			tick_t newPos = POS( it );
+			if( newPos > cut.getTicks() )
+			{
+				newPos = std::max<tick_t>( 0, newPos + laterDelta );
+			}
+			tempMap[newPos] = AutomationNode( this, INVAL( it ), OUTVAL( it ), newPos );
+		}
+		m_timeMap = tempMap;
+	}
+
+	cleanObjects();
+	generateTangents();
+	updateLength();
+	emit dataChanged();
+}
+
+
+
+
+void AutomationClip::shiftNodesInRange( const TimePos& start, const TimePos& end,
+										tick_t delta )
+{
+	QMutexLocker m( &m_clipMutex );
+	if( delta == 0 || m_timeMap.isEmpty() ) { return; }
+
+	const tick_t lo = std::min( start.getTicks(), end.getTicks() );
+	const tick_t hi = std::max( start.getTicks(), end.getTicks() );
+
+	std::vector<tick_t> oldKeys;
+	std::vector<std::pair<tick_t, AutomationNode>> moved;
+	for( auto it = m_timeMap.lowerBound( TimePos( lo ) );
+			it != m_timeMap.end() && POS( it ) < hi; ++it )
+	{
+		const tick_t newPos = std::max<tick_t>( 0, POS( it ) + delta );
+		moved.emplace_back( newPos,
+			AutomationNode( this, INVAL( it ), OUTVAL( it ), newPos ) );
+		oldKeys.push_back( POS( it ) );
+	}
+	if( oldKeys.empty() ) { return; }
+
+	for( tick_t key : oldKeys ) { m_timeMap.remove( TimePos( key ) ); }
+	for( auto& entry : moved ) { m_timeMap[entry.first] = entry.second; }
+
+	cleanObjects();
+	generateTangents();
+	updateLength();
+	emit dataChanged();
+}
+
+
+
+
+void AutomationClip::shiftNodesAfter( const TimePos& start, tick_t delta )
+{
+	shiftNodesInRange( start,
+		TimePos( std::numeric_limits<tick_t>::max() ), delta );
+}
+
+
+
+
+void AutomationClip::duplicateNodesInRange( const TimePos& start,
+	const TimePos& end, tick_t offset )
+{
+	QMutexLocker m( &m_clipMutex );
+	if( offset == 0 || m_timeMap.isEmpty() ) { return; }
+
+	const tick_t lo = std::min( start.getTicks(), end.getTicks() );
+	const tick_t hi = std::max( start.getTicks(), end.getTicks() );
+
+	std::vector<std::pair<tick_t, AutomationNode>> copies;
+	for( auto it = m_timeMap.lowerBound( TimePos( lo ) );
+			it != m_timeMap.end() && POS( it ) < hi; ++it )
+	{
+		const tick_t newPos = std::max<tick_t>( 0, POS( it ) + offset );
+		copies.emplace_back( newPos,
+			AutomationNode( this, INVAL( it ), OUTVAL( it ), newPos ) );
+	}
+	if( copies.empty() ) { return; }
+
+	for( auto& entry : copies ) { m_timeMap[entry.first] = entry.second; }
+
+	cleanObjects();
+	generateTangents();
+	updateLength();
 	emit dataChanged();
 }
 
