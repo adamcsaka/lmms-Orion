@@ -105,6 +105,8 @@ public:
 
 signals:
 	void loopEnabledChanged(bool enabled);
+	//! Emitted when the visible loop bounds change through auto-fit/manual mode.
+	void loopPointsChanged();
 	void stopBehaviourChanged(lmms::Timeline::StopBehaviour behaviour);
 	void positionChanged();
 	void positionJumped();

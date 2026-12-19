@@ -62,12 +62,18 @@ void Timeline::setLoopAutoFitManual(bool manual)
 		m_loopEnd = m_autoFitLoopEnd;
 	}
 	m_loopAutoFitManual = manual;
+	emit loopPointsChanged();
 }
 
 void Timeline::setLoopAutoFitRange(const TimePos& begin, const TimePos& end)
 {
+	if (m_autoFitLoopBegin == begin && m_autoFitLoopEnd == end)
+	{
+		return;
+	}
 	m_autoFitLoopBegin = begin;
 	m_autoFitLoopEnd = end;
+	emit loopPointsChanged();
 }
 
 void Timeline::setLoopBegin(TimePos begin)
