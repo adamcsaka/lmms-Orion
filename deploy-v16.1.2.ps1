@@ -87,8 +87,16 @@ Compress-Archive -Path $dest -DestinationPath $zipPath -CompressionLevel Optimal
 $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
 $nsiPath = "C:\lmms\nsis-build\lmms-orion-v16.1.2.nsi"
 if ((Test-Path $nsis) -and (Test-Path $nsiPath)) {
-    Write-Host "Building installer with NSIS ($nsiPath) ..."
-    & $nsis $nsiPath
+    # If the normal folder was locked, package the timestamped fallback folder
+    # instead of silently building an installer from the old build.
+    $effectiveNsi = $nsiPath
+    if ($dest -ne $TargetDir) {
+        $effectiveNsi = Join-Path $env:TEMP "lmms-orion-v16.1.2-deploy.nsi"
+        (Get-Content $nsiPath -Raw) -replace [regex]::Escape($TargetDir), $dest |
+            Set-Content -Encoding UTF8 $effectiveNsi
+    }
+    Write-Host "Building installer with NSIS ($effectiveNsi) ..."
+    & $nsis $effectiveNsi
     if ($LASTEXITCODE -ne 0) { Write-Warning "NSIS installer build failed (exit $LASTEXITCODE)" }
 } else {
     Write-Warning "NSIS not found or .nsi script missing - skipping installer build"
