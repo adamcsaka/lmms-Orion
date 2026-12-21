@@ -31,10 +31,12 @@
 
 #include <QObject>
 
+#include "AutomatableModel.h"
 #include "Controller.h"
 #include "JournallingObject.h"
 #include "ValueBuffer.h"
 
+#include <memory>
 #include <vector>
 
 namespace lmms
@@ -84,17 +86,26 @@ public:
 	// deviation around 0.5, base offsets the whole range, invert flips it,
 	// phase/speed give periodic controllers (LFO) their own waveform
 	// evolution per target.
+	//
+	// The shaping parameters are real models (not plain floats), so another
+	// controller can be attached to them ("nested" modulation) and their
+	// connections are saved with the connection. This works to any depth.
 	void setModulation( float amount, float phaseDeg, float speed, bool invert, float base = 0.0f );
-	float modAmount() const { return m_modAmount; }
-	float modPhase() const { return m_modPhase; }
-	float modSpeed() const { return m_modSpeed; }
+	FloatModel* modAmountModel() { return m_modAmountModel.get(); }
+	FloatModel* modPhaseModel() { return m_modPhaseModel.get(); }
+	FloatModel* modSpeedModel() { return m_modSpeedModel.get(); }
+	FloatModel* modBaseModel() { return m_modBaseModel.get(); }
+	float modAmount() const { return m_modAmountModel->value(); }
+	float modPhase() const { return m_modPhaseModel->value(); }
+	float modSpeed() const { return m_modSpeedModel->value(); }
 	bool modInvert() const { return m_modInvert; }
-	float modBase() const { return m_modBase; }
+	float modBase() const { return m_modBaseModel->value(); }
 
 	// Master switch for the shaping above: when disabled the controller
 	// value passes through untouched while the stored settings are kept.
 	void setModulationEnabled( bool enabled ) { m_modEnabled = enabled; m_lastShapedPeriod = -1; }
 	bool modEnabled() const { return m_modEnabled; }
+	void setModulationInvert( bool invert ) { m_modInvert = invert; m_lastShapedPeriod = -1; }
 
 	inline void setTargetName( const QString & _name );
 
@@ -138,11 +149,13 @@ protected:
 
 	ValueBuffer m_shapedBuffer;
 	long m_lastShapedPeriod;
-	float m_modAmount;
-	float m_modPhase;
-	float m_modSpeed;
+	//! Shaping parameters. Owned here (no QObject parent) and destroyed
+	//! before the controller they may be connected to.
+	std::unique_ptr<FloatModel> m_modAmountModel;
+	std::unique_ptr<FloatModel> m_modPhaseModel;
+	std::unique_ptr<FloatModel> m_modSpeedModel;
+	std::unique_ptr<FloatModel> m_modBaseModel;
 	bool m_modInvert;
-	float m_modBase;
 	bool m_modEnabled = true;
 	float m_freePhase;
 

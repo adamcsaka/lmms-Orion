@@ -77,6 +77,11 @@ public:
 		return m_tabWidget;
 	}
 
+	EffectRackView * effectRackView() const
+	{
+		return m_effectView;
+	}
+
 	InstrumentTrack * model()
 	{
 		return castModel<InstrumentTrack>();

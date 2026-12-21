@@ -60,9 +60,16 @@ public:
 		return castModel<Effect>();
 	}
 
+	//! The effect's own control window (nullptr for effects without controls).
+	EffectControlDialog* controlView() const
+	{
+		return m_controlView;
+	}
+
 	static constexpr int DEFAULT_WIDTH = 215;
 	static constexpr int DEFAULT_HEIGHT = 60;
 	
+	void highlight();
 	void mouseMoveEvent(QMouseEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
 	void mouseReleaseEvent(QMouseEvent* event) override;
@@ -101,6 +108,7 @@ private:
 	EffectControlDialog * m_controlView;
 	
 	bool m_dragging;
+	bool m_highlighted = false;
 	int m_lastCorruptState = -1;
 
 } ;

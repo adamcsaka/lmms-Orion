@@ -1036,6 +1036,13 @@ void MainWindow::help()
 
 
 
+void MainWindow::showWindow( QWidget * window )
+{
+	toggleWindow( window, true );
+}
+
+
+
 void MainWindow::toggleWindow( QWidget *window, bool forceShow )
 {
 	// All "windows" should be inside a SubWindow, because the use of activeSubWindow() depends on it

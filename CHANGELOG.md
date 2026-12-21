@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.7.1] - 2026-12-21
+
+> Effects workflow milestone: every effect window can jump to its rack, FX groups carry their LFOs, control shortcuts and nested modulation, and horizontal bar sliders drag smoothly.
+
+### Added
+- **Jump to effect rack:** effect control windows have a button next to Detach (and a "Jump to effect rack" context-menu action) that raises the owning rack: for mixer effects it opens the Mixer on the right channel, for instrument/sample track effects it opens the track window on the Effects tab, and the effect is scrolled into view and highlighted briefly.
+- **Save FX / Load FX keeps modulation and shortcuts:** an effect group now stores the LFO controllers connected to its controls (including custom waveforms) together with the per-target modulation settings, and the per-control keyboard shortcuts bound in the effect's control window. Loading recreates the LFOs in the controller rack, reconnects them to the matching controls and restores the shortcuts; a shortcut that clashes with an existing one asks whether to take it over, skip it or skip all.
+- **Append or replace on Load FX:** when the rack is not empty the dialog asks whether to append the loaded effects after the existing ones or replace the whole chain.
+- **Nested modulation is saved:** the MODULATION amount/phase/speed/base knobs of a connection are real models now, so further controllers can be attached to them and the whole chain (to any depth) is saved in the project and in FX groups.
+
+### Fixed
+- **Horizontal bar sliders (e.g. Hard Limiter) jumped while dragging:** `BarModelEditor` treated the cursor position as an absolute value while the drag only delivers incremental movement, so every move snapped back to the press position. The accumulated position is remembered now and the bar follows the drag smoothly in both directions.
+- **Identical SoundFonts were bundled several times:** saving a project bundle copies an identical `.sf2`/`.sf3` only once into `resources/` and points every track at that single copy; different banks that share a file name still get distinct names.
+
+---
+
 ## [v16.6] - 2026-12-21
 
 > Interaction milestone: every effect window now says which track / mixer channel it belongs to, and knob/slider/fader drags hide the cursor and use pure relative movement instead of warping it across screen edges.

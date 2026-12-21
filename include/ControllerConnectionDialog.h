@@ -42,6 +42,7 @@ namespace lmms
 {
 
 class AutoDetectMidiController;
+class ControllerConnection;
 
 namespace gui
 {
@@ -69,11 +70,11 @@ public:
 	}
 
 	// Per-target modulation shaping chosen in the MODULATION section
-	float modAmount() const { return m_modAmountModel.value(); }
-	float modPhase() const { return m_modPhaseModel.value(); }
-	float modSpeed() const { return m_modSpeedModel.value(); }
+	float modAmount() const { return m_amountModel->value(); }
+	float modPhase() const { return m_phaseModel->value(); }
+	float modSpeed() const { return m_speedModel->value(); }
 	bool modInvert() const { return m_modInvertModel.value(); }
-	float modBase() const { return m_modBaseModel.value(); }
+	float modBase() const { return m_baseModel->value(); }
 	bool modEnabled() const;
 
 public slots:
@@ -119,6 +120,13 @@ private:
 	FloatModel m_modSpeedModel;
 	FloatModel m_modBaseModel;
 	BoolModel m_modInvertModel;
+	//! Models currently behind the shaping knobs: first the local models
+	//! above, then (once the target has a connection) the connection's own
+	//! persistent models, which can themselves be driven by controllers.
+	FloatModel* m_amountModel;
+	FloatModel* m_phaseModel;
+	FloatModel* m_speedModel;
+	FloatModel* m_baseModel;
 
 	Controller * m_controller;
 	const AutomatableModel * m_targetModel;
@@ -128,6 +136,14 @@ private:
 
 	void updateModulationEnabled();
 	void applyUserSelection();
+	//! Routes the shaping knobs to the connection's persistent models. With
+	//! \a transferFromLocal a controller attached to a local knob is moved
+	//! onto the persistent model so it survives the dialog.
+	void bindToConnection( ControllerConnection* cc, bool transferFromLocal );
+	//! Routes the shaping knobs back to the local models (before the
+	//! connection is deleted on cancel).
+	void unbindFromConnection( ControllerConnection* cc );
+	void applyModulationLive();
 
 	// State snapshot for live-apply + cancel-restore
 	bool m_liveApplied = false;
@@ -137,6 +153,12 @@ private:
 	//! one model cannot overwrite the stored values of the others.
 	bool m_initializing = true;
 	Controller * m_origController = nullptr;
+	//! Controllers attached to the connection's shaping models when the
+	//! dialog was opened (restored on cancel).
+	Controller* m_origAmountController = nullptr;
+	Controller* m_origPhaseController = nullptr;
+	Controller* m_origSpeedController = nullptr;
+	Controller* m_origBaseController = nullptr;
 	float m_origModAmount = 1.0f;
 	float m_origModPhase = 0.0f;
 	float m_origModSpeed = 1.0f;

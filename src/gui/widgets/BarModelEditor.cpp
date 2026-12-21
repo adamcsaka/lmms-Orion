@@ -68,7 +68,17 @@ void BarModelEditor::setPosition(const QPoint& p)
 	FloatModel* mod = model();
 	if (mod->range() == 0) { return; }
 
-	const float percentage = static_cast<float>(p.x() - valueRect().left()) / valueRect().width();
+	const QRect valueArea = valueRect();
+	if (valueArea.width() <= 0) { return; }
+
+	// During a drag the real cursor is pinned by the hidden drag cursor and
+	// the base class passes the accumulated virtual position here. Remember
+	// it (clamped to the bar) so the next relative movement continues from
+	// the current value instead of snapping back to the press position.
+	const int clampedX = qBound(valueArea.left(), p.x(), valueArea.right());
+	m_lastMousePos = QPoint(clampedX, p.y());
+
+	const float percentage = static_cast<float>(clampedX - valueArea.left()) / valueArea.width();
 	const float scaledValue = mod->inverseNormValue(percentage);
 	const auto step = mod->step<float>();
 	const float roundedValue = std::round(scaledValue / step) * step;

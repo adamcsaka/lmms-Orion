@@ -49,11 +49,11 @@ ControllerConnection::ControllerConnection(Controller * _controller) :
 	m_ownsController(false),
 	m_shapedBuffer( Engine::audioEngine()->framesPerPeriod() ),
 	m_lastShapedPeriod( -1 ),
-	m_modAmount( 1.0f ),
-	m_modPhase( 0.0f ),
-	m_modSpeed( 1.0f ),
+	m_modAmountModel( std::make_unique<FloatModel>( 1.0f, 0.0f, 4.0f, 0.01f, nullptr, tr( "Modulation amount" ) ) ),
+	m_modPhaseModel( std::make_unique<FloatModel>( 0.0f, 0.0f, 360.0f, 1.0f, nullptr, tr( "Modulation phase" ) ) ),
+	m_modSpeedModel( std::make_unique<FloatModel>( 1.0f, 0.01f, 16.0f, 0.01f, nullptr, tr( "Modulation speed" ) ) ),
+	m_modBaseModel( std::make_unique<FloatModel>( 0.0f, -1.0f, 1.0f, 0.01f, nullptr, tr( "Modulation base" ) ) ),
 	m_modInvert( false ),
-	m_modBase( 0.0f ),
 	m_freePhase( 0.0f )
 {
 	if( _controller != nullptr )
@@ -77,11 +77,11 @@ ControllerConnection::ControllerConnection( int _controllerId ) :
 	m_ownsController( false ),
 	m_shapedBuffer( Engine::audioEngine()->framesPerPeriod() ),
 	m_lastShapedPeriod( -1 ),
-	m_modAmount( 1.0f ),
-	m_modPhase( 0.0f ),
-	m_modSpeed( 1.0f ),
+	m_modAmountModel( std::make_unique<FloatModel>( 1.0f, 0.0f, 4.0f, 0.01f, nullptr, tr( "Modulation amount" ) ) ),
+	m_modPhaseModel( std::make_unique<FloatModel>( 0.0f, 0.0f, 360.0f, 1.0f, nullptr, tr( "Modulation phase" ) ) ),
+	m_modSpeedModel( std::make_unique<FloatModel>( 1.0f, 0.01f, 16.0f, 0.01f, nullptr, tr( "Modulation speed" ) ) ),
+	m_modBaseModel( std::make_unique<FloatModel>( 0.0f, -1.0f, 1.0f, 0.01f, nullptr, tr( "Modulation base" ) ) ),
 	m_modInvert( false ),
-	m_modBase( 0.0f ),
 	m_freePhase( 0.0f )
 {
 	s_connections.push_back(this);
@@ -92,6 +92,13 @@ ControllerConnection::ControllerConnection( int _controllerId ) :
 
 ControllerConnection::~ControllerConnection()
 {
+	// Destroy the shaping models (and the nested controller connections they
+	// may own) while their controllers are still alive.
+	m_modAmountModel.reset();
+	m_modPhaseModel.reset();
+	m_modSpeedModel.reset();
+	m_modBaseModel.reset();
+
 	if( m_controller && m_controller->type() != Controller::ControllerType::Dummy )
 	{
 		m_controller->removeConnection( this );
@@ -220,12 +227,23 @@ void ControllerConnection::saveSettings( QDomDocument & _doc, QDomElement & _thi
 		}
 	}
 
-	_this.setAttribute( "mod_amount", m_modAmount );
-	_this.setAttribute( "mod_phase", m_modPhase );
-	_this.setAttribute( "mod_speed", m_modSpeed );
+	_this.setAttribute( "mod_amount", m_modAmountModel->value() );
+	_this.setAttribute( "mod_phase", m_modPhaseModel->value() );
+	_this.setAttribute( "mod_speed", m_modSpeedModel->value() );
 	_this.setAttribute( "mod_invert", m_modInvert ? 1 : 0 );
-	_this.setAttribute( "mod_base", m_modBase );
+	_this.setAttribute( "mod_base", m_modBaseModel->value() );
 	_this.setAttribute( "mod_enabled", m_modEnabled ? 1 : 0 );
+
+	// The shaping parameters are models of their own, so store them (and any
+	// controller connections attached to them) in a child element. Nested
+	// modulation is thus saved recursively to any depth. The legacy
+	// attributes above are kept for older versions reading the file.
+	QDomElement modulation = _doc.createElement( "modulation" );
+	_this.appendChild( modulation );
+	m_modAmountModel->saveSettings( _doc, modulation, "amount" );
+	m_modPhaseModel->saveSettings( _doc, modulation, "phase" );
+	m_modSpeedModel->saveSettings( _doc, modulation, "speed" );
+	m_modBaseModel->saveSettings( _doc, modulation, "base" );
 }
 
 
@@ -233,10 +251,22 @@ void ControllerConnection::saveSettings( QDomDocument & _doc, QDomElement & _thi
 
 void ControllerConnection::loadSettings( const QDomElement & _this )
 {
-	QDomNode node = _this.firstChild();
-	if( !node.isNull() )
+	// An owned controller is stored inline as a child element with a type
+	// attribute. Skip the <modulation> child (shaping models) when looking
+	// for it.
+	QDomElement controllerElement;
+	for( QDomElement e = _this.firstChildElement(); !e.isNull(); e = e.nextSiblingElement() )
 	{
-		setController( Controller::create( node.toElement(), Engine::getSong() ) );
+		if( e.hasAttribute( "type" ) )
+		{
+			controllerElement = e;
+			break;
+		}
+	}
+
+	if( !controllerElement.isNull() )
+	{
+		setController( Controller::create( controllerElement, Engine::getSong() ) );
 	}
 	else
 	{
@@ -260,7 +290,19 @@ void ControllerConnection::loadSettings( const QDomElement & _this )
 		}
 	}
 
-	if( _this.hasAttribute( "mod_amount" ) )
+	// New format: the shaping parameters (with their own controller
+	// connections) live in a <modulation> child.
+	const QDomElement modulation = _this.firstChildElement( "modulation" );
+	if( !modulation.isNull() )
+	{
+		m_modAmountModel->loadSettings( modulation, "amount" );
+		m_modPhaseModel->loadSettings( modulation, "phase" );
+		m_modSpeedModel->loadSettings( modulation, "speed" );
+		m_modBaseModel->loadSettings( modulation, "base" );
+		m_modInvert = _this.attribute( "mod_invert", "0" ).toInt() != 0;
+	}
+	// Legacy format: everything was stored in attributes.
+	else if( _this.hasAttribute( "mod_amount" ) )
 	{
 		setModulation( _this.attribute( "mod_amount" ).toFloat(),
 					   _this.attribute( "mod_phase", "0" ).toFloat(),
@@ -276,12 +318,13 @@ void ControllerConnection::loadSettings( const QDomElement & _this )
 
 void ControllerConnection::setModulation( float amount, float phaseDeg, float speed, bool invert, float base )
 {
-	m_modAmount = std::clamp( amount, 0.0f, 4.0f );
-	m_modPhase = std::fmod( phaseDeg, 360.0f );
-	if( m_modPhase < 0.0f ) { m_modPhase += 360.0f; }
-	m_modSpeed = std::clamp( speed, 0.01f, 16.0f );
+	m_modAmountModel->setValue( std::clamp( amount, 0.0f, 4.0f ) );
+	float phase = std::fmod( phaseDeg, 360.0f );
+	if( phase < 0.0f ) { phase += 360.0f; }
+	m_modPhaseModel->setValue( phase );
+	m_modSpeedModel->setValue( std::clamp( speed, 0.01f, 16.0f ) );
 	m_modInvert = invert;
-	m_modBase = std::clamp( base, -1.0f, 1.0f );
+	m_modBaseModel->setValue( std::clamp( base, -1.0f, 1.0f ) );
 	m_lastShapedPeriod = -1; // force buffer regeneration
 }
 
@@ -296,11 +339,17 @@ void ControllerConnection::ensureShapedBuffer()
 	float * dst = m_shapedBuffer.values();
 
 	Controller * c = m_controller;
+	// Shaping parameters are models: a controller attached to them shapes the
+	// modulation itself (nested modulation, any depth).
+	const float modAmount = m_modAmountModel->value();
+	const float modPhase = m_modPhaseModel->value();
+	const float modSpeed = m_modSpeedModel->value();
+	const float modBase = m_modBaseModel->value();
 	const bool ownPhase = m_modEnabled && c != nullptr &&
 		c->supportsPhaseModulation() &&
-		( m_modPhase != 0.0f || m_modSpeed != 1.0f );
+		( modPhase != 0.0f || modSpeed != 1.0f );
 	const bool shape = m_modEnabled &&
-		( m_modAmount != 1.0f || m_modInvert || m_modBase != 0.0f );
+		( modAmount != 1.0f || m_modInvert || modBase != 0.0f );
 
 	// Fast path: unmodified passthrough of the controller's own buffer
 	if( !ownPhase && !shape )
@@ -328,7 +377,7 @@ void ControllerConnection::ensureShapedBuffer()
 		// phase, derived from song position (synced LFOs) or accumulated
 		// locally (free-running LFOs), so seeks stay sample-accurate.
 		const float spc = std::max( c->samplesPerCycle(), 1.0f );
-		const float inc = m_modSpeed / spc;
+		const float inc = modSpeed / spc;
 		float startPhase;
 		if( c->isFreeRunning() )
 		{
@@ -337,8 +386,8 @@ void ControllerConnection::ensureShapedBuffer()
 		else
 		{
 			const f_cnt_t frames = Engine::getSong() ? Engine::getSong()->getFrames() : 0;
-			startPhase = std::fmod( ( static_cast<float>( frames ) / spc ) * m_modSpeed +
-									m_modPhase / 360.0f, 1.0f );
+			startPhase = std::fmod( ( static_cast<float>( frames ) / spc ) * modSpeed +
+									modPhase / 360.0f, 1.0f );
 			if( startPhase < 0.0f ) { startPhase += 1.0f; }
 		}
 
@@ -346,7 +395,7 @@ void ControllerConnection::ensureShapedBuffer()
 		{
 			float p = startPhase + i * inc;
 			p -= std::floor( p );
-			const float s = 0.5f + ( c->valueAtPhase( p ) - 0.5f ) * m_modAmount * sign + m_modBase;
+			const float s = 0.5f + ( c->valueAtPhase( p ) - 0.5f ) * modAmount * sign + modBase;
 			dst[i] = std::clamp( s, 0.0f, 1.0f );
 		}
 
@@ -363,7 +412,7 @@ void ControllerConnection::ensureShapedBuffer()
 		for( int i = 0; i < n; ++i )
 		{
 			const float v = s ? s[i] : 0.5f;
-			dst[i] = std::clamp( 0.5f + ( v - 0.5f ) * m_modAmount * sign + m_modBase, 0.0f, 1.0f );
+			dst[i] = std::clamp( 0.5f + ( v - 0.5f ) * modAmount * sign + modBase, 0.0f, 1.0f );
 		}
 	}
 }

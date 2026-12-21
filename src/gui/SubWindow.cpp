@@ -44,6 +44,7 @@
 #include <QWindow>
 
 #include "ConfigManager.h"
+#include "EffectControlDialog.h"
 #include "embed.h"
 
 namespace lmms::gui
@@ -87,6 +88,15 @@ SubWindow::SubWindow(QWidget* parent, Qt::WindowFlags windowFlags)
 
 	m_detachBtn = createButton("detach", tr("Detach"));
 	connect(m_detachBtn, &QPushButton::clicked, this, &SubWindow::detach);
+
+	m_jumpBtn = createButton("fx_tab", tr("Jump to effect rack"));
+	m_jumpBtn->hide();
+	connect(m_jumpBtn, &QPushButton::clicked, this, [this]() {
+		if (auto* dlg = dynamic_cast<EffectControlDialog*>(widget()))
+		{
+			dlg->jumpToRack();
+		}
+	});
 
 	// QLabel for the window title and the shadow effect
 	m_shadow = new QGraphicsDropShadowEffect();
@@ -432,6 +442,8 @@ void SubWindow::adjustTitleBar()
 		m_closeBtn->hide();
 		m_maximizeBtn->hide();
 		m_restoreBtn->hide();
+		m_detachBtn->hide();
+		m_jumpBtn->hide();
 		m_windowTitle->hide();
 
 		return;
@@ -447,6 +459,7 @@ void SubWindow::adjustTitleBar()
 	m_maximizeBtn->hide();
 	m_restoreBtn->hide();
 	m_detachBtn->hide();
+	m_jumpBtn->hide();
 	m_closeBtn->show();
 
 	const int rightSpace = 3;
@@ -492,6 +505,17 @@ void SubWindow::adjustTitleBar()
 		m_detachBtn->move(buttonPos);
 		m_detachBtn->show();
 		buttonBarWidth = buttonBarWidth + m_buttonSize.width() + buttonGap;
+		buttonPos -= buttonStep;
+	}
+
+	// Effect windows get a button next to Detach that jumps to the owning
+	// effect rack (mixer channel or track effects tab).
+	if (dynamic_cast<EffectControlDialog*>(widget()) != nullptr)
+	{
+		m_jumpBtn->move(buttonPos);
+		m_jumpBtn->show();
+		buttonBarWidth = buttonBarWidth + m_buttonSize.width() + buttonGap;
+		buttonPos -= buttonStep;
 	}
 
 	if( widget() )

@@ -137,6 +137,10 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 	m_modSpeedModel( 1.0f, 0.01f, 16.0f, 0.01f, nullptr, tr( "Modulation speed" ) ),
 	m_modBaseModel( 0.0f, -1.0f, 1.0f, 0.01f, nullptr, tr( "Modulation base offset" ) ),
 	m_modInvertModel( false, nullptr, tr( "Modulation invert" ) ),
+	m_amountModel( &m_modAmountModel ),
+	m_phaseModel( &m_modPhaseModel ),
+	m_speedModel( &m_modSpeedModel ),
+	m_baseModel( &m_modBaseModel ),
 	m_controller( nullptr ),
 	m_targetModel( _target_model ),
 	m_midiController( nullptr )
@@ -247,27 +251,12 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 
 	// Live preview: push shaping changes into the existing connection
 	// immediately so the effect is audible while the dialog is open.
-	auto liveUpdate = [this]() {
-		// never apply during construction: the models are filled one by
-		// one and each intermediate state still holds defaults for the
-		// rest, which would overwrite the connection's stored shaping
-		if( m_initializing ) { return; }
-		if( m_targetModel && m_targetModel->controllerConnection() )
-		{
-			auto* cc = m_targetModel->controllerConnection();
-			cc->setModulationEnabled( m_modGroupBox->model()->value() );
-			cc->setModulation(
-					m_modAmountModel.value(), m_modPhaseModel.value(),
-					m_modSpeedModel.value(), m_modInvertModel.value(),
-					m_modBaseModel.value() );
-		}
-	};
-	connect( &m_modAmountModel, &Model::dataChanged, this, liveUpdate );
-	connect( &m_modPhaseModel, &Model::dataChanged, this, liveUpdate );
-	connect( &m_modSpeedModel, &Model::dataChanged, this, liveUpdate );
-	connect( &m_modBaseModel, &Model::dataChanged, this, liveUpdate );
-	connect( &m_modInvertModel, &Model::dataChanged, this, liveUpdate );
-	connect( m_modGroupBox->model(), &Model::dataChanged, this, liveUpdate );
+	connect( &m_modAmountModel, &Model::dataChanged, this, &ControllerConnectionDialog::applyModulationLive );
+	connect( &m_modPhaseModel, &Model::dataChanged, this, &ControllerConnectionDialog::applyModulationLive );
+	connect( &m_modSpeedModel, &Model::dataChanged, this, &ControllerConnectionDialog::applyModulationLive );
+	connect( &m_modBaseModel, &Model::dataChanged, this, &ControllerConnectionDialog::applyModulationLive );
+	connect( &m_modInvertModel, &Model::dataChanged, this, &ControllerConnectionDialog::applyModulationLive );
+	connect( m_modGroupBox->model(), &Model::dataChanged, this, &ControllerConnectionDialog::applyModulationLive );
 
 	// Buttons
 	auto buttons = new QWidget(this);
@@ -372,6 +361,24 @@ ControllerConnectionDialog::ControllerConnectionDialog( QWidget * _parent,
 
 	m_initializing = false;
 	updateModulationEnabled();
+
+	// Bind the shaping knobs to the connection's persistent models so that a
+	// controller attached to them is stored with the connection and restored
+	// with the project (nested modulation).
+	if( cc )
+	{
+		auto snapshotController = []( FloatModel* m ) -> Controller* {
+			ControllerConnection* c = m->controllerConnection();
+			if( c == nullptr ) { return nullptr; }
+			Controller* ctrl = c->getController();
+			return ctrl != nullptr && ctrl->type() != Controller::ControllerType::Dummy ? ctrl : nullptr;
+		};
+		m_origAmountController = snapshotController( cc->modAmountModel() );
+		m_origPhaseController = snapshotController( cc->modPhaseModel() );
+		m_origSpeedController = snapshotController( cc->modSpeedModel() );
+		m_origBaseController = snapshotController( cc->modBaseModel() );
+		bindToConnection( cc, false );
+	}
 
 	show();
 }
@@ -557,19 +564,23 @@ void ControllerConnectionDialog::applyUserSelection()
 		// modulation shaping stored on the connection.
 		if( !sameController )
 		{
-			cc->setModulation( m_modAmountModel.value(), m_modPhaseModel.value(),
-					m_modSpeedModel.value(), m_modInvertModel.value(),
-					m_modBaseModel.value() );
+			cc->setModulation( m_amountModel->value(), m_phaseModel->value(),
+					m_speedModel->value(), m_modInvertModel.value(),
+					m_baseModel->value() );
 		}
 	}
 	else
 	{
 		cc = new ControllerConnection( c );
 		model->setControllerConnection( cc );
-		cc->setModulation( m_modAmountModel.value(), m_modPhaseModel.value(),
-				m_modSpeedModel.value(), m_modInvertModel.value(),
-				m_modBaseModel.value() );
+		cc->setModulation( m_amountModel->value(), m_phaseModel->value(),
+				m_speedModel->value(), m_modInvertModel.value(),
+				m_baseModel->value() );
 	}
+
+	// From now on the shaping knobs edit the connection's own models, so a
+	// controller attached to them is persisted with the connection.
+	bindToConnection( cc, true );
 
 	if( cc )
 	{
@@ -582,23 +593,140 @@ void ControllerConnectionDialog::applyUserSelection()
 
 
 
+void ControllerConnectionDialog::applyModulationLive()
+{
+	// never apply during construction: the models are filled one by
+	// one and each intermediate state still holds defaults for the
+	// rest, which would overwrite the connection's stored shaping
+	if( m_initializing ) { return; }
+	ControllerConnection* cc = m_targetModel ? m_targetModel->controllerConnection() : nullptr;
+	if( cc == nullptr ) { return; }
+	cc->setModulationEnabled( m_modGroupBox->model()->value() );
+	if( m_amountModel == cc->modAmountModel() )
+	{
+		// The knobs already edit the connection's models; only the plain
+		// invert flag has to be pushed.
+		cc->setModulationInvert( m_modInvertModel.value() );
+	}
+	else
+	{
+		cc->setModulation( m_amountModel->value(), m_phaseModel->value(),
+				m_speedModel->value(), m_modInvertModel.value(),
+				m_baseModel->value() );
+	}
+}
+
+
+
+
+void ControllerConnectionDialog::bindToConnection( ControllerConnection* cc, bool transferFromLocal )
+{
+	if( cc == nullptr || m_amountModel == cc->modAmountModel() ) { return; }
+
+	auto bind = [transferFromLocal]( FloatModel*& current, FloatModel* local,
+		FloatModel* target, Knob* knob )
+	{
+		if( transferFromLocal )
+		{
+			if( local->controllerConnection() && target->controllerConnection() == nullptr )
+			{
+				// Move a controller the user attached to the dialog-local knob
+				// onto the persistent model.
+				ControllerConnection* c = local->controllerConnection();
+				local->setControllerConnection( nullptr );
+				target->setControllerConnection( c );
+			}
+			else
+			{
+				target->setValue( local->value() );
+			}
+		}
+		else
+		{
+			local->setValue( target->value() );
+		}
+		current = target;
+		knob->setModel( target );
+	};
+
+	bind( m_amountModel, &m_modAmountModel, cc->modAmountModel(), m_modAmountKnob );
+	bind( m_phaseModel, &m_modPhaseModel, cc->modPhaseModel(), m_modPhaseKnob );
+	bind( m_speedModel, &m_modSpeedModel, cc->modSpeedModel(), m_modSpeedKnob );
+	bind( m_baseModel, &m_modBaseModel, cc->modBaseModel(), m_modBaseKnob );
+}
+
+
+
+
+void ControllerConnectionDialog::unbindFromConnection( ControllerConnection* cc )
+{
+	if( cc == nullptr || m_amountModel != cc->modAmountModel() ) { return; }
+
+	auto unbind = []( FloatModel*& current, FloatModel* local,
+		FloatModel* target, Knob* knob )
+	{
+		if( current != target ) { return; }
+		local->setValue( target->value() );
+		if( target->controllerConnection() && local->controllerConnection() == nullptr )
+		{
+			// Keep a controller attached to the model alive after the
+			// connection is deleted.
+			ControllerConnection* c = target->controllerConnection();
+			target->setControllerConnection( nullptr );
+			local->setControllerConnection( c );
+		}
+		current = local;
+		knob->setModel( local );
+	};
+
+	unbind( m_amountModel, &m_modAmountModel, cc->modAmountModel(), m_modAmountKnob );
+	unbind( m_phaseModel, &m_modPhaseModel, cc->modPhaseModel(), m_modPhaseKnob );
+	unbind( m_speedModel, &m_modSpeedModel, cc->modSpeedModel(), m_modSpeedKnob );
+	unbind( m_baseModel, &m_modBaseModel, cc->modBaseModel(), m_modBaseKnob );
+}
+
+
+
+
 void ControllerConnectionDialog::done( int r )
 {
-	if( r == QDialog::Rejected && m_liveApplied && m_targetModel )
-	{
-		auto* model = const_cast<AutomatableModel*>( m_targetModel );
-		ControllerConnection * cc = model->controllerConnection();
+	auto* model = m_targetModel ? const_cast<AutomatableModel*>( m_targetModel ) : nullptr;
+	ControllerConnection* cc = model ? model->controllerConnection() : nullptr;
 
-		if( m_hadConnection )
+	if( r == QDialog::Rejected )
+	{
+		// Restore controllers attached to the shaping models while the dialog
+		// was open, then the shaping parameters themselves.
+		if( cc )
 		{
-			if( cc )
+			auto restoreController = []( FloatModel* m, Controller* orig ) {
+				ControllerConnection* cur = m->controllerConnection();
+				if( cur == nullptr ) { return; }
+				Controller* curController = cur->getController();
+				if( curController == orig ) { return; }
+				if( orig != nullptr ) { cur->setController( orig ); }
+				else { delete cur; }
+			};
+			restoreController( cc->modAmountModel(), m_origAmountController );
+			restoreController( cc->modPhaseModel(), m_origPhaseController );
+			restoreController( cc->modSpeedModel(), m_origSpeedController );
+			restoreController( cc->modBaseModel(), m_origBaseController );
+
+			if( m_hadConnection )
 			{
 				cc->setController( m_origController );
-				cc->setModulation( m_origModAmount, m_origModPhase,
-						m_origModSpeed, m_origModInvert, m_origModBase );
-				cc->setModulationEnabled( m_origModEnabled );
 			}
-			else if( m_origController )
+			cc->setModulation( m_origModAmount, m_origModPhase,
+					m_origModSpeed, m_origModInvert, m_origModBase );
+			cc->setModulationEnabled( m_origModEnabled );
+		}
+	}
+
+	if( r == QDialog::Rejected && m_liveApplied && model )
+	{
+		if( m_hadConnection )
+		{
+			if( cc == nullptr && m_origController )
 			{
 				cc = new ControllerConnection( m_origController );
 				cc->setModulation( m_origModAmount, m_origModPhase,
@@ -609,6 +737,9 @@ void ControllerConnectionDialog::done( int r )
 		}
 		else if( cc )
 		{
+			// Route the knobs back to the local models before deleting the
+			// connection they are bound to.
+			unbindFromConnection( cc );
 			delete cc;
 			model->setControllerConnection( nullptr );
 		}

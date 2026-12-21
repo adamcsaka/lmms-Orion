@@ -25,6 +25,8 @@
 
 #include "EffectRackView.h"
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QAction>
 #include <QPushButton>
@@ -35,11 +37,21 @@
 #include <QDomDocument>
 #include <QKeyEvent>
 #include <QFile>
+#include <QHash>
 #include <QInputDialog>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QTextStream>
 
+#include "AppShortcuts.h"
 #include "CaptionMenu.h"
 #include "ConfigManager.h"
+#include "ControlShortcuts.h"
+#include "Controller.h"
+#include "ControllerConnection.h"
+#include "EffectControls.h"
+#include "EffectControlDialog.h"
+#include "LfoController.h"
 #include "FileDialog.h"
 #include "embed.h"
 #include "DeprecationHelper.h"
@@ -53,6 +65,167 @@
 
 namespace lmms::gui
 {
+
+namespace
+{
+
+//! Relative widget path using the same naming rules as
+//! ControlShortcuts::targetIdFor(), but stopping at (and excluding) root.
+QString relativeWidgetPath( QWidget* w, QWidget* root )
+{
+	QStringList parts;
+	for( QWidget* cur = w; cur != nullptr && cur != root; cur = cur->parentWidget() )
+	{
+		QString name = cur->objectName();
+		if( name.isEmpty() )
+		{
+			name = QString::fromLatin1( cur->metaObject()->className() );
+			if( QWidget* p = cur->parentWidget() )
+			{
+				int idx = 0;
+				const auto children = p->findChildren<QWidget*>( QString(), Qt::FindDirectChildrenOnly );
+				for( QWidget* sibling : children )
+				{
+					if( sibling == cur ) { break; }
+					if( sibling->metaObject()->className() == cur->metaObject()->className() )
+					{
+						++idx;
+					}
+				}
+				name += QStringLiteral( "[%1]" ).arg( idx );
+			}
+		}
+		parts.prepend( name );
+	}
+	return parts.join( QLatin1Char( '/' ) );
+}
+
+
+QWidget* findWidgetByRelativePath( QWidget* root, const QString& path )
+{
+	if( root == nullptr || path.isEmpty() ) { return nullptr; }
+	const auto children = root->findChildren<QWidget*>();
+	for( QWidget* w : children )
+	{
+		if( relativeWidgetPath( w, root ) == path ) { return w; }
+	}
+	return nullptr;
+}
+
+
+void saveShortcutsForEffect( QDomDocument& doc, QDomElement& shortcutsNode,
+	int effectIndex, EffectView* view )
+{
+	if( view == nullptr || view->controlView() == nullptr ) { return; }
+	QWidget* root = view->controlView();
+	const auto children = root->findChildren<QWidget*>();
+	for( QWidget* w : children )
+	{
+		ControlShortcuts::Binding binding;
+		if( !controlShortcuts()->bindingFor( w, &binding ) ) { continue; }
+		if( binding.keySequence.isEmpty() ) { continue; }
+
+		QDomElement se = doc.createElement( "shortcut" );
+		se.setAttribute( "effect", effectIndex );
+		se.setAttribute( "path", relativeWidgetPath( w, root ) );
+		se.setAttribute( "key", binding.keySequence );
+		se.setAttribute( "mode", static_cast<int>( binding.mode ) );
+		se.setAttribute( "activates", binding.activatesWidget ? 1 : 0 );
+		se.setAttribute( "label", binding.label );
+		QStringList values;
+		for( float v : binding.values ) { values << QString::number( v, 'g', 9 ); }
+		se.setAttribute( "values", values.join( ',' ) );
+		shortcutsNode.appendChild( se );
+	}
+}
+
+
+//! All <connection> elements below \a scope, including nested ones.
+QList<QDomElement> connectionElements( const QDomElement& scope )
+{
+	QList<QDomElement> connections;
+	const QDomNodeList list = scope.elementsByTagName( "connection" );
+	for( int i = 0; i < list.size(); ++i )
+	{
+		connections.append( list.item( i ).toElement() );
+	}
+	return connections;
+}
+
+
+//! Rewrites the controller ids of every connection child using \a idMap.
+//! Children whose id is not in the map are dropped; empty connections are
+//! removed as well.
+void remapConnectionIds( const QDomElement& scope, const QHash<int, int>& idMap )
+{
+	for( QDomElement connection : connectionElements( scope ) )
+	{
+		QList<QDomElement> children;
+		for( QDomElement child = connection.firstChildElement(); !child.isNull(); child = child.nextSiblingElement() )
+		{
+			children.append( child );
+		}
+		for( QDomElement child : children )
+		{
+			if( !child.hasAttribute( "id" ) ) { continue; }
+			const int id = child.attribute( "id" ).toInt();
+			if( idMap.contains( id ) )
+			{
+				child.setAttribute( "id", idMap.value( id ) );
+			}
+			else
+			{
+				connection.removeChild( child );
+			}
+		}
+		if( connection.firstChildElement().isNull() && connection.parentNode().isElement() )
+		{
+			connection.parentNode().removeChild( connection );
+		}
+	}
+}
+
+
+void collectControllers( AutomatableModel* model, QList<Controller*>& out,
+	QList<AutomatableModel*>& visited )
+{
+	if( model == nullptr || visited.contains( model ) ) { return; }
+	visited.append( model );
+
+	ControllerConnection* connection = model->controllerConnection();
+	if( connection == nullptr ) { return; }
+
+	Controller* controller = connection->getController();
+	if( controller != nullptr && controller->type() != Controller::ControllerType::Dummy
+		&& !out.contains( controller ) )
+	{
+		out.append( controller );
+		for( AutomatableModel* child : controller->findChildren<AutomatableModel*>() )
+		{
+			collectControllers( child, out, visited );
+		}
+	}
+
+	// Shaping parameters are models too: a controller may be attached to them
+	// (nested modulation at any depth).
+	for( FloatModel* shaping : { connection->modAmountModel(), connection->modPhaseModel(),
+		connection->modSpeedModel(), connection->modBaseModel() } )
+	{
+		collectControllers( shaping, out, visited );
+	}
+}
+
+
+//! Controllers reachable from \a model, including nested modulation levels.
+QList<Controller*> controllersForModel( AutomatableModel* model )
+{
+	QList<Controller*> out;
+	QList<AutomatableModel*> visited;
+	collectControllers( model, out, visited );
+	return out;
+}
+
+} // namespace
 
 EffectRackView::EffectRackView( EffectChain* model, QWidget* parent ) :
 	QWidget( parent ),
@@ -407,12 +580,65 @@ void EffectRackView::saveEffectChain()
 
 	QDomDocument doc("lmms-fxchain");
 	QDomElement root = doc.createElement("lmms-effect-chain");
-	root.setAttribute("version", "1.0");
+	root.setAttribute("version", "1.1");
 	doc.appendChild(root);
 
 	QDomElement fxElement = doc.createElement("effectchain");
 	fxChain()->saveSettings(doc, fxElement);
 	root.appendChild(fxElement);
+
+	// Collect every controller reachable from this chain, including those
+	// attached to the saved controllers' own shaping models (nested
+	// modulation), and remap their connection ids to local indices (0..N-1).
+	QDomElement controllersNode = doc.createElement("controllers");
+	root.appendChild(controllersNode);
+	QHash<int, int> controllerMap; // song controller index -> local index
+	int nextLocal = 0;
+	Song* song = Engine::getSong();
+	if (song != nullptr)
+	{
+		const auto& songControllers = song->controllers();
+		bool added = true;
+		while (added)
+		{
+			added = false;
+			for (const QDomElement& scope : { fxElement, controllersNode })
+			{
+				for (QDomElement connection : connectionElements(scope))
+				{
+					for (QDomElement child = connection.firstChildElement(); !child.isNull(); child = child.nextSiblingElement())
+					{
+						if (!child.hasAttribute("id")) { continue; }
+						const int songIndex = child.attribute("id").toInt();
+						if (controllerMap.contains(songIndex)) { continue; }
+						if (songIndex < 0 || songIndex >= static_cast<int>(songControllers.size())) { continue; }
+						Controller* controller = songControllers[songIndex];
+						if (controller == nullptr || controller->type() != Controller::ControllerType::Lfo) { continue; }
+						controllerMap.insert(songIndex, nextLocal++);
+						controller->saveState(doc, controllersNode);
+						added = true;
+					}
+				}
+			}
+		}
+		// Includes the connections nested inside the saved controller states.
+		remapConnectionIds(fxElement, controllerMap);
+		remapConnectionIds(controllersNode, controllerMap);
+	}
+
+	// Save per-control keyboard shortcuts bound to the effects' control windows.
+	QDomElement shortcutsNode = doc.createElement("shortcuts");
+	root.appendChild(shortcutsNode);
+	const auto& effects = fxChain()->effects();
+	for (int i = 0; i < static_cast<int>(effects.size()); ++i)
+	{
+		EffectView* view = nullptr;
+		for (EffectView* v : m_effectViews)
+		{
+			if (v != nullptr && v->effect() == effects[i]) { view = v; break; }
+		}
+		saveShortcutsForEffect(doc, shortcutsNode, i, view);
+	}
 
 	QFile file(fileName);
 	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
@@ -455,18 +681,217 @@ void EffectRackView::loadEffectChain()
 	{
 		fxElement = root.firstChildElement("effectchain");
 	}
+	if (fxElement.isNull()) { return; }
 
-	if (!fxElement.isNull())
+	const QDomElement controllersNode = root.firstChildElement("controllers");
+	const QDomElement shortcutsNode = root.firstChildElement("shortcuts");
+
+	bool append = false;
+	if (!fxChain()->effects().empty())
 	{
-		fxChain()->addJournalCheckPoint();
+		QMessageBox box(this);
+		box.setIcon(QMessageBox::Question);
+		box.setWindowTitle(tr("Load FX"));
+		box.setText(tr("How should the loaded effects be added to this rack?"));
+		box.setInformativeText(tr("Append: keep the existing effects and add the loaded ones after them.\nReplace: clear all existing effects and keep only the loaded ones."));
+		QPushButton* appendButton = box.addButton(tr("Append"), QMessageBox::AcceptRole);
+		QPushButton* replaceButton = box.addButton(tr("Replace"), QMessageBox::DestructiveRole);
+		QPushButton* cancelButton = box.addButton(QMessageBox::Cancel);
+		box.setDefaultButton(appendButton);
+		box.exec();
+		if (box.clickedButton() == cancelButton || box.clickedButton() == nullptr) { return; }
+		append = box.clickedButton() == appendButton;
+		Q_UNUSED(replaceButton)
+	}
+
+	Song* song = Engine::getSong();
+	fxChain()->addJournalCheckPoint();
+
+	if (!append)
+	{
+		// Remember the controllers used by the effects being removed (also
+		// nested ones) so those that become orphaned can be cleaned up after
+		// clearing the chain.
+		QList<Controller*> oldControllers;
+		for (Effect* effect : fxChain()->effects())
+		{
+			if (effect == nullptr || effect->controls() == nullptr) { continue; }
+			for (AutomatableModel* model : effect->controls()->findChildren<AutomatableModel*>())
+			{
+				for (Controller* controller : controllersForModel(model))
+				{
+					if (!oldControllers.contains(controller)) { oldControllers.append(controller); }
+				}
+			}
+		}
+
 		fxChain()->clear();
-		fxChain()->loadSettings(fxElement);
-		update();
+
+		if (song != nullptr)
+		{
+			for (Controller* controller : oldControllers)
+			{
+				if (controller == nullptr || controller->connectionCount() != 0) { continue; }
+				const auto& songControllers = song->controllers();
+				if (std::find(songControllers.begin(), songControllers.end(), controller) != songControllers.end())
+				{
+					song->removeController(controller);
+				}
+			}
+		}
+	}
+
+	// Recreate the package's controllers first. They are created bare, then
+	// all connection ids are remapped, and only then are their states
+	// restored: a controller may reference another one that appears later in
+	// the package (nested modulation at any depth), and by restore time every
+	// id already resolves.
+	QHash<int, int> localToGlobal; // local index -> song controller index
+	QList<QPair<Controller*, QDomElement>> createdControllers;
+	if (song != nullptr && !controllersNode.isNull())
+	{
+		int localIndex = 0;
+		for (QDomElement controllerElement = controllersNode.firstChildElement();
+			!controllerElement.isNull(); controllerElement = controllerElement.nextSiblingElement())
+		{
+			const int type = controllerElement.attribute("type").toInt();
+			if (type == static_cast<int>(Controller::ControllerType::Lfo))
+			{
+				Controller* controller = Controller::create(Controller::ControllerType::Lfo, song);
+				if (controller != nullptr)
+				{
+					song->addController(controller);
+					const auto& songControllers = song->controllers();
+					const auto it = std::find(songControllers.begin(), songControllers.end(), controller);
+					if (it != songControllers.end())
+					{
+						localToGlobal.insert(localIndex,
+							static_cast<int>(std::distance(songControllers.begin(), it)));
+					}
+					createdControllers.append({ controller, controllerElement });
+				}
+			}
+			++localIndex;
+		}
+	}
+
+	// Rewrite connection ids in both the effect chain and the controller
+	// states from package-local indices to the live indices.
+	if (!controllersNode.isNull())
+	{
+		remapConnectionIds(fxElement, localToGlobal);
+		remapConnectionIds(controllersNode, localToGlobal);
+	}
+
+	for (const auto& created : createdControllers)
+	{
+		created.first->restoreState(created.second);
+	}
+
+	const int baseIndex = append ? static_cast<int>(fxChain()->effects().size()) : 0;
+	fxChain()->loadSettings(fxElement, append);
+	update();
+
+	// Restore the shortcuts onto the newly created live control widgets.
+	if (!shortcutsNode.isNull())
+	{
+		const auto& effects = fxChain()->effects();
+		bool skipAll = false;
+		int failed = 0;
+		for (QDomElement se = shortcutsNode.firstChildElement("shortcut");
+			!se.isNull(); se = se.nextSiblingElement("shortcut"))
+		{
+			if (skipAll) { continue; }
+			const int effectIndex = baseIndex + se.attribute("effect").toInt();
+			if (effectIndex < 0 || effectIndex >= static_cast<int>(effects.size())) { ++failed; continue; }
+			Effect* effect = effects[effectIndex];
+			EffectView* view = nullptr;
+			for (EffectView* v : m_effectViews)
+			{
+				if (v != nullptr && v->effect() == effect) { view = v; break; }
+			}
+			QWidget* rootWidget = view != nullptr ? view->controlView() : nullptr;
+			QWidget* target = findWidgetByRelativePath(rootWidget, se.attribute("path"));
+			if (target == nullptr) { ++failed; continue; }
+			const QString key = se.attribute("key");
+			if (key.isEmpty()) { continue; }
+
+			QVector<float> values;
+			for (const QString& s : se.attribute("values").split(',', Qt::SkipEmptyParts))
+			{
+				values.append(s.toFloat());
+			}
+			const auto mode = static_cast<ControlShortcuts::StepMode>(
+				qBound(0, se.attribute("mode").toInt(), 2));
+
+			auto tryAssign = [&]() {
+				return controlShortcuts()->setBinding(target, key, values, mode);
+			};
+
+			bool ok = tryAssign();
+			if (!ok)
+			{
+				const QString exceptId = controlShortcuts()->targetIdFor(target);
+				if (auto conflict = appShortcuts()->findShortcutConflict(key, exceptId))
+				{
+					const QString consequence = conflict->controlShortcut
+						? tr("The other shortcut will be removed.")
+						: tr("The other shortcut will be disabled (it can be reset later).");
+					const QString label = se.attribute("label").isEmpty()
+						? se.attribute("path") : se.attribute("label");
+					QMessageBox box(this);
+					box.setIcon(QMessageBox::Question);
+					box.setWindowTitle(tr("Shortcut conflict"));
+					box.setText(tr("Shortcut %1 for \"%2\" is already used by \"%3\".")
+						.arg(key, label, conflict->description));
+					box.setInformativeText(tr("Take it over? %1").arg(consequence));
+					QPushButton* takeButton = box.addButton(tr("Take over"), QMessageBox::AcceptRole);
+					QPushButton* skipButton = box.addButton(tr("Skip"), QMessageBox::RejectRole);
+					QPushButton* skipAllButton = box.addButton(tr("Skip all"), QMessageBox::DestructiveRole);
+					box.setDefaultButton(skipButton);
+					box.exec();
+					if (box.clickedButton() == takeButton)
+					{
+						appShortcuts()->resolveShortcutConflict(*conflict);
+						ok = tryAssign();
+					}
+					else if (box.clickedButton() == skipAllButton)
+					{
+						skipAll = true;
+						continue;
+					}
+					else
+					{
+						continue;
+					}
+				}
+			}
+			if (!ok) { ++failed; }
+		}
+		if (failed > 0)
+		{
+			QMessageBox::information(this, tr("Load FX"),
+				tr("%1 shortcut(s) could not be restored because the matching control was not found.").arg(failed));
+		}
+	}
 
 	if (Engine::getSong())
 	{
 		Engine::getSong()->setModified();
 	}
+}
+
+void EffectRackView::highlightEffect(Effect* effect)
+{
+	if (effect == nullptr) { return; }
+	for (EffectView* view : m_effectViews)
+	{
+		if (view != nullptr && view->effect() == effect)
+		{
+			m_scrollArea->ensureWidgetVisible(view, 0, 20);
+			view->highlight();
+			return;
+		}
 	}
 }
 

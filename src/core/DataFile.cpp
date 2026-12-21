@@ -31,9 +31,11 @@
 #include <map>
 
 #include <QDebug>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QDir>
+#include <QHash>
+#include <QSet>
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -450,9 +452,10 @@ bool DataFile::writeFile(const QString& filename, bool withResources)
 
 bool DataFile::copyResources(const QString& resourcesDir)
 {
-	// List of filenames used so we can append a counter to any
-	// repeating filenames
-	std::list<QString> namesList;
+	// Map resolved source paths to the file name used inside the bundle, so
+	// identical resources referenced by several tracks are copied only once.
+	QHash<QString, QString> sourceToFinalName;
+	QSet<QString> usedNames;
 
 	auto it = ELEMENTS_WITH_RESOURCES.begin();
 
@@ -485,35 +488,53 @@ bool DataFile::copyResources(const QString& resourcesDir)
 							PathUtil::basePrefix(PathUtil::Base::LocalDir).length());
 					}
 
-					// Check if we need to add a counter to the filename
-					QString finalFileName = QFileInfo(resPath).fileName();
-					QString extension = resPath.section('.', -1);
-					int repeatedNames = 0;
-					for (QString name : namesList)
+					// Identify the resource by its resolved absolute path so
+					// the same source file is bundled only once even when it is
+					// referenced multiple times (e.g. by several tracks).
+					QFileInfo sourceInfo(resPath);
+					QString sourceKey = sourceInfo.canonicalFilePath();
+					if (sourceKey.isEmpty())
 					{
-						if (finalFileName == name)
+						sourceKey = QDir::cleanPath(sourceInfo.absoluteFilePath());
+					}
+
+					QString finalFileName;
+					if (sourceToFinalName.contains(sourceKey))
+					{
+						finalFileName = sourceToFinalName.value(sourceKey);
+					}
+					else
+					{
+						const QString baseName = sourceInfo.fileName();
+						const QString extension = sourceInfo.suffix();
+						finalFileName = baseName;
+						int repeatedNames = 1;
+						while (usedNames.contains(finalFileName))
 						{
+							const int dot = baseName.lastIndexOf('.');
+							if (dot > 0)
+							{
+								finalFileName = baseName.left(dot) + "-" + QString::number(repeatedNames) + "." + extension;
+							}
+							else
+							{
+								finalFileName = baseName + "-" + QString::number(repeatedNames);
+							}
 							++repeatedNames;
 						}
-					}
-					// Add the name to the list before modifying it
-					namesList.push_back(finalFileName);
-					if (repeatedNames)
-					{
-						// Remove the extension, add the counter and add the
-						// extension again to get the final file name
-						finalFileName.truncate(finalFileName.lastIndexOf('.'));
-						finalFileName = finalFileName + "-" + QString::number(repeatedNames) + "." + extension;
-					}
 
-					// Final path is our resources dir + the new file name
-					QString finalPath = resourcesDir + "/" + finalFileName;
+						// Final path is our resources dir + the new file name
+						const QString finalPath = resourcesDir + "/" + finalFileName;
 
-					// Copy resource file to the resources folder
-					if(!QFile::copy(resPath, finalPath))
-					{
-						qWarning("ERROR: Failed to copy resource");
-						return false;
+						// Copy resource file to the resources folder
+						if (!QFile::copy(resPath, finalPath))
+						{
+							qWarning("ERROR: Failed to copy resource");
+							return false;
+						}
+
+						sourceToFinalName.insert(sourceKey, finalFileName);
+						usedNames.insert(finalFileName);
 					}
 
 					// Update attribute path to point to the bundle file

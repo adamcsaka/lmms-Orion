@@ -144,6 +144,8 @@ public:
 	static void restoreWidgetState( QWidget * _w, const QDomElement & _de );
 	void setAllSubWindowsDetached(bool detached);
 	void setWorkspaceBackground(const QString & filePath, int alignMode = 0);
+	//! Shows (or raises) the given windowed widget without toggling it off.
+	void showWindow( QWidget * window );
 
 	bool eventFilter(QObject* watched, QEvent* event) override;
 

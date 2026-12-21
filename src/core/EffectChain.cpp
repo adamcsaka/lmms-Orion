@@ -76,11 +76,29 @@ void EffectChain::saveSettings( QDomDocument & _doc, QDomElement & _this )
 
 void EffectChain::loadSettings( const QDomElement & _this )
 {
-	clear();
+	loadSettings( _this, false );
+}
+
+
+
+
+void EffectChain::loadSettings( const QDomElement & _this, bool append )
+{
+	if( !append )
+	{
+		clear();
+	}
 
 	// TODO This method should probably also lock the audio engine
 
-	m_enabledModel.loadSettings( _this, "enabled" );
+	if( !append )
+	{
+		m_enabledModel.loadSettings( _this, "enabled" );
+	}
+	else if( _this.attribute( "enabled" ).toInt() != 0 )
+	{
+		m_enabledModel.setValue( true );
+	}
 
 	const int plugin_cnt = _this.attribute( "numofeffects" ).toInt();
 

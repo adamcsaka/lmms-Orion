@@ -129,6 +129,7 @@ private:
 	QPushButton * m_maximizeBtn;
 	QPushButton * m_restoreBtn;
 	QPushButton* m_detachBtn;
+	QPushButton* m_jumpBtn;
 	QBrush m_activeColor;
 	QColor m_textShadowColor;
 	QColor m_borderColor;

@@ -28,6 +28,7 @@
 #include <QKeyEvent>
 #include <QPushButton>
 #include <QPainter>
+#include <QTimer>
 #include <QApplication>
 #include <QClipboard>
 #include <QMimeData>
@@ -282,6 +283,19 @@ void EffectView::keyPressEvent( QKeyEvent * _ke )
 
 
 
+void EffectView::highlight()
+{
+	m_highlighted = true;
+	update();
+	QTimer::singleShot(1400, this, [this]() {
+		if (m_highlighted)
+		{
+			m_highlighted = false;
+			update();
+		}
+	});
+}
+
 void EffectView::mousePressEvent(QMouseEvent* event)
 {
 	if (event->button() == Qt::LeftButton)
@@ -365,6 +379,14 @@ void EffectView::paintEvent( QPaintEvent * )
 	if (m_dragging)
 	{
 		p.fillRect(rect(), QColor(0, 0, 0, 70));
+	}
+
+	if (m_highlighted)
+	{
+		p.fillRect(rect(), QColor(255, 220, 120, 60));
+		p.setPen(QPen(QColor(255, 200, 60), 3));
+		p.setBrush(Qt::NoBrush);
+		p.drawRect(rect().adjusted(1, 1, -2, -2));
 	}
 }
 

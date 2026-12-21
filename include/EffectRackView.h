@@ -69,6 +69,8 @@ public slots:
 		const Plugin::Descriptor::SubPluginFeatures::Key::AttributeMap& attributes);
 	// Opens (or toggles) the control dialog of the view belonging to the given effect.
 	void editEffectControls(Effect* effect);
+	// Scrolls the rack to the given effect and briefly highlights it.
+	void highlightEffect(Effect* effect);
 	// Returns the first effect in the chain whose plugin name matches, or nullptr.
 	Effect* findEffectByPluginName(const QString& pluginName) const;
 

@@ -53,6 +53,9 @@ public:
 
 	void saveSettings( QDomDocument & _doc, QDomElement & _parent ) override;
 	void loadSettings( const QDomElement & _this ) override;
+	//! Loads a saved chain. With \a append the effects are added after the
+	//! existing ones instead of clearing the chain first.
+	void loadSettings( const QDomElement & _this, bool append );
 
 	inline QString nodeName() const override
 	{

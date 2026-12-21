@@ -44,6 +44,10 @@ public:
 	EffectControlDialog(EffectControls* controls);
 	~EffectControlDialog() override = default;
 
+	//! Raises the effect rack that owns this effect (mixer channel or track)
+	//! and highlights this effect in it.
+	void jumpToRack();
+
 protected:
 	void showEvent(QShowEvent* event) override;
 	void hideEvent(QHideEvent* event) override;

@@ -33,11 +33,22 @@
 #include "Effect.h"
 #include "EffectChain.h"
 #include "EffectControls.h"
+#include "EffectRackView.h"
 #include "Engine.h"
+#include "GuiApplication.h"
 #include "InstrumentTrack.h"
+#include "InstrumentTrackView.h"
+#include "InstrumentTrackWindow.h"
+#include "MainWindow.h"
 #include "Mixer.h"
+#include "MixerChannelView.h"
+#include "MixerView.h"
 #include "SampleTrack.h"
+#include "SampleTrackView.h"
+#include "SampleTrackWindow.h"
 #include "Song.h"
+#include "SongEditor.h"
+#include "TabWidget.h"
 
 namespace lmms::gui
 {
@@ -149,6 +160,91 @@ void EffectControlDialog::updateWindowTitle()
 	}
 }
 
+void EffectControlDialog::jumpToRack()
+{
+	if (m_effectControls == nullptr) { return; }
+	const Effect* effect = m_effectControls->effect();
+	if (effect == nullptr) { return; }
+	EffectChain* chain = effect->effectChain();
+	if (chain == nullptr) { return; }
+
+	GuiApplication* gui = getGUI();
+	if (gui == nullptr || gui->mainWindow() == nullptr) { return; }
+
+	// Mixer channel effects (including the master channel).
+	if (Mixer* mixer = Engine::mixer())
+	{
+		for (int i = 0; i < static_cast<int>(mixer->numChannels()); ++i)
+		{
+			MixerChannel* channel = mixer->mixerChannel(i);
+			if (channel == nullptr || &channel->m_fxChain != chain) { continue; }
+			MixerView* mixerView = gui->mixerView();
+			if (mixerView == nullptr) { return; }
+			gui->mainWindow()->showWindow(mixerView);
+			mixerView->setCurrentMixerChannel(i);
+			if (MixerChannelView* channelView = mixerView->channelView(i))
+			{
+				if (EffectRackView* rack = channelView->effectRackView())
+				{
+					rack->highlightEffect(const_cast<Effect*>(effect));
+				}
+			}
+			return;
+		}
+	}
+
+	// Track effects: open the track's window and show its Effects tab/rack.
+	if (Song* song = Engine::getSong())
+	{
+		for (Track* track : song->tracks())
+		{
+			AudioBusHandle* bus = nullptr;
+			if (auto* instrumentTrack = dynamic_cast<InstrumentTrack*>(track))
+			{
+				bus = instrumentTrack->audioBusHandle();
+			}
+			else if (auto* sampleTrack = dynamic_cast<SampleTrack*>(track))
+			{
+				bus = sampleTrack->audioBusHandle();
+			}
+			if (bus == nullptr || bus->effects() != chain) { continue; }
+
+			SongEditorWindow* songEditor = gui->songEditor();
+			if (songEditor == nullptr || songEditor->m_editor == nullptr) { return; }
+			for (TrackView* trackView : songEditor->m_editor->trackViews())
+			{
+				if (trackView == nullptr || trackView->getTrack() != track) { continue; }
+				if (auto* itv = dynamic_cast<InstrumentTrackView*>(trackView))
+				{
+					InstrumentTrackWindow* window = itv->getInstrumentTrackWindow();
+					if (window == nullptr) { return; }
+					window->toggleVisibility(true);
+					if (window->tabWidgetParent() != nullptr)
+					{
+						window->tabWidgetParent()->setActiveTab(3);
+					}
+					if (EffectRackView* rack = window->effectRackView())
+					{
+						rack->highlightEffect(const_cast<Effect*>(effect));
+					}
+					return;
+				}
+				if (auto* stv = dynamic_cast<SampleTrackView*>(trackView))
+				{
+					SampleTrackWindow* window = stv->getSampleTrackWindow();
+					if (window == nullptr) { return; }
+					window->toggleVisibility(true);
+					if (EffectRackView* rack = window->effectRackView())
+					{
+						rack->highlightEffect(const_cast<Effect*>(effect));
+					}
+					return;
+				}
+			}
+		}
+	}
+}
+
 void EffectControlDialog::contextMenuEvent(QContextMenuEvent* event)
 {
 	QMenu menu(this);
@@ -159,6 +255,9 @@ void EffectControlDialog::contextMenuEvent(QContextMenuEvent* event)
 		? tr("Effect: %1").arg(effectName)
 		: tr("Effect: %1 — %2").arg(effectName, owner));
 	info->setEnabled(false);
+	menu.addSeparator();
+	auto* jumpAction = menu.addAction(tr("Jump to effect rack"));
+	connect(jumpAction, &QAction::triggered, this, [this]() { jumpToRack(); });
 	menu.exec(event->globalPos());
 	event->accept();
 }
