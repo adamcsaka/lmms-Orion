@@ -20,6 +20,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Horizontal bar sliders (e.g. Hard Limiter) jumped while dragging:** `BarModelEditor` treated the cursor position as an absolute value while the drag only delivers incremental movement, so every move snapped back to the press position. The accumulated position is remembered now and the bar follows the drag smoothly in both directions.
 - **Identical SoundFonts were bundled several times:** saving a project bundle copies an identical `.sf2`/`.sf3` only once into `resources/` and points every track at that single copy; different banks that share a file name still get distinct names.
 
+### Recap since v16.2 (last GitHub release)
+- **v16.2 follow-ups:** exact auto loop/step counts with a per-editor auto-fit toggle, timeline repaint when the fitted loop range changes, track humanize against a reference track, and a seeded melody generator.
+- **v16.4 - collapsed track groups:** instrument and automation tracks inside a collapsed group are edited together.
+- **v16.5 - performance and precision:** the native EQ no longer stutters with several instances open (opacity effect removed, incremental band updates, 30 Hz spectrum while playing), loop markers and step counts snap exactly to notes, clips and automation nodes even below one step, the exit-time `SubWindow::isDetached()` crash is fixed, and L/R side mode no longer allocates on the audio thread.
+- **v16.6 - interaction:** every effect window shows its owning track / mixer channel in the title and context menu, and knob/slider/fader/LCD drags use a hidden pinned cursor with pure relative movement instead of warping across screen edges.
+- Everything from v16.7.1 is listed above.
+
 ---
 
 ## [v16.6] - 2026-12-21
