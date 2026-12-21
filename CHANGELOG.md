@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.6] - 2026-12-21
+
+> Interaction milestone: every effect window now says which track / mixer channel it belongs to, and knob/slider/fader drags hide the cursor and use pure relative movement instead of warping it across screen edges.
+
+### Added
+- **Effect window owner in the title and context menu:** opening any effect's control window now shows the owning track and the mixer channel it is routed to (or the mixer channel/master for mixer effects) in the window title, e.g. `Equalizer — Track: Bass → Mixer: 3 (Bass)` or `Compressor — Mixer channel 2 (Drums)`. Right-clicking the effect window also shows the same owner information in a read-only first menu entry. Two instances of the same effect can now be told apart immediately. The title is refreshed every time the window is shown, and the enclosing MDI sub-window title is kept in sync.
+
+### Fixed
+- **Value jumps at screen edges while dragging knobs/sliders/faders/LCDs:** the v15.3 screen-edge wrapping warped the visible cursor to the opposite screen edge, which changed the widget-local coordinate by hundreds of pixels and could deliver a queued/synthetic move event with a huge delta, making the value jump. All drag controls (`FloatModelEditorBase` knobs, `Fader`, `LcdSpinBox`, `LcdFloatSpinBox`) now use a shared `HiddenDragCursor` (in `CursorWrap.h`): on left-button press the cursor switches to a blank cursor and the invisible cursor is pinned back to the press position after every movement. Only the incremental relative movement is applied to the value, so dragging is endless and completely independent of screen edges, monitor layout and DPI scaling — no cursor warping across the screen is needed anymore (`verticalWrapTarget()` was removed). The cursor is never seen moving during the drag; on release or focus loss it is put back at the press position and made visible again, and the model value is committed as before. Shift fine-adjustment, the floating value display and the LCD remainder/fine-step logic are unchanged. `Fader` now also uses relative drag movement (its virtual local Y advances by the relative delta) and `Fader`, `LcdSpinBox` and `LcdFloatSpinBox` accept click focus so they also restore the cursor when focus is lost.
+
+---
+
 ## [v16.5] - 2026-12-19
 
 > Performance and precision milestone: the native EQ stays responsive with several EQ instances open, step counts and loop markers reach exact note/clip edges even below one step, and the exit-time crash in `SubWindow` is fixed.

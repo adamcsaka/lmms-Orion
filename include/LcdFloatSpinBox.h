@@ -30,6 +30,7 @@
 
 #include "LcdWidget.h"
 #include "AutomatableModelView.h"
+#include "CursorWrap.h"
 
 namespace lmms::gui
 {
@@ -64,6 +65,7 @@ protected:
 	void mousePressEvent(QMouseEvent *me) override;
 	void mouseMoveEvent(QMouseEvent *me) override;
 	void mouseReleaseEvent(QMouseEvent *me) override;
+	void focusOutEvent(QFocusEvent *fe) override;
 	void wheelEvent(QWheelEvent *we) override;
 	void mouseDoubleClickEvent(QMouseEvent *me) override;
 	void paintEvent(QPaintEvent *pe) override;
@@ -77,7 +79,8 @@ private:
 	LcdWidget m_fractionDisplay;
 	bool m_mouseMoving;
 	bool m_intStep;
-	QPoint m_origMousePos;
+	HiddenDragCursor m_dragCursor; //!< hidden, pinned cursor for endless drags
+	int m_dragAccumY {0}; //!< accumulates 1 px steps until they pass the drag threshold
 	int m_displayOffset;
 	QString m_label;
 

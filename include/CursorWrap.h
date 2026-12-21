@@ -1,5 +1,5 @@
 /*
- * CursorWrap.h - screen-edge cursor wrapping for infinite drags
+ * CursorWrap.h - hidden, pinned cursor for endless relative drags
  *
  * This file is part of LMMS - https://lmms.io
  *
@@ -14,8 +14,8 @@
  * General Public License for more details.
  *
  * You should have received a copy of the GNU General Public
- * License along with this program (see COPYING); if not, write to the
- * Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
+ * License along with this program (see COPYING); if not, write to
+ * the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
  * Boston, MA 02110-1301 USA.
  *
  */
@@ -23,41 +23,84 @@
 #ifndef LMMS_GUI_CURSOR_WRAP_H
 #define LMMS_GUI_CURSOR_WRAP_H
 
+#include <QApplication>
+#include <QCursor>
 #include <QGuiApplication>
 #include <QPoint>
-#include <QRect>
-#include <QScreen>
-
-#include <optional>
 
 namespace lmms::gui
 {
 
-//! Cursor position to warp to when an infinite vertical drag reaches a screen
-//! edge, or std::nullopt when no wrap is needed.
-/*! This is the long-standing v16.0 logic: the screen under the cursor is used,
- *  falling back to the primary screen when `screenAt` returns nothing (for
- *  example exactly on a monitor boundary). The fallback matters - without it
- *  the cursor can reach an edge where no screen is reported and the drag then
- *  stops because no further mouse events arrive. */
-inline std::optional<QPoint> verticalWrapTarget( const QPoint& globalPos,
-	int edgeMargin = 4, int inset = 10 )
+//! Hides the mouse cursor while a control is dragged and keeps it pinned at
+//! the press position, so a drag never reaches a screen edge.
+/*! The old screen-edge wrapping warped the visible cursor across the screen
+ *  every time it touched the top/bottom edge. The synthetic mouse-move events
+ *  that QCursor::setPos() generates (and the widget-local coordinate change
+ *  caused by jumping hundreds of pixels) occasionally produced huge deltas,
+ *  i.e. the value jumped.
+ *
+ *  This helper instead switches to a blank cursor and immediately puts the
+ *  (now invisible) cursor back to the anchor point after every movement.
+ *  Callers only consume the returned incremental delta, so the control value
+ *  depends on relative mouse motion alone - never on the screen size, edge
+ *  proximity, monitor layout or DPI scaling. When the drag ends the cursor is
+ *  put back to the anchor and made visible again, so it reappears where it
+ *  disappeared. */
+class HiddenDragCursor
 {
-	QScreen* screen = QGuiApplication::screenAt( globalPos );
-	if( screen == nullptr ) { screen = QGuiApplication::primaryScreen(); }
-	if( screen == nullptr ) { return std::nullopt; }
+public:
+	HiddenDragCursor() = default;
+	~HiddenDragCursor() { end(); }
 
-	const QRect geom = screen->geometry();
-	if( globalPos.y() <= geom.top() + edgeMargin )
+	HiddenDragCursor(const HiddenDragCursor&) = delete;
+	HiddenDragCursor& operator=(const HiddenDragCursor&) = delete;
+
+	//! Start a hidden drag anchored at the given global cursor position.
+	void begin( const QPoint& globalPos )
 	{
-		return QPoint( globalPos.x(), geom.bottom() - inset );
+		if( m_active || QGuiApplication::instance() == nullptr ) { return; }
+		m_active = true;
+		m_anchor = globalPos;
+		m_lastPos = globalPos;
+		QApplication::setOverrideCursor( Qt::BlankCursor );
 	}
-	if( globalPos.y() >= geom.bottom() - edgeMargin )
+
+	//! Returns the mouse movement (global pixels) since the previous call and
+	//! pins the invisible cursor back at the anchor. A zero delta is returned
+	//! for synthetic events caused by the pinning itself.
+	QPoint takeDelta( const QPoint& globalPos )
 	{
-		return QPoint( globalPos.x(), geom.top() + inset );
+		if( !m_active ) { return QPoint(); }
+		const QPoint delta = globalPos - m_lastPos;
+		// Update the reference BEFORE moving the cursor: QCursor::setPos()
+		// may deliver a mouse-move event synchronously, which must then see
+		// a zero delta instead of the distance across the screen.
+		m_lastPos = m_anchor;
+		if( globalPos != m_anchor )
+		{
+			QCursor::setPos( m_anchor );
+		}
+		return delta;
 	}
-	return std::nullopt;
-}
+
+	//! End the drag: put the cursor back where it disappeared and show it.
+	void end()
+	{
+		if( !m_active ) { return; }
+		m_active = false;
+		if( QGuiApplication::instance() == nullptr ) { return; }
+		QCursor::setPos( m_anchor );
+		QApplication::restoreOverrideCursor();
+	}
+
+	bool isActive() const { return m_active; }
+	const QPoint& anchor() const { return m_anchor; }
+
+private:
+	QPoint m_anchor;
+	QPoint m_lastPos;
+	bool m_active = false;
+};
 
 } // namespace lmms::gui
 

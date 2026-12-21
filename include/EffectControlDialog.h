@@ -47,8 +47,15 @@ public:
 protected:
 	void showEvent(QShowEvent* event) override;
 	void hideEvent(QHideEvent* event) override;
+	void contextMenuEvent(QContextMenuEvent* event) override;
 
 	EffectControls* m_effectControls;
+
+private:
+	//! Human-readable description of the track/mixer channel owning this effect.
+	QString ownerDescription() const;
+	//! Refreshes the window title with the owning track/mixer channel.
+	void updateWindowTitle();
 };
 
 } // namespace gui

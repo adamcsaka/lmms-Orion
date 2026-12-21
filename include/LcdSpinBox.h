@@ -27,6 +27,7 @@
 
 #include "LcdWidget.h"
 #include "AutomatableModelView.h"
+#include "CursorWrap.h"
 
 namespace lmms::gui
 {
@@ -70,13 +71,14 @@ protected:
 	void mousePressEvent( QMouseEvent * _me ) override;
 	void mouseMoveEvent( QMouseEvent * _me ) override;
 	void mouseReleaseEvent( QMouseEvent * _me ) override;
+	void focusOutEvent( QFocusEvent * _fe ) override;
 	void wheelEvent( QWheelEvent * _we ) override;
 	void mouseDoubleClickEvent( QMouseEvent * _me ) override;
 
 private:
 	float m_remainder; //!< floating offset of spinbox in [-0.5, 0.5]
 	bool m_mouseMoving;
-	QPoint m_lastMousePos; //!< mouse position in last mouseMoveEvent
+	HiddenDragCursor m_dragCursor; //!< hidden, pinned cursor for endless drags
 	int m_displayOffset;
 	void enterValue();
 

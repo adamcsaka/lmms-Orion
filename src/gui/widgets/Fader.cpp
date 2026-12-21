@@ -87,6 +87,7 @@ Fader::Fader(FloatModel* model, const QString& name, QWidget* parent, bool model
 	}
 
 	setWindowTitle(name);
+	setFocusPolicy(Qt::ClickFocus);
 	// For now resize the widget to the size of the previous background image "fader_background.png" as it was found in the classic and default theme
 	constexpr QSize minimumSize(23, 116);
 	setMinimumSize(minimumSize);
@@ -184,25 +185,20 @@ void Fader::contextMenuEvent(QContextMenuEvent* ev)
 
 void Fader::mouseMoveEvent(QMouseEvent* mouseEvent)
 {
-	const QPoint globalPos = mouseEvent->globalPosition().toPoint();
-
-	const int localY = position(mouseEvent).y();
-
-	setVolumeByLocalPixelValue(localY);
-
-	// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
-	// so the fader never "hits the wall" while dragging.
-	if (const auto newPos = verticalWrapTarget(globalPos))
+	// Endless relative drag: the cursor is hidden and pinned at the press
+	// position. The virtual local Y is advanced by the relative movement, so
+	// the fader never depends on the cursor's absolute position or a screen edge.
+	if (m_dragCursor.isActive())
 	{
-		// Keep the v16.0 behaviour here: the fader maps the absolute local Y
-		// position to the model value, so shifting the click offset around the
-		// warp turned out to make the fader feel stuck. A plain warp keeps the
-		// long-standing, predictable behaviour.
-		QCursor::setPos(*newPos);
+		const QPoint delta = m_dragCursor.takeDelta(mouseEvent->globalPosition().toPoint());
+		if (!delta.isNull())
+		{
+			m_dragLocalY += delta.y();
+			setVolumeByLocalPixelValue(m_dragLocalY);
+			updateTextFloat();
+			s_textFloat->show();
+		}
 	}
-
-	updateTextFloat();
-	s_textFloat->show();
 
 	mouseEvent->accept();
 }
@@ -252,6 +248,10 @@ void Fader::mousePressEvent(QMouseEvent* mouseEvent)
 			setVolumeByLocalPixelValue(localY);
 		}
 
+		// Start endless relative dragging from wherever the click happened.
+		m_dragLocalY = localY;
+		m_dragCursor.begin(mouseEvent->globalPosition().toPoint());
+
 		updateTextFloat();
 		s_textFloat->show();
 
@@ -286,10 +286,27 @@ void Fader::mouseReleaseEvent(QMouseEvent* mouseEvent)
 		}
 	}
 
+	// Put the cursor back where it disappeared and show it again.
+	if (mouseEvent == nullptr || mouseEvent->button() == Qt::LeftButton)
+	{
+		m_dragCursor.end();
+	}
+
 	// Always reset the offset to 0 regardless of which mouse button is pressed
 	m_knobCenterOffset = 0;
 
 	s_textFloat->hide();
+}
+
+
+void Fader::focusOutEvent(QFocusEvent* fe)
+{
+	// Never lose the mouse release event: end the drag and restore the cursor.
+	if (m_dragCursor.isActive())
+	{
+		mouseReleaseEvent(nullptr);
+	}
+	QWidget::focusOutEvent(fe);
 }
 
 

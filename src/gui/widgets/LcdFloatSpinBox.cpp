@@ -60,7 +60,7 @@ LcdFloatSpinBox::LcdFloatSpinBox(int numWhole, int numFrac, const QString& name,
 	m_fractionDisplay(numFrac, parent, name, true),
 	m_mouseMoving(false),
 	m_intStep(false),
-	m_origMousePos(),
+	m_dragCursor(),
 	m_displayOffset(0)
 {
 	layoutSetup();
@@ -74,7 +74,7 @@ LcdFloatSpinBox::LcdFloatSpinBox(int numWhole, int numFrac, const QString& style
 	m_fractionDisplay(numFrac, style, parent, name, true),
 	m_mouseMoving(false),
 	m_intStep(false),
-	m_origMousePos(),
+	m_dragCursor(),
 	m_displayOffset(0)
 {
 	layoutSetup(style);
@@ -83,6 +83,8 @@ LcdFloatSpinBox::LcdFloatSpinBox(int numWhole, int numFrac, const QString& style
 
 void LcdFloatSpinBox::layoutSetup(const QString &style)
 {
+	setFocusPolicy(Qt::ClickFocus);
+
 	// Assemble the LCD parts
 	auto lcdLayout = new QHBoxLayout();
 
@@ -155,7 +157,8 @@ void LcdFloatSpinBox::mousePressEvent(QMouseEvent* event)
 		pos.y() < m_wholeDisplay.cellHeight() + 2)
 	{
 		m_mouseMoving = true;
-		m_origMousePos = globalPosition(event);
+		m_dragCursor.begin(globalPosition(event));
+		m_dragAccumY = 0;
 
 		AutomatableModel *thisModel = model();
 		if (thisModel)
@@ -175,38 +178,43 @@ void LcdFloatSpinBox::mouseMoveEvent(QMouseEvent* event)
 {
 	if (m_mouseMoving)
 	{
-		const auto globalPos = globalPosition(event);
-		int dy = globalPos.y() - m_origMousePos.y();
-		if (getGUI()->mainWindow()->isShiftPressed()) { dy = qBound(-4, dy/4, 4); }
-		const float sens = ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat();
-		const float fineDiv = m_intStep ? 1.f : sens;
-		if (dy > 1 || dy < -1)
+		// Endless relative drag: the cursor is hidden and pinned at the press
+		// position, only the relative vertical movement is applied.
+		m_dragAccumY += m_dragCursor.takeDelta(globalPosition(event)).y();
+		if (m_dragAccumY > 1 || m_dragAccumY < -1)
 		{
+			int dy = m_dragAccumY;
+			m_dragAccumY = 0;
+			if (getGUI()->mainWindow()->isShiftPressed()) { dy = qBound(-4, dy/4, 4); }
+			const float sens = ConfigManager::inst()->value("ui", "knobscrollsensitivity", "1").toFloat();
+			const float fineDiv = m_intStep ? 1.f : sens;
 			model()->setValue(model()->value() - dy / 2 * getStep() / fineDiv);
 			emit manualChange();
-			m_origMousePos = globalPos;
-		}
-
-		// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
-		if (const auto newPos = verticalWrapTarget(globalPos))
-		{
-			// Update the reference position BEFORE moving the cursor: the
-			// warp can deliver a mouse-move event synchronously, which would
-			// otherwise see the distance across the whole screen as a delta.
-			m_origMousePos = *newPos;
-			QCursor::setPos(*newPos);
 		}
 	}
 }
 
 
-void LcdFloatSpinBox::mouseReleaseEvent(QMouseEvent*)
+void LcdFloatSpinBox::mouseReleaseEvent(QMouseEvent* event)
 {
-	if (m_mouseMoving)
+	if ((event == nullptr || event->button() == Qt::LeftButton) &&
+		(m_mouseMoving || m_dragCursor.isActive()))
 	{
+		m_dragCursor.end();
 		model()->restoreJournallingState();
 		m_mouseMoving = false;
 	}
+}
+
+
+void LcdFloatSpinBox::focusOutEvent(QFocusEvent* fe)
+{
+	// Never lose the mouse release event: end the drag and restore the cursor.
+	if (m_mouseMoving || m_dragCursor.isActive())
+	{
+		mouseReleaseEvent(nullptr);
+	}
+	QWidget::focusOutEvent(fe);
 }
 
 

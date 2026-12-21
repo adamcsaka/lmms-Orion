@@ -53,6 +53,7 @@
 
 
 #include "AutomatableModelView.h"
+#include "CursorWrap.h"
 #include "embed.h"
 #include "lmms_math.h"
 
@@ -125,6 +126,7 @@ private:
 	void mouseDoubleClickEvent(QMouseEvent* mouseEvent) override;
 	void mouseMoveEvent(QMouseEvent* ev) override;
 	void mouseReleaseEvent(QMouseEvent* me) override;
+	void focusOutEvent(QFocusEvent* fe) override;
 	void wheelEvent(QWheelEvent* ev) override;
 	void paintEvent(QPaintEvent* ev) override;
 
@@ -180,6 +182,11 @@ private:
 	 * jumping immediately to the click position.
 	 */
 	int m_knobCenterOffset {0};
+
+	//! Virtual local Y position of the drag; advanced by the relative mouse
+	//! movement so the fader does not depend on the cursor's screen position.
+	int m_dragLocalY {0};
+	HiddenDragCursor m_dragCursor; //!< hidden, pinned cursor for endless drags
 
 	bool m_levelsDisplayedInDBFS {true};
 	bool m_modelIsLinear {false};

@@ -232,6 +232,9 @@ void FloatModelEditorBase::mousePressEvent(QMouseEvent * me)
 
 		m_lastMousePos = position(me);
 		m_leftOver = 0.0f;
+		// Hide the cursor and pin it at the press position so the drag never
+		// reaches a screen edge (endless relative drag, see HiddenDragCursor).
+		m_dragCursor.begin(me->globalPosition().toPoint());
 
 		emit sliderPressed();
 
@@ -257,27 +260,16 @@ void FloatModelEditorBase::mouseMoveEvent(QMouseEvent * me)
 
 	const QPoint globalPos = me->globalPosition().toPoint();
 
-	const auto pos = position(me);
-	if (m_interaction == InteractionType::MouseDrag && pos != m_lastMousePos)
+	// Endless relative drag: the visible cursor is hidden and pinned at the
+	// press position. Only the per-event relative movement is applied, so the
+	// value can never jump across the screen at a monitor edge.
+	if (m_interaction == InteractionType::MouseDrag && m_dragCursor.isActive())
 	{
-		setPosition(pos);
-		emit sliderMoved(model()->value());
-		// original position for next time is current position
-		m_lastMousePos = pos;
-	}
-
-	// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
-	// so no knob ever "hits the wall" while turning.
-	if (m_interaction == InteractionType::MouseDrag)
-	{
-		if (const auto newPos = verticalWrapTarget(globalPos))
+		const QPoint delta = m_dragCursor.takeDelta(globalPos);
+		if (!delta.isNull())
 		{
-			// Update the reference position BEFORE moving the cursor: on some
-			// platforms QCursor::setPos() delivers a mouse-move event
-			// synchronously, and it must see a zero delta instead of the
-			// distance across the whole screen (the occasional value jump).
-			m_lastMousePos = mapFromGlobal(*newPos);
-			QCursor::setPos(*newPos);
+			setPosition(m_lastMousePos + delta);
+			emit sliderMoved(model()->value());
 		}
 	}
 
@@ -301,7 +293,11 @@ void FloatModelEditorBase::mouseReleaseEvent(QMouseEvent* event)
 
 	emit sliderReleased();
 
-	QApplication::restoreOverrideCursor();
+	// Put the cursor back where it disappeared and show it again.
+	if (event == nullptr || event->button() == Qt::LeftButton)
+	{
+		m_dragCursor.end();
+	}
 
 	s_textFloat->hide();
 }

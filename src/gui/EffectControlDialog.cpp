@@ -17,15 +17,27 @@
  * General Public License for more details.
  *
  * You should have received a copy of the GNU General Public
- * License along with this program (see COPYING); if not, write to the
- * Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
+ * License along with this program (see COPYING); if not, write to
+ * the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
  * Boston, MA 02110-1301 USA.
  *
  */
 
 #include "EffectControlDialog.h"
 
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QMdiSubWindow>
+
+#include "AudioBusHandle.h"
+#include "Effect.h"
+#include "EffectChain.h"
 #include "EffectControls.h"
+#include "Engine.h"
+#include "InstrumentTrack.h"
+#include "Mixer.h"
+#include "SampleTrack.h"
+#include "Song.h"
 
 namespace lmms::gui
 {
@@ -35,12 +47,13 @@ EffectControlDialog::EffectControlDialog(EffectControls* controls)
 	, ModelView{controls, this}
 	, m_effectControls{controls}
 {
-	setWindowTitle(m_effectControls->effect()->displayName());
 	setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+	updateWindowTitle();
 }
 
 void EffectControlDialog::showEvent(QShowEvent* event)
 {
+	updateWindowTitle();
 	QWidget::showEvent(event);
 	if (m_effectControls != nullptr) { m_effectControls->setViewVisible(true); }
 }
@@ -49,6 +62,105 @@ void EffectControlDialog::hideEvent(QHideEvent* event)
 {
 	QWidget::hideEvent(event);
 	if (m_effectControls != nullptr) { m_effectControls->setViewVisible(false); }
+}
+
+QString EffectControlDialog::ownerDescription() const
+{
+	if (m_effectControls == nullptr) { return {}; }
+	const Effect* effect = m_effectControls->effect();
+	const EffectChain* chain = effect != nullptr ? effect->effectChain() : nullptr;
+	if (chain == nullptr) { return {}; }
+
+	// Mixer channel effects (including the master channel).
+	if (Mixer* mixer = Engine::mixer())
+	{
+		for (int i = 0; i < static_cast<int>(mixer->numChannels()); ++i)
+		{
+			MixerChannel* channel = mixer->mixerChannel(i);
+			if (channel == nullptr || &channel->m_fxChain != chain) { continue; }
+			if (channel->isMaster())
+			{
+				return channel->m_name.isEmpty()
+					? tr("Master")
+					: tr("Master (%1)").arg(channel->m_name);
+			}
+			return channel->m_name.isEmpty()
+				? tr("Mixer channel %1").arg(i)
+				: tr("Mixer channel %1 (%2)").arg(i).arg(channel->m_name);
+		}
+	}
+
+	// Track effects: show the track and the mixer channel it is routed to.
+	if (Song* song = Engine::getSong())
+	{
+		for (Track* track : song->tracks())
+		{
+			AudioBusHandle* bus = nullptr;
+			if (auto* instrumentTrack = dynamic_cast<InstrumentTrack*>(track))
+			{
+				bus = instrumentTrack->audioBusHandle();
+			}
+			else if (auto* sampleTrack = dynamic_cast<SampleTrack*>(track))
+			{
+				bus = sampleTrack->audioBusHandle();
+			}
+			if (bus == nullptr || bus->effects() != chain) { continue; }
+
+			QString result = tr("Track: %1").arg(track->name());
+			if (Mixer* mixer = Engine::mixer())
+			{
+				const int destination = static_cast<int>(bus->nextMixerChannel());
+				MixerChannel* channel = destination >= 0 && destination < static_cast<int>(mixer->numChannels())
+					? mixer->mixerChannel(destination) : nullptr;
+				if (channel != nullptr)
+				{
+					const QString mixerName = channel->isMaster()
+						? tr("Master") : tr("%1").arg(destination);
+					result += channel->m_name.isEmpty()
+						? tr(" → Mixer: %1").arg(mixerName)
+						: tr(" → Mixer: %1 (%2)").arg(mixerName).arg(channel->m_name);
+				}
+			}
+			return result;
+		}
+	}
+
+	return {};
+}
+
+void EffectControlDialog::updateWindowTitle()
+{
+	if (m_effectControls == nullptr) { return; }
+	const Effect* effect = m_effectControls->effect();
+	const QString effectName = effect != nullptr ? effect->displayName() : QString();
+	const QString owner = ownerDescription();
+	const QString title = owner.isEmpty() ? effectName : QStringLiteral("%1 — %2").arg(effectName, owner);
+	setWindowTitle(title);
+
+	// Keep the enclosing MDI sub-window title in sync (it does not always
+	// follow an already embedded widget's title change on every platform).
+	for (QWidget* parent = parentWidget(); parent != nullptr; parent = parent->parentWidget())
+	{
+		if (auto* mdi = qobject_cast<QMdiSubWindow*>(parent))
+		{
+			mdi->setWindowTitle(title);
+			break;
+		}
+	}
+}
+
+void EffectControlDialog::contextMenuEvent(QContextMenuEvent* event)
+{
+	QMenu menu(this);
+	const Effect* effect = m_effectControls != nullptr ? m_effectControls->effect() : nullptr;
+	const QString effectName = effect != nullptr ? effect->displayName() : QString();
+	const QString owner = ownerDescription();
+	auto* info = menu.addAction(owner.isEmpty()
+		? tr("Effect: %1").arg(effectName)
+		: tr("Effect: %1 — %2").arg(effectName, owner));
+	info->setEnabled(false);
+	menu.exec(event->globalPos());
+	event->accept();
 }
 
 } // namespace lmms::gui

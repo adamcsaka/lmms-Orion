@@ -43,9 +43,10 @@ LcdSpinBox::LcdSpinBox( int numDigits, QWidget* parent, const QString& name ) :
 	IntModelView( new IntModel( 0, 0, 0, nullptr, name, true ), this ),
 	m_remainder( 0.f ),
 	m_mouseMoving( false ),
-	m_lastMousePos(),
+	m_dragCursor(),
 	m_displayOffset( 0 )
 {
+	setFocusPolicy(Qt::ClickFocus);
 }
 
 
@@ -56,10 +57,12 @@ LcdSpinBox::LcdSpinBox( int numDigits, const QString& style, QWidget* parent, co
 	IntModelView( new IntModel( 0, 0, 0, nullptr, name, true ), this ),
 	m_remainder( 0.f ),
 	m_mouseMoving( false ),
-	m_lastMousePos(),
+	m_dragCursor(),
 	m_displayOffset( 0 )
 {
+	setFocusPolicy(Qt::ClickFocus);
 }
+
 
 void LcdSpinBox::update()
 {
@@ -95,7 +98,7 @@ void LcdSpinBox::mousePressEvent( QMouseEvent* event )
 		&& pos.y() < cellHeight() + 2)
 	{
 		m_mouseMoving = true;
-		m_lastMousePos = globalPosition(event);
+		m_dragCursor.begin(globalPosition(event));
 
 		AutomatableModel *thisModel = model();
 		if( thisModel )
@@ -115,10 +118,11 @@ void LcdSpinBox::mousePressEvent( QMouseEvent* event )
 
 void LcdSpinBox::mouseMoveEvent( QMouseEvent* event )
 {
-	if( m_mouseMoving )
+	if (m_mouseMoving)
 	{
-		const auto globalPos = globalPosition(event);
-		int dy = globalPos.y() - m_lastMousePos.y();
+		// Endless relative drag: the cursor is hidden and pinned at the press
+		// position, only the relative vertical movement is applied.
+		const int dy = m_dragCursor.takeDelta(globalPosition(event)).y();
 		if( dy )
 		{
 			auto fdy = static_cast<float>(dy);
@@ -131,17 +135,6 @@ void LcdSpinBox::mouseMoveEvent( QMouseEvent* event )
 			m_remainder = floatValNotRounded - floatValRounded;
 			model()->setValue( floatValRounded );
 			emit manualChange();
-			m_lastMousePos = globalPos;
-		}
-
-		// Infinite drag screen-wrapping: wrap across monitor top/bottom edges
-		if (const auto newPos = verticalWrapTarget(globalPos))
-		{
-			// Update the reference position BEFORE moving the cursor: the
-			// warp can deliver a mouse-move event synchronously, which would
-			// otherwise see the distance across the whole screen as a delta.
-			m_lastMousePos = *newPos;
-			QCursor::setPos(*newPos);
 		}
 	}
 }
@@ -149,13 +142,26 @@ void LcdSpinBox::mouseMoveEvent( QMouseEvent* event )
 
 
 
-void LcdSpinBox::mouseReleaseEvent(QMouseEvent*)
+void LcdSpinBox::mouseReleaseEvent(QMouseEvent* event)
 {
-	if (m_mouseMoving)
+	if ((event == nullptr || event->button() == Qt::LeftButton) &&
+		(m_mouseMoving || m_dragCursor.isActive()))
 	{
+		m_dragCursor.end();
 		model()->restoreJournallingState();
 		m_mouseMoving = false;
 	}
+}
+
+
+void LcdSpinBox::focusOutEvent(QFocusEvent* fe)
+{
+	// Never lose the mouse release event: end the drag and restore the cursor.
+	if (m_mouseMoving || m_dragCursor.isActive())
+	{
+		mouseReleaseEvent(nullptr);
+	}
+	LcdWidget::focusOutEvent(fe);
 }
 
 

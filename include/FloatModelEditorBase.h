@@ -32,6 +32,7 @@
 #include <optional>
 
 #include "AutomatableModelView.h"
+#include "CursorWrap.h"
 
 namespace lmms::gui
 {
@@ -211,6 +212,7 @@ protected:
 
 	QPoint m_lastMousePos; //!< mouse position in last mouseMoveEvent
 	float m_leftOver;
+	HiddenDragCursor m_dragCursor; //!< hidden, pinned cursor for endless drags
 
 private slots:
 	virtual void enterValue();
