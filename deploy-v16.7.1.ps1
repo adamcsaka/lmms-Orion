@@ -73,6 +73,22 @@ if (-not (Test-Path "$dest\data\stk\rawwaves")) {
 Write-Host "Running windeployqt..."
 & "C:\Qt\6.8.0\msvc2022_64\bin\windeployqt.exe" --no-translations --compiler-runtime "$dest\lmms.exe"
 
+# windeployqt cannot find the Visual Studio installation from this shell, so it
+# skips the C++ runtime. Copy it explicitly to keep the installer
+# self-contained (it then also runs on a machine without the VC++
+# redistributable installed).
+$vcRuntime = @(
+    'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll',
+    'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
+    'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll'
+)
+foreach ($dll in $vcRuntime) {
+    $src = Join-Path $env:WINDIR "System32\$dll"
+    if ((Test-Path $src) -and -not (Test-Path (Join-Path $dest $dll))) {
+        Copy-Item $src -Destination $dest -Force
+    }
+}
+
 Write-Host "Verifying executable..."
 $ver = & "$dest\lmms.exe" --help
 Write-Host "Help result verified successfully!"
