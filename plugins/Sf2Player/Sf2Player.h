@@ -149,6 +149,22 @@ private:
 	FloatModel m_filterCutoff;
 	FloatModel m_filterResonance;
 
+	// Modulation envelope (optional override) and its routing to the
+	// filter cutoff / pitch, in cents.
+	BoolModel m_modEnvelope;
+	FloatModel m_modAttack;
+	FloatModel m_modDecay;
+	FloatModel m_modSustain;
+	FloatModel m_modRelease;
+	FloatModel m_modEnvFilter;
+	FloatModel m_modEnvPitch;
+
+	// Vibrato LFO. A rate of 0 Hz disables it and keeps the SoundFont's
+	// own vibrato settings.
+	FloatModel m_vibratoRate;
+	FloatModel m_vibratoDelay;
+	FloatModel m_vibratoDepth;
+
 	BoolModel m_reverbOn;
 	FloatModel m_reverbRoomSize;
 	FloatModel m_reverbDamping;

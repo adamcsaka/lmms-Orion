@@ -114,6 +114,14 @@ float sustainToCentibels(float percent)
 	return -200.f * std::log10(std::max(percent, 0.01f) * 0.01f);
 }
 
+//! Convert a frequency in Hz to the cents unit used by the FluidSynth
+//! LFO-frequency generators (relative to A4 = 440 Hz).
+float hzToLfoCents(float hz)
+{
+	if (hz <= 0.f) { return -16000.f; }
+	return 6900.f + (1200.f / 0.6931471805599453f) * std::log(hz / 440.f);
+}
+
 } // namespace
 
 /**
@@ -128,7 +136,7 @@ public:
 		m_voice{voice},
 		m_id{fluid_voice_get_id(voice)},
 		m_coarseTune{fluid_voice_gen_get(voice, GEN_COARSETUNE)},
-		m_sustainBase{fluid_voice_gen_get(voice, GEN_VOLENVSUSTAIN)}
+		m_attenBase{fluid_voice_gen_get(voice, GEN_ATTENUATION)}
 	{ }
 
 	//! Get a pointer to the referenced voice.
@@ -137,11 +145,11 @@ public:
 	//! Get the original coarse tuning of the referenced voice.
 	float coarseTune() const noexcept { return m_coarseTune; }
 
-	//! Get the volume-envelope sustain attenuation (centibels) captured for
-	//! this voice. Refreshed by noteOn() after the envelope override has
-	//! been applied, so live volume-curve updates can offset it.
-	float sustainBase() const noexcept { return m_sustainBase; }
-	void setSustainBase(float value) noexcept { m_sustainBase = value; }
+	//! Get the initial attenuation (centibels) captured for this voice.
+	//! Refreshed by noteOn() after the shaping overrides have been
+	//! applied, so live volume-curve updates can offset it.
+	float attenBase() const noexcept { return m_attenBase; }
+	void setAttenBase(float value) noexcept { m_attenBase = value; }
 
 	//! Test whether this object still refers to the original voice.
 	bool isValid() const
@@ -153,7 +161,7 @@ private:
 	fluid_voice_t* m_voice;
 	unsigned int m_id;
 	float m_coarseTune;
-	float m_sustainBase;
+	float m_attenBase;
 };
 
 struct Sf2PluginData
@@ -163,7 +171,7 @@ struct Sf2PluginData
 	float lastVelocity;
 	//! Note volume (velocity-scaled, 0-200 scale) captured at note-on. Live
 	//! volume-curve values are applied relative to this via the voices'
-	//! volume-envelope sustain attenuation.
+	//! initial-attenuation generator (GEN_ATTENUATION).
 	float noteOnVolume = 0.0f;
 	// The soundfonts I checked used at most two voices per note, so space for
 	// four should be safe. This may need to be increased if a soundfont with
@@ -197,6 +205,16 @@ Sf2Instrument::Sf2Instrument( InstrumentTrack * _instrument_track ) :
 	m_release( 0.3f, 0.0f, 20.0f, 0.001f, this, tr( "Release" ) ),
 	m_filterCutoff( 0.0f, 0.0f, 20000.0f, 1.0f, this, tr( "Filter cutoff (0 = SoundFont)" ) ),
 	m_filterResonance( 0.0f, 0.0f, 96.0f, 0.1f, this, tr( "Filter resonance" ) ),
+	m_modEnvelope( false, this, tr( "Override SoundFont modulation envelope" ) ),
+	m_modAttack( 0.01f, 0.0f, 20.0f, 0.001f, this, tr( "Mod attack" ) ),
+	m_modDecay( 0.5f, 0.0f, 20.0f, 0.001f, this, tr( "Mod decay" ) ),
+	m_modSustain( 100.0f, 0.0f, 100.0f, 0.1f, this, tr( "Mod sustain" ) ),
+	m_modRelease( 0.3f, 0.0f, 20.0f, 0.001f, this, tr( "Mod release" ) ),
+	m_modEnvFilter( 0.0f, -9600.0f, 9600.0f, 10.0f, this, tr( "Mod env to filter (cents)" ) ),
+	m_modEnvPitch( 0.0f, -9600.0f, 9600.0f, 10.0f, this, tr( "Mod env to pitch (cents)" ) ),
+	m_vibratoRate( 0.0f, 0.0f, 20.0f, 0.01f, this, tr( "Vibrato rate (0 = SoundFont)" ) ),
+	m_vibratoDelay( 0.25f, 0.0f, 5.0f, 0.01f, this, tr( "Vibrato delay" ) ),
+	m_vibratoDepth( 100.0f, -9600.0f, 9600.0f, 10.0f, this, tr( "Vibrato depth (cents)" ) ),
 	m_reverbOn( false, this, tr( "Reverb" ) ),
 	m_reverbRoomSize( FLUID_REVERB_DEFAULT_ROOMSIZE, 0, 1.0, 0.01f, this, tr( "Reverb room size" ) ),
 	m_reverbDamping(FLUID_REVERB_DEFAULT_DAMP, 0, 1.f, 0.01f, this, tr("Reverb damping")),
@@ -313,6 +331,17 @@ void Sf2Instrument::saveSettings( QDomDocument & _doc, QDomElement & _this )
 	m_filterCutoff.saveSettings( _doc, _this, "filterCutoff" );
 	m_filterResonance.saveSettings( _doc, _this, "filterResonance" );
 
+	m_modEnvelope.saveSettings( _doc, _this, "modEnvOverride" );
+	m_modAttack.saveSettings( _doc, _this, "modAttack" );
+	m_modDecay.saveSettings( _doc, _this, "modDecay" );
+	m_modSustain.saveSettings( _doc, _this, "modSustain" );
+	m_modRelease.saveSettings( _doc, _this, "modRelease" );
+	m_modEnvFilter.saveSettings( _doc, _this, "modEnvFilter" );
+	m_modEnvPitch.saveSettings( _doc, _this, "modEnvPitch" );
+	m_vibratoRate.saveSettings( _doc, _this, "vibratoRate" );
+	m_vibratoDelay.saveSettings( _doc, _this, "vibratoDelay" );
+	m_vibratoDepth.saveSettings( _doc, _this, "vibratoDepth" );
+
 	m_reverbOn.saveSettings( _doc, _this, "reverbOn" );
 	m_reverbRoomSize.saveSettings( _doc, _this, "reverbRoomSize" );
 	m_reverbDamping.saveSettings( _doc, _this, "reverbDamping" );
@@ -348,6 +377,17 @@ void Sf2Instrument::loadSettings( const QDomElement & _this )
 	m_release.loadSettings( _this, "release" );
 	m_filterCutoff.loadSettings( _this, "filterCutoff" );
 	m_filterResonance.loadSettings( _this, "filterResonance" );
+
+	m_modEnvelope.loadSettings( _this, "modEnvOverride" );
+	m_modAttack.loadSettings( _this, "modAttack" );
+	m_modDecay.loadSettings( _this, "modDecay" );
+	m_modSustain.loadSettings( _this, "modSustain" );
+	m_modRelease.loadSettings( _this, "modRelease" );
+	m_modEnvFilter.loadSettings( _this, "modEnvFilter" );
+	m_modEnvPitch.loadSettings( _this, "modEnvPitch" );
+	m_vibratoRate.loadSettings( _this, "vibratoRate" );
+	m_vibratoDelay.loadSettings( _this, "vibratoDelay" );
+	m_vibratoDepth.loadSettings( _this, "vibratoDepth" );
 
 	m_reverbOn.loadSettings( _this, "reverbOn" );
 	m_reverbRoomSize.loadSettings( _this, "reverbRoomSize" );
@@ -752,9 +792,10 @@ void Sf2Instrument::playNote( NotePlayHandle * _n, SampleFrame* )
 
 	// Update pitch, volume and panning of all the voices from the note's
 	// live per-note curves. FluidSynth has no per-voice gain, so the volume
-	// curve is applied as an offset on each voice's volume-envelope sustain
-	// attenuation (pure gain, no filter change), relative to the volume
-	// captured at note-on.
+	// curve is applied as an offset on each voice's initial-attenuation
+	// generator (GEN_ATTENUATION), relative to the attenuation captured at
+	// note-on. Unlike the volume-envelope sustain, attenuation is a pure
+	// gain that also covers the attack, decay and release phases.
 	if (const auto data = static_cast<Sf2PluginData*>(_n->m_pluginData)) {
 		const auto detuning = _n->currentDetuning();
 
@@ -778,9 +819,11 @@ void Sf2Instrument::playNote( NotePlayHandle * _n, SampleFrame* )
 				fluid_voice_gen_set(voice.get(), GEN_COARSETUNE, voice.coarseTune() + detuning);
 				fluid_voice_update_param(voice.get(), GEN_COARSETUNE);
 
-				const float sustain = std::clamp(voice.sustainBase() + curveAttenCb, -1200.f, 1200.f);
-				fluid_voice_gen_set(voice.get(), GEN_VOLENVSUSTAIN, sustain);
-				fluid_voice_update_param(voice.get(), GEN_VOLENVSUSTAIN);
+				// GEN_ATTENUATION is clamped to [0, 1440] by FluidSynth, so
+				// the curve can only attenuate below the note-on level.
+				const float attenuation = std::clamp(voice.attenBase() + curveAttenCb, 0.f, 1440.f);
+				fluid_voice_gen_set(voice.get(), GEN_ATTENUATION, attenuation);
+				fluid_voice_update_param(voice.get(), GEN_ATTENUATION);
 
 				fluid_voice_gen_set(voice.get(), GEN_CUSTOM_BALANCE, balance);
 				fluid_voice_update_param(voice.get(), GEN_CUSTOM_BALANCE);
@@ -838,21 +881,35 @@ void Sf2Instrument::noteOn( Sf2PluginData * n )
 		}
 	}
 
-	// Optional per-voice shaping: envelope override and filter. These are
-	// applied after the voices were created, so the SoundFont's own values stay
-	// untouched when the controls are at their defaults.
+	// Optional per-voice shaping: envelope overrides, filter, modulation
+	// envelope routing and vibrato. These are applied after the voices were
+	// created, so the SoundFont's own values stay untouched when the
+	// controls are at their defaults.
 	for (const auto& voice : n->fluidVoices) {
 		if (!voice.isValid()) { continue; }
 		auto* v = voice.get();
+		const auto setGenerator = [v](int gen, float value) {
+			fluid_voice_gen_set(v, gen, value);
+			fluid_voice_update_param(v, gen);
+		};
 		if (m_envelopeOverride.value()) {
-			const auto setGenerator = [v](int gen, float value) {
-				fluid_voice_gen_set(v, gen, value);
-				fluid_voice_update_param(v, gen);
-			};
 			setGenerator(GEN_VOLENVATTACK, secondsToTimecents(m_attack.value()));
 			setGenerator(GEN_VOLENVDECAY, secondsToTimecents(m_decay.value()));
 			setGenerator(GEN_VOLENVSUSTAIN, sustainToCentibels(m_sustain.value()));
 			setGenerator(GEN_VOLENVRELEASE, secondsToTimecents(m_release.value()));
+		}
+		if (m_modEnvelope.value()) {
+			setGenerator(GEN_MODENVATTACK, secondsToTimecents(m_modAttack.value()));
+			setGenerator(GEN_MODENVDECAY, secondsToTimecents(m_modDecay.value()));
+			setGenerator(GEN_MODENVSUSTAIN, sustainToCentibels(m_modSustain.value()));
+			setGenerator(GEN_MODENVRELEASE, secondsToTimecents(m_modRelease.value()));
+		}
+		setGenerator(GEN_MODENVTOFILTERFC, m_modEnvFilter.value());
+		setGenerator(GEN_MODENVTOPITCH, m_modEnvPitch.value());
+		if (m_vibratoRate.value() > 0.f) {
+			setGenerator(GEN_VIBLFOFREQ, hzToLfoCents(m_vibratoRate.value()));
+			setGenerator(GEN_VIBLFODELAY, secondsToTimecents(m_vibratoDelay.value()));
+			setGenerator(GEN_VIBLFOTOPITCH, m_vibratoDepth.value());
 		}
 		if (m_filterCutoff.value() > 0.f) {
 			fluid_voice_gen_set(v, GEN_FILTERFC, hzToAbsoluteCents(m_filterCutoff.value()));
@@ -862,11 +919,12 @@ void Sf2Instrument::noteOn( Sf2PluginData * n )
 		}
 	}
 
-	// Capture the sustain attenuation actually in effect (SoundFont value,
-	// or the override above) as the base for live volume-curve updates.
+	// Capture the initial attenuation actually in effect (SoundFont value,
+	// possibly adjusted by modulators) as the base for live volume-curve
+	// updates.
 	for (auto& voice : n->fluidVoices) {
 		if (voice.isValid()) {
-			voice.setSustainBase(fluid_voice_gen_get(voice.get(), GEN_VOLENVSUSTAIN));
+			voice.setAttenBase(fluid_voice_gen_get(voice.get(), GEN_ATTENUATION));
 		}
 	}
 
@@ -1096,6 +1154,24 @@ public:
 		addSpinBox( layout, row, tr( "Cutoff" ), tr( "Hz" ), 5, 0, &m_inst->m_filterCutoff );
 		addSpinBox( layout, row, tr( "Resonance" ), tr( "dB" ), 2, 1, &m_inst->m_filterResonance );
 
+		auto modCheck = new LedCheckBox( tr( "Override SoundFont modulation envelope" ), this );
+		modCheck->setModel( &m_inst->m_modEnvelope );
+		layout->addWidget( modCheck, row++, 0, 1, 2 );
+
+		addSpinBox( layout, row, tr( "Mod attack" ), tr( "s" ), 4, 3, &m_inst->m_modAttack );
+		addSpinBox( layout, row, tr( "Mod decay" ), tr( "s" ), 4, 3, &m_inst->m_modDecay );
+		addSpinBox( layout, row, tr( "Mod sustain" ), tr( "%" ), 3, 1, &m_inst->m_modSustain );
+		addSpinBox( layout, row, tr( "Mod release" ), tr( "s" ), 4, 3, &m_inst->m_modRelease );
+		addSpinBox( layout, row, tr( "Mod env to filter" ), tr( "cents" ), 5, 0, &m_inst->m_modEnvFilter );
+		addSpinBox( layout, row, tr( "Mod env to pitch" ), tr( "cents" ), 5, 0, &m_inst->m_modEnvPitch );
+
+		auto vibLabel = new QLabel( tr( "Vibrato (rate 0 keeps the SoundFont vibrato)" ), this );
+		layout->addWidget( vibLabel, row++, 0, 1, 2 );
+
+		addSpinBox( layout, row, tr( "Rate" ), tr( "Hz" ), 2, 2, &m_inst->m_vibratoRate );
+		addSpinBox( layout, row, tr( "Delay" ), tr( "s" ), 1, 2, &m_inst->m_vibratoDelay );
+		addSpinBox( layout, row, tr( "Depth" ), tr( "cents" ), 5, 0, &m_inst->m_vibratoDepth );
+
 		auto resetButton = new QPushButton( tr( "Reset" ), this );
 		connect( resetButton, &QPushButton::clicked, this, [this] {
 			m_inst->m_envelopeOverride.setValue( false );
@@ -1105,6 +1181,16 @@ public:
 			m_inst->m_release.setValue( 0.3f );
 			m_inst->m_filterCutoff.setValue( 0.0f );
 			m_inst->m_filterResonance.setValue( 0.0f );
+			m_inst->m_modEnvelope.setValue( false );
+			m_inst->m_modAttack.setValue( 0.01f );
+			m_inst->m_modDecay.setValue( 0.5f );
+			m_inst->m_modSustain.setValue( 100.0f );
+			m_inst->m_modRelease.setValue( 0.3f );
+			m_inst->m_modEnvFilter.setValue( 0.0f );
+			m_inst->m_modEnvPitch.setValue( 0.0f );
+			m_inst->m_vibratoRate.setValue( 0.0f );
+			m_inst->m_vibratoDelay.setValue( 0.25f );
+			m_inst->m_vibratoDepth.setValue( 100.0f );
 		} );
 		layout->addWidget( resetButton, row, 0 );
 

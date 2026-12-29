@@ -333,6 +333,15 @@ public:
 	}
 	void setIsBeingManipulated( const bool b );
 
+	//! When set, this model is always saved in element form (with its
+	//! journal id), even if it has no automation and a linear scale.
+	//! Needed for references that must survive a save/load round-trip,
+	//! e.g. VMAP mapping targets.
+	void setSaveJournalId( const bool b )
+	{
+		m_saveJournalId = b;
+	}
+
 public slots:
 	virtual void reset();
 	void unlink();
@@ -442,6 +451,7 @@ private:
 	bool m_useControllerValue;
 
 	bool m_isBeingManipulated = false;
+	bool m_saveJournalId = false;
 
 signals:
 	void initValueChanged( float val );

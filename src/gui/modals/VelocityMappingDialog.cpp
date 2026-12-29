@@ -113,6 +113,10 @@ VelocityMappingDialog::VelocityMappingDialog( InstrumentTrack* track, QWidget* p
 	setWindowTitle( tr( "Control mappings (VMAP)" ) );
 	resize( 1180, 420 );
 
+	// Resolve saved target ids against the live project first, so rows
+	// show the real control names after a project load.
+	track->resolveVelocityMappingTargets();
+
 	auto* layout = new QVBoxLayout( this );
 	auto* hint = new QLabel( tr( "Bind any control in the project to a trigger source: "
 		"the played note's velocity, panning, key, length or pitch bend, or a MIDI CC / "
@@ -220,7 +224,9 @@ void VelocityMappingDialog::accept()
 		}
 
 		const int targetIndex = target->findText( target->currentText() );
-		if( targetIndex < 0 || target->itemData( targetIndex ).toUInt() == 0 )
+		const jo_id_t chosenId = targetIndex >= 0
+			? target->itemData( targetIndex ).toUInt() : 0;
+		if( chosenId == 0 )
 		{
 			continue;
 		}
@@ -230,7 +236,17 @@ void VelocityMappingDialog::accept()
 			source->currentData().toInt() );
 		mapping.midiChannel = channelSpin ? channelSpin->value() : 0;
 		mapping.midiController = ccSpin ? ccSpin->value() : 0;
-		mapping.targetId = target->itemData( targetIndex ).toUInt();
+		mapping.targetId = chosenId;
+		// Make sure the target's journal id is written on the next save,
+		// even for models that would otherwise serialize as plain attributes.
+		for( auto* model : m_models )
+		{
+			if( model->id() == mapping.targetId )
+			{
+				model->setSaveJournalId( true );
+				break;
+			}
+		}
 		mapping.minValue = static_cast<float>( minSpin->value() );
 		mapping.maxValue = static_cast<float>( maxSpin->value() );
 		mapping.invert = invert && invert->isChecked();
@@ -323,13 +339,26 @@ void VelocityMappingDialog::addRow( const InstrumentTrack::VelocityMapping& mapp
 	auto* target = new QComboBox( m_table );
 	target->setEditable( true );
 	const jo_id_t wantedId = resolvedId( mapping );
+	bool matched = false;
 	for( auto* model : m_models )
 	{
 		target->addItem( modelLabel( model ), QVariant::fromValue<uint>( model->id() ) );
 		if( model->id() == wantedId )
 		{
 			target->setCurrentIndex( target->count() - 1 );
+			matched = true;
 		}
+	}
+	if( !matched )
+	{
+		// No live model carries the stored id (broken link from an older
+		// project, or a brand-new empty row). Keep the stored id visible
+		// instead of silently retargeting to the first entry; a data of 0
+		// makes accept() drop the row until a real target is chosen.
+		target->addItem( wantedId != 0
+			? tr( "(unresolved target)" ) : tr( "(choose target)" ),
+			QVariant::fromValue<uint>( wantedId ) );
+		target->setCurrentIndex( target->count() - 1 );
 	}
 	auto* completer = new QCompleter( target );
 	completer->setCompletionMode( QCompleter::PopupCompletion );

@@ -105,7 +105,7 @@ void AutomatableModel::saveSettings( QDomDocument& doc, QDomElement& element, co
 {
 	bool mustQuote = mustQuoteName(name);
 
-	if( isAutomated() || m_scaleType != ScaleType::Linear )
+	if( isAutomated() || m_scaleType != ScaleType::Linear || m_saveJournalId )
 	{
 		// automation needs tuple of data (name, id, value)
 		// scale type also needs an extra value

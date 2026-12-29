@@ -368,6 +368,14 @@ public:
 	//! MIDI velocity (0-127).
 	void applyVelocityMappings( int velocity );
 
+	//! Resolves mappings still holding a saved (file) target id to the live
+	//! journal objects and marks the target models so their ids are written
+	//! back on the next save. Call on the GUI thread after loading a project.
+	void resolveVelocityMappingTargets();
+
+	//! Returns the automatable model a mapping points at, or nullptr.
+	AutomatableModel* velocityMappingTargetModel( const VelocityMapping& mapping ) const;
+
 	//! Renders the current arpeggio settings over \a sourceClip's notes into a
 	//! new MIDI clip on a new instrument track (same instrument). Returns the
 	//! new clip, or nullptr when there is nothing to do.

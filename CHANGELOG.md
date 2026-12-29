@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.7.4] - 2026-12-29
+
+> Reliability & sound-design milestone: VMAP lanes are reachable like the scalar lanes and survive save/load, the SoundFont player follows per-note volume curves properly and gains modulation-envelope + vibrato shaping, and every column of the shortcut manager is resizable.
+
+### Added
+- **VMAP lanes in the piano-roll cycle:** left-clicking the note-edit mode box now cycles through *all* editable lanes — velocity, panning, detuning and every enabled VMAP lane — so mappings are selectable the same way as the built-in lanes (right-click menu still lists everything, including disabled MIDI-source mappings).
+- **SoundFont modulation envelope & vibrato:** the "SoundFont shaping" dialog gained a modulation-envelope section (ADSR override, optional routing to filter cutoff and pitch in cents) and a vibrato section (rate/delay/depth). Rate 0 keeps the SoundFont's own vibrato; all new controls are saved in the project.
+- **All shortcut columns resizable:** every column of both trees in the Keyboard Shortcuts dialog (control shortcuts and application shortcuts) can now be resized by dragging the header edges.
+
+### Fixed
+- **VMAP targets lost on project load:** models saved as plain attributes carry no journal id, so mappings pointing at non-automated controls silently broke after every reload. Targets of VMAP mappings are now always serialized with their journal id (element form), resolved right after project load on all tracks (song + pattern store), and the VMAP dialog no longer silently retargets or drops rows whose target cannot be resolved — they show "(unresolved target)" and keep the stored id.
+- **SoundFont ignored per-note volume curves outside the sustain stage:** the volume curve was applied through the volume-envelope sustain level, which has no effect during attack, decay and release. It is now applied via the voice's initial-attenuation generator (`GEN_ATTENUATION`), a pure gain that covers the whole note lifetime.
+
+---
+
 ## [v16.7.3] - 2026-12-29
 
 > Piano-roll editing milestone: VMAP lanes in the note-edit selector, curve-aware X/Y flips, equal-part note splitting, resizable shortcut commands, and a fast-display mode for smoother painting.

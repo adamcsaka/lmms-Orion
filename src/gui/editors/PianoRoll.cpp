@@ -1258,12 +1258,13 @@ void PianoRoll::refreshVmapLanes( InstrumentTrack* track )
 	m_currentVmapLaneIndex = -1;
 	if( track != nullptr )
 	{
+		track->resolveVelocityMappingTargets();
 		auto* journal = Engine::projectJournal();
 		const auto& mappings = track->velocityMappings();
 		for( int i = 0; i < static_cast<int>( mappings.size() ); ++i )
 		{
 			const auto& m = mappings[i];
-			if( m.targetId == 0 ) { continue; }
+			if( m.targetId == 0 || !m.enabled ) { continue; }
 
 			using MTT = InstrumentTrack::MappingTriggerType;
 			QString sourceKey;
@@ -2856,12 +2857,42 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 		{
 			if( me->buttons() == Qt::LeftButton )
 			{
-				// clicked in the box below the keys to the left of note edit area
-				// cycle through the scalar lanes only; VMAP lanes are picked
-				// from the right-click menu
-				constexpr int scalarModes = 3; // Volume, Panning, Detuning
-				m_noteEditMode = (NoteEditMode)(
-					( (int)m_noteEditMode + 1 ) % scalarModes );
+				// clicked in the box below the keys to the left of note edit
+				// area: cycle through every editable lane, i.e. the scalar
+				// modes (volume/panning/detuning) plus all editable VMAP lanes
+				std::vector<std::pair<NoteEditMode, int>> lanes;
+				lanes.emplace_back( NoteEditMode::Volume, -1 );
+				lanes.emplace_back( NoteEditMode::Panning, -1 );
+				lanes.emplace_back( NoteEditMode::Detuning, -1 );
+				for( int i = 0; i < static_cast<int>( m_vmapLanes.size() ); ++i )
+				{
+					if( m_vmapLanes[i].editable )
+					{
+						lanes.emplace_back( NoteEditMode::VMAP, i );
+					}
+				}
+
+				int current = 0;
+				for( int i = 0; i < static_cast<int>( lanes.size() ); ++i )
+				{
+					if( lanes[i].first == m_noteEditMode
+						&& ( lanes[i].first != NoteEditMode::VMAP
+							|| lanes[i].second == m_currentVmapLaneIndex ) )
+					{
+						current = i;
+						break;
+					}
+				}
+
+				const auto& next = lanes[( current + 1 ) % lanes.size()];
+				if( next.first == NoteEditMode::VMAP )
+				{
+					setNoteEditModeFromVMAPLane( next.second );
+				}
+				else
+				{
+					changeNoteEditMode( static_cast<int>( next.first ) );
+				}
 				repaint();
 			}
 			else if( me->buttons() == Qt::RightButton )

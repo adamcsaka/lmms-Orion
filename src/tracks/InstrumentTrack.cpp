@@ -1181,17 +1181,7 @@ void InstrumentTrack::applyVelocityMappings( float normalizedValue, MappingTrigg
 			}
 		}
 
-		JournallingObject* object = journal->journallingObject( mapping.targetId );
-		if( object == nullptr && mapping.targetIsSavedId )
-		{
-			object = journal->journallingObject( ProjectJournal::idFromSave( mapping.targetId ) );
-			if( object == nullptr )
-			{
-				object = journal->journallingObject( ProjectJournal::idToSave( mapping.targetId ) );
-			}
-		}
-
-		auto* model = dynamic_cast<AutomatableModel*>( object );
+		auto* model = velocityMappingTargetModel( mapping );
 		if( model == nullptr )
 		{
 			continue;
@@ -1229,6 +1219,58 @@ void InstrumentTrack::applyVelocityMappings( float normalizedValue, MappingTrigg
 	for( auto& [model, result] : targets )
 	{
 		model->setValue( std::clamp( result, model->minValue<float>(), model->maxValue<float>() ) );
+	}
+}
+
+
+
+
+AutomatableModel* InstrumentTrack::velocityMappingTargetModel( const VelocityMapping& mapping ) const
+{
+	auto* journal = Engine::projectJournal();
+	if( journal == nullptr )
+	{
+		return nullptr;
+	}
+
+	if( !mapping.targetIsSavedId )
+	{
+		return dynamic_cast<AutomatableModel*>(
+			journal->journallingObject( mapping.targetId ) );
+	}
+
+	// The stored id comes from a project file: the live object may carry
+	// the id with or without the MSB marker depending on how it was loaded.
+	for( const auto id : { mapping.targetId,
+		ProjectJournal::idFromSave( mapping.targetId ),
+		ProjectJournal::idToSave( mapping.targetId ) } )
+	{
+		if( auto* model = dynamic_cast<AutomatableModel*>(
+			journal->journallingObject( id ) ) )
+		{
+			return model;
+		}
+	}
+	return nullptr;
+}
+
+
+
+
+void InstrumentTrack::resolveVelocityMappingTargets()
+{
+	for( auto& mapping : m_velocityMappings )
+	{
+		if( !mapping.targetIsSavedId ) { continue; }
+		if( auto* model = velocityMappingTargetModel( mapping ) )
+		{
+			mapping.targetId = model->id();
+			mapping.targetIsSavedId = false;
+			// Make sure the next save writes this model's journal id even
+			// when it would otherwise be stored as a plain attribute,
+			// which cannot carry an id and would break the mapping.
+			model->setSaveJournalId( true );
+		}
 	}
 }
 

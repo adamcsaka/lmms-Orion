@@ -138,7 +138,12 @@ ShortcutsDialog::ShortcutsDialog( QWidget* parent ) :
 	m_controlTree->setColumnCount( 3 );
 	m_controlTree->setHeaderLabels( {
 		tr( "Control" ), tr( "Shortcut" ), tr( "Steps / order" ) } );
-	m_controlTree->header()->setSectionResizeMode( 0, QHeaderView::Stretch );
+	m_controlTree->header()->setSectionResizeMode( 0, QHeaderView::Interactive );
+	m_controlTree->header()->resizeSection( 0, 320 );
+	m_controlTree->header()->setSectionResizeMode( 1, QHeaderView::Interactive );
+	m_controlTree->header()->resizeSection( 1, 120 );
+	m_controlTree->header()->setSectionResizeMode( 2, QHeaderView::Interactive );
+	m_controlTree->header()->resizeSection( 2, 160 );
 	m_controlTree->setRootIsDecorated( false );
 	m_controlTree->setSortingEnabled( true );
 	m_controlTree->setSelectionMode( QAbstractItemView::SingleSelection );
@@ -175,13 +180,16 @@ ShortcutsDialog::ShortcutsDialog( QWidget* parent ) :
 	m_appTree->setColumnCount( 4 );
 	m_appTree->setHeaderLabels( {
 		tr( "Command" ), tr( "Window" ), tr( "Shortcut" ), tr( "Default" ) } );
-	// The command column is user-resizable so long command names stay
-	// readable; the other columns size to their contents.
+	// Every column is user-resizable so long command/window names stay
+	// readable; the last column stretches to fill leftover space.
 	m_appTree->header()->setSectionResizeMode( 0, QHeaderView::Interactive );
 	m_appTree->header()->resizeSection( 0, 340 );
-	m_appTree->header()->setSectionResizeMode( 1, QHeaderView::ResizeToContents );
-	m_appTree->header()->setSectionResizeMode( 2, QHeaderView::ResizeToContents );
-	m_appTree->header()->setSectionResizeMode( 3, QHeaderView::ResizeToContents );
+	m_appTree->header()->setSectionResizeMode( 1, QHeaderView::Interactive );
+	m_appTree->header()->resizeSection( 1, 180 );
+	m_appTree->header()->setSectionResizeMode( 2, QHeaderView::Interactive );
+	m_appTree->header()->resizeSection( 2, 110 );
+	m_appTree->header()->setSectionResizeMode( 3, QHeaderView::Interactive );
+	m_appTree->header()->resizeSection( 3, 90 );
 	m_appTree->header()->setStretchLastSection( false );
 	m_appTree->setWordWrap( true );
 	m_appTree->setRootIsDecorated( false );
