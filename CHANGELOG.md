@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.7.3] - 2026-12-29
+
+> Piano-roll editing milestone: VMAP lanes in the note-edit selector, curve-aware X/Y flips, equal-part note splitting, resizable shortcut commands, and a fast-display mode for smoother painting.
+
+### Added
+- **VMAP lanes in the Piano Roll:** the note-edit selector (the box under the keyboard, right-click for the menu) now lists every configured control mapping (VMAP) of the track next to Note Velocity / Note Panning / Note Detuning, labelled `VMAP: <source> → <target>`. Selecting a lane lets you drag on notes (or use the mouse wheel / double-click value entry) to edit the note attribute that feeds the mapping — velocity, panning, key, length or detuning. Mappings triggered by MIDI sources (CC, pitch bend, channel pressure) are listed but disabled, since they cannot be edited per note. Lanes refresh whenever the clip or track changes.
+- **Note Detuning lane:** a dedicated bottom lane for the per-note detuning value (drag, wheel and typed entry set a flat detuning curve on the selected notes).
+- **Split notes into equal parts:** `C` splits the selected notes into 2 equal pieces, `V` into the count chosen in the new toolbar spinner (2-12, default 3). Works on the current selection (all notes when nothing is selected is *not* implied — only selected notes are split). Per-note detuning/volume/panning curves are sliced to each piece with interpolated boundary values, so bends and fades continue correctly across the cuts. One undo step per gesture.
+- **X/Y flip also flips note curves (toggleable, on by default):** flipping notes horizontally (X) now time-mirrors their detuning/volume/panning curves inside the note span (previously the curves only moved with the note), and flipping vertically (Y) inverts the curve values. The note-tools menu has a "Mirror also flips pitch/volume curves" checkbox to switch this off.
+- **Resizable Application Shortcuts commands:** the Command column in the Keyboard Shortcuts dialog is now user-resizable and wraps text, so long command names stay readable.
+- **Fast note display:** a "Fast note display (smoother)" toggle in the piano-roll note tools skips note names and per-note parameter curves while painting (persisted in the config). Combined with cheaper off-screen culling in the paint loop, dragging and zooming stays fluid on large projects.
+
+### Fixed
+- The note-edit mode box no longer crashes when a VMAP lane is active (the label lookup used to index past the end of the mode-name table).
+- Left-clicking the note-edit mode box cycles only the scalar lanes (velocity → panning → detuning) instead of falling into the VMAP pseudo-mode.
+
+---
+
 ## [v16.7.2] - 2026-12-29
 
 > Arpeggio & per-note curves milestone: arp slices follow their own source note's pitch bend and volume curves (live and baked), SoundFont notes follow volume/panning curves while playing, velocity mappings grow into project-wide control mappings with MIDI CC sources, note volumes get float precision, and the bar/beat/tick display becomes scrollable with a loop context menu.

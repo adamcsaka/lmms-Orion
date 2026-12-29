@@ -175,10 +175,15 @@ ShortcutsDialog::ShortcutsDialog( QWidget* parent ) :
 	m_appTree->setColumnCount( 4 );
 	m_appTree->setHeaderLabels( {
 		tr( "Command" ), tr( "Window" ), tr( "Shortcut" ), tr( "Default" ) } );
-	m_appTree->header()->setSectionResizeMode( 0, QHeaderView::Stretch );
+	// The command column is user-resizable so long command names stay
+	// readable; the other columns size to their contents.
+	m_appTree->header()->setSectionResizeMode( 0, QHeaderView::Interactive );
+	m_appTree->header()->resizeSection( 0, 340 );
 	m_appTree->header()->setSectionResizeMode( 1, QHeaderView::ResizeToContents );
 	m_appTree->header()->setSectionResizeMode( 2, QHeaderView::ResizeToContents );
 	m_appTree->header()->setSectionResizeMode( 3, QHeaderView::ResizeToContents );
+	m_appTree->header()->setStretchLastSection( false );
+	m_appTree->setWordWrap( true );
 	m_appTree->setRootIsDecorated( false );
 	m_appTree->setSortingEnabled( true );
 	m_appTree->setSelectionMode( QAbstractItemView::SingleSelection );

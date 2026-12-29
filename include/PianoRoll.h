@@ -51,6 +51,7 @@ namespace lmms
 
 
 class MidiClip;
+class InstrumentTrack;
 
 namespace GroupEdit
 {
@@ -314,7 +315,24 @@ private:
 	{
 		Volume,
 		Panning,
+		Detuning,
+		VMAP, // Velocity Mapping slots (from VelocityMappingDialog)
 		Count // make sure this one is always last
+	};
+
+	//! A velocity-mapping (VMAP) lane in the note-edit area.
+	struct VmapLane
+	{
+		int mappingIndex;
+		QString label;
+		jo_id_t targetId;
+		QString sourceKey;
+		//! InstrumentTrack::MappingTriggerType stored as int (the enum is
+		//! nested, so it cannot be forward-declared here).
+		int triggerType = 0;
+		//! True when the trigger is a per-note attribute that can be edited
+		//! in the piano roll (velocity, panning, key, length, detuning).
+		bool editable = false;
 	};
 
 	enum class KeyType
@@ -340,6 +358,9 @@ private:
 	QMenu * m_semiToneMarkerMenu; // when you right click on the key area
 	int m_pianoKeySelected;
 
+	// Velocity-mapping (VMAP) lanes for the note-edit area
+	std::vector<VmapLane> m_vmapLanes;
+
 	PianoRoll();
 	PianoRoll( const PianoRoll & );
 	~PianoRoll() override;
@@ -361,6 +382,12 @@ private:
 	void flipHorizontally(const NoteVector& notes);
 	void invertVertically();
 	void invertVertically(const NoteVector& notes);
+	//! Mirrors/inverts the per-note parameter curves (detuning, volume,
+	//! panning) of \a notes. \a horizontal selects time-mirroring (X flip),
+	//! otherwise the curve values are inverted (Y flip).
+	void mirrorParameterCurves( const NoteVector& notes, bool horizontal );
+	//! Splits the currently selected notes into \a parts equal pieces.
+	void splitSelectedNotes( int parts );
 	bool isSelection() const;
 	int selectionCount() const;
 	void testPlayNote( Note * n );
@@ -411,6 +438,42 @@ private:
 
 	ComboBoxModel m_zoomingModel;
 	ComboBoxModel m_zoomingYModel;
+	//! When true, X/Y flips of notes also mirror/invert their per-note
+	//! parameter curves (pitch/detuning, volume, panning).
+	bool m_mirrorNoteCurves = true;
+	//! Cached "ui"/"printnotelabels" config value (avoids a config lookup
+	//! on every repaint).
+	bool m_printNoteLabels = true;
+	//! "Fast display" mode: skips note names and parameter curves while
+	//! painting for smoother interaction on large projects.
+	bool m_fastNoteDisplay = false;
+	int m_splitCount = 3;
+	//! Index into m_vmapLanes of the selected VMAP lane (-1 = none).
+	int m_currentVmapLaneIndex = -1;
+
+	// VMAP lane management
+	void refreshVmapLanes( InstrumentTrack* track );
+	void rebuildNoteEditMenu();
+	const VmapLane* currentVmapLane() const;
+	const std::vector<VmapLane>& vmapLanes() const { return m_vmapLanes; }
+	bool mirrorNoteCurves() const { return m_mirrorNoteCurves; }
+	void setMirrorNoteCurves( bool mirror );
+	//! Performance toggle: skips note names and per-note parameter curves
+	//! while painting. Persisted in the config ("ui"/"pianorollfastdisplay").
+	bool fastNoteDisplay() const { return m_fastNoteDisplay; }
+	void setFastNoteDisplay( bool fast );
+	void setNoteEditModeFromVMAPLane( int laneIndex );
+	//! Label shown in the note-edit mode box for the current mode.
+	QString noteEditModeLabel() const;
+	//! Normalized 0..1 trigger value of \a note for a VMAP trigger type.
+	float noteTriggerValue( const Note* note, int triggerType ) const;
+	//! Sets the per-note attribute behind a VMAP trigger type from a
+	//! normalized 0..1 value. Does nothing for non-note (MIDI) triggers.
+	void setNoteTriggerValue( Note* note, int triggerType, float value01 );
+	//! Sets a flat detuning value (in semitones-ish detuning units) on a note.
+	void setNoteDetuningValue( Note* note, float detuning );
+	//! Detuning value currently stored on a note (0 when none).
+	float noteDetuningValue( const Note* note ) const;
 	ComboBoxModel m_quantizeModel;
 	ComboBoxModel m_noteLenModel;
 	ComboBoxModel m_keyModel;
@@ -639,6 +702,10 @@ public:
 
 	void flipHorizontally();
 	void invertVertically();
+
+	//! Rebuilds the VMAP note-edit lanes from the current clip's track
+	//! (call after the control-mapping dialog changed the mappings).
+	void refreshVmapLanes();
 
 	int quantization() const;
 
