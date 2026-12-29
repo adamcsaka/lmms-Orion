@@ -330,8 +330,11 @@ private:
 		//! InstrumentTrack::MappingTriggerType stored as int (the enum is
 		//! nested, so it cannot be forward-declared here).
 		int triggerType = 0;
-		//! True when the trigger is a per-note attribute that can be edited
-		//! in the piano roll (velocity, panning, key, length, detuning).
+		//! MIDI controller number for MidiCC triggers (0 otherwise).
+		int midiController = 0;
+		//! True when the lane can be edited per note. Every trigger type is
+		//! editable: note-attribute triggers live in note fields, MIDI
+		//! sources (CC, pitch bend, channel pressure) in per-note values.
 		bool editable = false;
 	};
 
@@ -465,11 +468,17 @@ private:
 	void setNoteEditModeFromVMAPLane( int laneIndex );
 	//! Label shown in the note-edit mode box for the current mode.
 	QString noteEditModeLabel() const;
-	//! Normalized 0..1 trigger value of \a note for a VMAP trigger type.
-	float noteTriggerValue( const Note* note, int triggerType ) const;
-	//! Sets the per-note attribute behind a VMAP trigger type from a
-	//! normalized 0..1 value. Does nothing for non-note (MIDI) triggers.
-	void setNoteTriggerValue( Note* note, int triggerType, float value01 );
+	//! Normalized 0..1 trigger value of \a note for a VMAP lane. For
+	//! MIDI-sourced lanes this is the per-note override, or 0.5 when the
+	//! note has none (see noteHasTriggerValue).
+	float noteTriggerValue( const Note* note, const VmapLane* lane ) const;
+	//! Whether \a note carries a per-note override for \a lane. Always
+	//! true for note-attribute triggers.
+	bool noteHasTriggerValue( const Note* note, const VmapLane* lane ) const;
+	//! Sets the per-note value behind a VMAP lane from a normalized 0..1
+	//! value (note field for note attributes, per-note override for MIDI
+	//! sources).
+	void setNoteTriggerValue( Note* note, const VmapLane* lane, float value01 );
 	//! Sets a flat detuning value (in semitones-ish detuning units) on a note.
 	void setNoteDetuningValue( Note* note, float detuning );
 	//! Detuning value currently stored on a note (0 when none).

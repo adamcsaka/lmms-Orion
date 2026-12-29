@@ -35,6 +35,8 @@
 #include "PanningHelper.h"
 #include "lmms_math.h"
 
+#include <set>
+
 namespace lmms
 {
 
@@ -159,6 +161,21 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 			m_instrumentTrack->applyVelocityMappings(
 				( currentDetuning() + MaxDetuning ) / ( 2.0f * MaxDetuning ),
 				MTT::NoteDetuning );
+
+			// Per-note overrides for MIDI-sourced mappings (CC, pitch bend,
+			// channel pressure) drawn in the piano roll. A note without a
+			// stored value keeps following the live MIDI source.
+			std::set<std::pair<int, int>> appliedMidiTriggers;
+			for( const auto& [key, value] : triggerValues() )
+			{
+				const auto tt = InstrumentTrack::triggerTypeFromStorageKey( key );
+				const int cc = InstrumentTrack::triggerControllerFromStorageKey( key );
+				if( !appliedMidiTriggers.emplace( static_cast<int>( tt ), cc ).second )
+				{
+					continue;
+				}
+				m_instrumentTrack->applyVelocityMappings( value, tt, 0, cc );
+			}
 		}
 	}
 	

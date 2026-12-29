@@ -1241,11 +1241,6 @@ void PianoRoll::rebuildNoteEditMenu()
 		{
 			auto act = new QAction( m_vmapLanes[i].label, this );
 			act->setEnabled( m_vmapLanes[i].editable );
-			if( !m_vmapLanes[i].editable )
-			{
-				act->setToolTip( tr( "This mapping is triggered by a MIDI source, "
-					"which cannot be edited per note." ) );
-			}
 			connect( act, &QAction::triggered, [this, i](){ setNoteEditModeFromVMAPLane( i ); } );
 			m_noteEditMenu->addAction( act );
 		}
@@ -1305,21 +1300,26 @@ void PianoRoll::refreshVmapLanes( InstrumentTrack* track )
 				targetName = tr( "control #%1" ).arg( m.targetId );
 			}
 
-			const bool editable = m.triggerType == MTT::NoteVelocity
-				|| m.triggerType == MTT::NotePanning
-				|| m.triggerType == MTT::NoteKey
-				|| m.triggerType == MTT::NoteLength
-				|| m.triggerType == MTT::NoteDetuning;
-
+			// Every trigger type is editable per note: note attributes live
+			// in note fields, MIDI sources (CC, pitch bend, channel
+			// pressure) in per-note overrides stored on the note.
 			VmapLane lane;
 			lane.mappingIndex = i;
 			lane.label = tr( "VMAP: %1 \u2192 %2" ).arg( sourceKey, targetName );
 			lane.targetId = m.targetId;
 			lane.sourceKey = sourceKey;
 			lane.triggerType = static_cast<int>( m.triggerType );
-			lane.editable = editable;
+			lane.midiController = m.midiController;
+			lane.editable = true;
 			m_vmapLanes.push_back( lane );
 		}
+	}
+
+	// Fall back to the volume lane when the clip changed and the selected
+	// VMAP lane no longer exists.
+	if( m_noteEditMode == NoteEditMode::VMAP && currentVmapLane() == nullptr )
+	{
+		m_noteEditMode = NoteEditMode::Volume;
 	}
 
 	rebuildNoteEditMenu();
@@ -1388,11 +1388,30 @@ void PianoRoll::setNoteDetuningValue( Note* note, float detuning )
 	clip->putValue( TimePos( 0 ), detuning, false );
 }
 
-float PianoRoll::noteTriggerValue( const Note* note, int triggerType ) const
+bool PianoRoll::noteHasTriggerValue( const Note* note, const VmapLane* lane ) const
 {
-	if( note == nullptr ) { return 0.5f; }
+	if( note == nullptr || lane == nullptr ) { return false; }
 	using MTT = InstrumentTrack::MappingTriggerType;
-	switch( static_cast<MTT>( triggerType ) )
+	switch( static_cast<MTT>( lane->triggerType ) )
+	{
+	case MTT::MidiCC:
+	case MTT::PitchBend:
+	case MTT::ChannelPressure:
+	{
+		const int key = InstrumentTrack::noteTriggerStorageKey(
+			static_cast<MTT>( lane->triggerType ), lane->midiController );
+		return note->triggerValue( key ).has_value();
+	}
+	default:
+		return true;
+	}
+}
+
+float PianoRoll::noteTriggerValue( const Note* note, const VmapLane* lane ) const
+{
+	if( note == nullptr || lane == nullptr ) { return 0.5f; }
+	using MTT = InstrumentTrack::MappingTriggerType;
+	switch( static_cast<MTT>( lane->triggerType ) )
 	{
 	case MTT::NoteVelocity:
 		return note->getVolume() / static_cast<float>( MaxVolume );
@@ -1406,17 +1425,29 @@ float PianoRoll::noteTriggerValue( const Note* note, int triggerType ) const
 			/ static_cast<float>( TimePos::ticksPerBar() );
 	case MTT::NoteDetuning:
 		return ( noteDetuningValue( note ) + MaxDetuning ) / ( 2.0f * MaxDetuning );
+	case MTT::MidiCC:
+	case MTT::PitchBend:
+	case MTT::ChannelPressure:
+	{
+		const int key = InstrumentTrack::noteTriggerStorageKey(
+			static_cast<MTT>( lane->triggerType ), lane->midiController );
+		if( const auto v = note->triggerValue( key ) )
+		{
+			return *v;
+		}
+		return 0.5f;
+	}
 	default:
 		return 0.5f;
 	}
 }
 
-void PianoRoll::setNoteTriggerValue( Note* note, int triggerType, float value01 )
+void PianoRoll::setNoteTriggerValue( Note* note, const VmapLane* lane, float value01 )
 {
-	if( note == nullptr ) { return; }
+	if( note == nullptr || lane == nullptr ) { return; }
 	const float v = std::clamp( value01, 0.0f, 1.0f );
 	using MTT = InstrumentTrack::MappingTriggerType;
-	switch( static_cast<MTT>( triggerType ) )
+	switch( static_cast<MTT>( lane->triggerType ) )
 	{
 	case MTT::NoteVelocity:
 		note->setVolume( v * MaxVolume );
@@ -1435,6 +1466,15 @@ void PianoRoll::setNoteTriggerValue( Note* note, int triggerType, float value01 
 	case MTT::NoteDetuning:
 		setNoteDetuningValue( note, v * 2.0f * MaxDetuning - MaxDetuning );
 		break;
+	case MTT::MidiCC:
+	case MTT::PitchBend:
+	case MTT::ChannelPressure:
+	{
+		const int key = InstrumentTrack::noteTriggerStorageKey(
+			static_cast<MTT>( lane->triggerType ), lane->midiController );
+		note->setTriggerValue( key, v );
+		break;
+	}
 	default:
 		break;
 	}
@@ -3611,7 +3651,7 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 					{
 						if( const VmapLane* lane = currentVmapLane() )
 						{
-							setNoteTriggerValue( n, lane->triggerType, dragNorm );
+							setNoteTriggerValue( n, lane, dragNorm );
 						}
 					}
 				}
@@ -4819,6 +4859,7 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 			{
 				// normalized 0..1 value shown as a fill bar like velocity
 				float norm = 0.5f;
+				bool hasValue = true;
 				if( m_noteEditMode == NoteEditMode::Detuning )
 				{
 					norm = ( noteDetuningValue( note ) + MaxDetuning )
@@ -4826,23 +4867,39 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 				}
 				else if( const VmapLane* lane = currentVmapLane() )
 				{
-					norm = noteTriggerValue( note, lane->triggerType );
+					norm = noteTriggerValue( note, lane );
+					hasValue = noteHasTriggerValue( note, lane );
 				}
 				norm = std::clamp( norm, 0.0f, 1.0f );
 
-				QColor color = m_barColor.lighter(
-					30 + static_cast<int>( norm * 90.0f ) );
-				if( note->selected() )
+				if( !hasValue )
 				{
-					color = m_selectedNoteColor;
+					// MIDI-sourced lane without a per-note override: a dim
+					// tick at the bottom marks "follows the live source".
+					QColor unsetColor = m_noteColor;
+					unsetColor.setAlpha( 110 );
+					p.setPen( QPen( unsetColor, NOTE_EDIT_LINE_WIDTH ) );
+					editHandleTop = noteEditBottom();
+					p.drawLine( QLineF( noteEditLeft() + x + 0.5,
+								noteEditBottom() - 4.0 + 0.5,
+								noteEditLeft() + x + 0.5, noteEditBottom() + 0.5 ) );
 				}
-				p.setPen( QPen( color, NOTE_EDIT_LINE_WIDTH ) );
+				else
+				{
+					QColor color = m_barColor.lighter(
+						30 + static_cast<int>( norm * 90.0f ) );
+					if( note->selected() )
+					{
+						color = m_selectedNoteColor;
+					}
+					p.setPen( QPen( color, NOTE_EDIT_LINE_WIDTH ) );
 
-				editHandleTop = noteEditBottom() - norm *
-					( noteEditBottom() - noteEditTop() );
+					editHandleTop = noteEditBottom() - norm *
+						( noteEditBottom() - noteEditTop() );
 
-				p.drawLine( QLineF( noteEditLeft() + x + 0.5, editHandleTop + 0.5,
-							noteEditLeft() + x + 0.5, noteEditBottom() + 0.5 ) );
+					p.drawLine( QLineF( noteEditLeft() + x + 0.5, editHandleTop + 0.5,
+								noteEditLeft() + x + 0.5, noteEditBottom() + 0.5 ) );
+				}
 			}
 			editHandles << QPoint ( x + noteEditLeft(),
 						editHandleTop );
@@ -5200,8 +5257,8 @@ void PianoRoll::wheelEvent(QWheelEvent * we )
 				{
 					for ( Note * n : nv )
 					{
-						setNoteTriggerValue( n, lane->triggerType,
-							noteTriggerValue( n, lane->triggerType ) + step * 0.02f );
+						setNoteTriggerValue( n, lane,
+							noteTriggerValue( n, lane ) + step * 0.02f );
 					}
 					m_midiClip->dataChanged();
 				}
@@ -6222,14 +6279,14 @@ void PianoRoll::enterValue( NoteVector* nv )
 			double new_val;
 			new_val = QInputDialog::getDouble(	this, "Piano roll: VMAP source value",
 						tr( "%1 - please enter a value between 0 and 100:" ).arg( lane->sourceKey ),
-						noteTriggerValue( ( *nv )[0], lane->triggerType ) * 100.0,
+						noteTriggerValue( ( *nv )[0], lane ) * 100.0,
 						0.0, 100.0, 1, &ok );
 
 			if( ok )
 			{
 				for ( Note * n : *nv )
 				{
-					setNoteTriggerValue( n, lane->triggerType,
+					setNoteTriggerValue( n, lane,
 						static_cast<float>( new_val / 100.0 ) );
 				}
 			}

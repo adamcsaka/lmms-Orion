@@ -77,6 +77,7 @@ Note::Note( const Note & note ) :
 	m_volumeAutomation(note.m_volumeAutomation),
 	m_panningAutomation(note.m_panningAutomation),
 	m_noteColor(note.m_noteColor),
+	m_triggerValues(note.m_triggerValues),
 	m_type(note.m_type)
 {
 }
@@ -98,6 +99,7 @@ Note& Note::operator=(const Note& note)
 	m_volumeAutomation = note.m_volumeAutomation;
 	m_panningAutomation = note.m_panningAutomation;
 	m_noteColor = note.m_noteColor;
+	m_triggerValues = note.m_triggerValues;
 
 	return *this;
 }
@@ -237,6 +239,14 @@ void Note::saveSettings( QDomDocument & doc, QDomElement & parent )
 	{
 		m_panningAutomation->saveSettings( doc, parent );
 	}
+
+	for( const auto& [key, value] : m_triggerValues )
+	{
+		QDomElement element = doc.createElement( "triggervalue" );
+		element.setAttribute( "k", key );
+		element.setAttribute( "v", QString::number( value, 'f', 4 ) );
+		parent.appendChild( element );
+	}
 }
 
 
@@ -288,6 +298,37 @@ void Note::loadSettings( const QDomElement & _this )
 			m_panningAutomation->automationClip()->loadSettings( panningElement );
 		}
 	}
+
+	for( QDomElement element = _this.firstChildElement( "triggervalue" );
+		!element.isNull(); element = element.nextSiblingElement( "triggervalue" ) )
+	{
+		m_triggerValues[element.attribute( "k" ).toInt()] =
+			std::clamp( LocaleHelper::toFloat( element.attribute( "v" ) ), 0.0f, 1.0f );
+	}
+}
+
+
+std::optional<float> Note::triggerValue( int key ) const
+{
+	const auto it = m_triggerValues.find( key );
+	if( it == m_triggerValues.end() ) { return std::nullopt; }
+	return it->second;
+}
+
+
+
+
+void Note::setTriggerValue( int key, float value )
+{
+	m_triggerValues[key] = std::clamp( value, 0.0f, 1.0f );
+}
+
+
+
+
+void Note::clearTriggerValue( int key )
+{
+	m_triggerValues.erase( key );
 }
 
 

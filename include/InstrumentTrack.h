@@ -368,6 +368,15 @@ public:
 	//! MIDI velocity (0-127).
 	void applyVelocityMappings( int velocity );
 
+	//! Per-note storage key for MIDI-sourced triggers (MidiCC, PitchBend,
+	//! ChannelPressure) whose value is kept on the note itself, or -1 for
+	//! note-attribute triggers that already live in note fields.
+	static int noteTriggerStorageKey( MappingTriggerType triggerType,
+		int midiController );
+	//! Inverse of noteTriggerStorageKey for keys >= 0.
+	static MappingTriggerType triggerTypeFromStorageKey( int key );
+	static int triggerControllerFromStorageKey( int key );
+
 	//! Resolves mappings still holding a saved (file) target id to the live
 	//! journal objects and marks the target models so their ids are written
 	//! back on the next save. Call on the GUI thread after loading a project.

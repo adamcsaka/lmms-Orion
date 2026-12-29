@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -285,6 +286,15 @@ public:
 	//! Creates the curve helper for \a paramType if it does not exist yet.
 	void createParameterCurve( ParameterType paramType );
 
+	//! Per-note stepped values for MIDI-sourced velocity mappings
+	//! (MIDI CC, pitch bend, channel pressure), keyed by
+	//! InstrumentTrack::noteTriggerStorageKey(). A missing key means the
+	//! note has no override and the live MIDI source applies instead.
+	std::optional<float> triggerValue( int key ) const;
+	void setTriggerValue( int key, float value );
+	void clearTriggerValue( int key );
+	const std::map<int, float>& triggerValues() const { return m_triggerValues; }
+
 
 protected:
 	void saveSettings( QDomDocument & doc, QDomElement & parent ) override;
@@ -308,6 +318,7 @@ private:
 	std::shared_ptr<VolumeHelper> m_volumeAutomation;
 	std::shared_ptr<PanningHelper> m_panningAutomation;
 	QColor m_noteColor;
+	std::map<int, float> m_triggerValues;
 
 	Type m_type = Type::Regular;
 };

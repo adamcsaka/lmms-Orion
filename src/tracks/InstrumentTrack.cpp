@@ -1286,6 +1286,45 @@ void InstrumentTrack::applyVelocityMappings( int velocity )
 
 
 
+int InstrumentTrack::noteTriggerStorageKey( MappingTriggerType triggerType,
+	int midiController )
+{
+	// kind*1024 + controller keeps the three MIDI-sourced triggers in
+	// disjoint ranges and decodable without extra state.
+	switch( triggerType )
+	{
+	case MappingTriggerType::MidiCC:
+		return std::clamp( midiController, 0, 127 );
+	case MappingTriggerType::PitchBend:
+		return 1024;
+	case MappingTriggerType::ChannelPressure:
+		return 2048;
+	default:
+		return -1;
+	}
+}
+
+
+
+
+InstrumentTrack::MappingTriggerType InstrumentTrack::triggerTypeFromStorageKey( int key )
+{
+	if( key >= 2048 ) { return MappingTriggerType::ChannelPressure; }
+	if( key >= 1024 ) { return MappingTriggerType::PitchBend; }
+	return MappingTriggerType::MidiCC;
+}
+
+
+
+
+int InstrumentTrack::triggerControllerFromStorageKey( int key )
+{
+	return key >= 1024 ? 0 : std::clamp( key, 0, 127 );
+}
+
+
+
+
 MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 {
 	if( sourceClip == nullptr || m_instrument == nullptr
