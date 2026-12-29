@@ -29,6 +29,7 @@
 
 #include "Note.h"
 #include "DetuningHelper.h"
+#include "LocaleHelper.h"
 #include "VolumeHelper.h"
 #include "PanningHelper.h"
 
@@ -208,7 +209,13 @@ void Note::quantizePos( const int qGrid )
 void Note::saveSettings( QDomDocument & doc, QDomElement & parent )
 {
 	parent.setAttribute( "key", m_key );
-	parent.setAttribute( "vol", m_volume );
+	// "vol" stays an integer for compatibility with older versions; the
+	// fractional part (internal float precision) goes to "volf" when present.
+	parent.setAttribute( "vol", static_cast<int>( std::lround( m_volume ) ) );
+	if( std::fabs( m_volume - std::lround( m_volume ) ) > 0.0001f )
+	{
+		parent.setAttribute( "volf", QString::number( m_volume, 'f', 3 ) );
+	}
 	parent.setAttribute( "pan", m_panning );
 	parent.setAttribute( "len", m_length );
 	parent.setAttribute( "pos", m_pos );
@@ -240,6 +247,10 @@ void Note::loadSettings( const QDomElement & _this )
 	const int oldKey = _this.attribute( "tone" ).toInt() + _this.attribute( "oct" ).toInt() * KeysPerOctave;
 	m_key = std::max(oldKey, _this.attribute("key").toInt());
 	m_volume = _this.attribute( "vol" ).toInt();
+	if( _this.hasAttribute( "volf" ) )
+	{
+		m_volume = std::clamp( LocaleHelper::toFloat( _this.attribute( "volf" ) ), MinVolume, MaxVolume );
+	}
 	m_panning = _this.attribute( "pan" ).toInt();
 	m_length = _this.attribute( "len" ).toInt();
 	m_pos = _this.attribute( "pos" ).toInt();

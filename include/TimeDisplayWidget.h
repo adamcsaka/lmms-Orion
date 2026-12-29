@@ -44,6 +44,7 @@ public:
 
 protected:
 	void mousePressEvent( QMouseEvent* mouseEvent ) override;
+	bool eventFilter( QObject* obj, QEvent* event ) override;
 
 
 private slots:
@@ -58,6 +59,17 @@ private:
 	};
 
 	void setDisplayMode( DisplayMode displayMode );
+
+	//! Jumps the song playhead to an absolute tick position, also moving
+	//! the stopped position so the editors follow.
+	void jumpTo( int ticks );
+
+	//! Opens a "bar.beat.tick" entry dialog and jumps there.
+	void enterPosition();
+
+	//! Which of the three LCD fields \a obj is (0 = major/bar, 1 = minor/
+	//! beat, 2 = msec/tick), or -1.
+	int lcdIndex( const QObject* obj ) const;
 
 	DisplayMode m_displayMode;
 	QHBoxLayout m_spinBoxesLayout;

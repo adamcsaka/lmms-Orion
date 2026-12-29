@@ -22,7 +22,11 @@
  *
  */
 
+#include <QContextMenuEvent>
+#include <QInputDialog>
+#include <QMenu>
 #include <QMouseEvent>
+#include <QWheelEvent>
 
 #include "TimeDisplayWidget.h"
 #include "GuiApplication.h"
@@ -54,6 +58,13 @@ TimeDisplayWidget::TimeDisplayWidget() :
 
 	// update labels of LCD spinboxes
 	setDisplayMode( m_displayMode );
+
+	// In bar/beat/tick mode the fields are editable: scrolling steps the
+	// field under the cursor, double-click types a position, right-click
+	// jumps/sets loop points.
+	m_majorLCD.installEventFilter( this );
+	m_minorLCD.installEventFilter( this );
+	m_milliSecondsLCD.installEventFilter( this );
 
 	connect( getGUI()->mainWindow(), SIGNAL(periodicUpdate()),
 					this, SLOT(updateTime()));
@@ -129,6 +140,172 @@ void TimeDisplayWidget::mousePressEvent( QMouseEvent* mouseEvent )
 			setDisplayMode( DisplayMode::MinutesSeconds );
 		}
 	}
+}
+
+
+
+
+int TimeDisplayWidget::lcdIndex( const QObject* obj ) const
+{
+	if( obj == &m_majorLCD ) { return 0; }
+	if( obj == &m_minorLCD ) { return 1; }
+	if( obj == &m_milliSecondsLCD ) { return 2; }
+	return -1;
+}
+
+
+
+
+void TimeDisplayWidget::jumpTo( int ticks )
+{
+	auto* song = Engine::getSong();
+	if( song == nullptr ) { return; }
+
+	ticks = std::clamp( ticks, 0, MaxSongLength );
+	song->setPlayPos( ticks, Song::PlayMode::Song );
+	// Also move the "stopped" position so a later play starts here and the
+	// song editor scrolls to the new position.
+	if( !song->isPlaying() )
+	{
+		song->setPlayPos( ticks, Song::PlayMode::None );
+	}
+}
+
+
+
+
+void TimeDisplayWidget::enterPosition()
+{
+	auto* song = Engine::getSong();
+	if( song == nullptr ) { return; }
+
+	const int tpb = song->ticksPerBar();
+	const int numerator = song->getTimeSigModel().getNumerator();
+	const int ticksPerBeat = std::max( 1, tpb / std::max( 1, numerator ) );
+	const int tick = song->getPlayPos( Song::PlayMode::Song ).getTicks();
+
+	const QString current = QString( "%1.%2.%3" )
+		.arg( tick / tpb + 1 )
+		.arg( ( tick % tpb ) / ticksPerBeat + 1 )
+		.arg( ( tick % tpb ) % ticksPerBeat );
+
+	bool ok = false;
+	const QString text = QInputDialog::getText( this, tr( "Jump to position" ),
+		tr( "Enter bar.beat.tick (1-based, e.g. 5.2.24):" ),
+		QLineEdit::Normal, current, &ok );
+	if( !ok || text.isEmpty() ) { return; }
+
+	const QStringList parts = text.split( '.' );
+	if( parts.size() != 3 ) { return; }
+
+	bool barOk = false, beatOk = false, tickOk = false;
+	const int bar = parts[0].toInt( &barOk );
+	const int beat = parts[1].toInt( &beatOk );
+	const int sub = parts[2].toInt( &tickOk );
+	if( !barOk || !beatOk || !tickOk || bar < 1 || beat < 1 || sub < 0 )
+	{
+		return;
+	}
+
+	jumpTo( ( bar - 1 ) * tpb + ( beat - 1 ) * ticksPerBeat + sub );
+}
+
+
+
+
+bool TimeDisplayWidget::eventFilter( QObject* obj, QEvent* event )
+{
+	if( m_displayMode != DisplayMode::BarsTicks )
+	{
+		return QWidget::eventFilter( obj, event );
+	}
+
+	auto* song = Engine::getSong();
+	if( song == nullptr )
+	{
+		return QWidget::eventFilter( obj, event );
+	}
+
+	const int field = lcdIndex( obj );
+	if( field < 0 )
+	{
+		return QWidget::eventFilter( obj, event );
+	}
+
+	if( event->type() == QEvent::Wheel )
+	{
+		const auto* wheel = static_cast<QWheelEvent*>( event );
+		int step = 1;
+		if( field == 0 )
+		{
+			step = song->ticksPerBar();
+		}
+		else if( field == 1 )
+		{
+			step = std::max( 1, song->ticksPerBar()
+				/ std::max( 1, song->getTimeSigModel().getNumerator() ) );
+		}
+		const int dir = wheel->angleDelta().y() > 0 ? 1 : -1;
+		jumpTo( song->getPlayPos( Song::PlayMode::Song ).getTicks() + dir * step );
+		return true;
+	}
+
+	if( event->type() == QEvent::MouseButtonDblClick )
+	{
+		enterPosition();
+		return true;
+	}
+
+	if( event->type() == QEvent::ContextMenu )
+	{
+		auto* ctx = static_cast<QContextMenuEvent*>( event );
+		auto& timeline = song->getTimeline( Song::PlayMode::Song );
+
+		QMenu menu( this );
+		menu.addAction( tr( "Jump to position..." ), this, &TimeDisplayWidget::enterPosition );
+
+		menu.addSection( tr( "Loop" ) );
+		const bool autoFit = timeline.loopAutoFit();
+		auto* manualAction = menu.addAction( tr( "Automatic loop fit" ), [&timeline]( bool on )
+		{
+			timeline.setLoopAutoFitManual( !on );
+		} );
+		manualAction->setCheckable( true );
+		manualAction->setChecked( !autoFit );
+
+		const auto pos = song->getPlayPos( Song::PlayMode::Song );
+		menu.addAction( tr( "Set loop begin here" ), [&timeline, pos]()
+		{
+			if( timeline.loopBegin() == timeline.loopEnd() )
+			{
+				timeline.setLoopEnd( pos + 4 * TimePos::ticksPerBar() );
+			}
+			timeline.setLoopBegin( pos );
+			timeline.setLoopEnabled( true );
+		} )->setEnabled( !autoFit );
+		menu.addAction( tr( "Set loop end here" ), [&timeline, pos]()
+		{
+			if( timeline.loopBegin() == timeline.loopEnd() )
+			{
+				timeline.setLoopBegin( std::max( 0, pos.getTicks()
+					- 4 * TimePos::ticksPerBar() ) );
+			}
+			timeline.setLoopEnd( pos );
+			timeline.setLoopEnabled( true );
+		} )->setEnabled( !autoFit );
+
+		auto* loopAction = menu.addAction( tr( "Loop enabled" ), [&timeline]( bool on )
+		{
+			timeline.setLoopEnabled( on );
+		} );
+		loopAction->setCheckable( true );
+		loopAction->setChecked( timeline.loopEnabled() );
+
+		menu.exec( ctx->globalPos() );
+		return true;
+	}
+
+	return QWidget::eventFilter( obj, event );
 }
 
 } // namespace lmms::gui

@@ -547,7 +547,10 @@ void PianoRoll::showVolTextFloat(volume_t vol, const QPoint &pos, int timeout)
 {
 	//! \todo display velocity for MIDI-based instruments
 	// possibly dBFS values too? not sure if it makes sense for note volumes...
-	showTextFloat( tr("Velocity: %1%").arg( vol ), pos, timeout );
+	const QString volText = std::fabs( vol - std::lround( vol ) ) < 0.005f
+		? QString::number( static_cast<int>( std::lround( vol ) ) )
+		: QString::number( vol, 'f', 1 );
+	showTextFloat( tr("Velocity: %1%").arg( volText ), pos, timeout );
 }
 
 
@@ -3094,6 +3097,7 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 					+ static_cast<float>(std::max(0, noteEditBottom() - pos.y()))
 					/ static_cast<float>(noteEditBottom() - noteEditTop())
 					* (MaxVolume - MinVolume)), MinVolume, MaxVolume);
+				// keep the fractional precision from the drag position
 
 				pan = std::clamp(static_cast<panning_t>(PanningLeft
 					+ static_cast<float>(std::max(0, noteEditBottom() - pos.y()))
@@ -4627,7 +4631,8 @@ void PianoRoll::wheelEvent(QWheelEvent * we )
 			{
 				for ( Note * n : nv )
 				{
-					volume_t vol = qBound<int>( MinVolume, n->getVolume() + step, MaxVolume );
+					volume_t vol = std::clamp( n->getVolume() + step,
+						static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) );
 					n->setVolume( vol );
 				}
 				bool allVolumesEqual = std::all_of( nv.begin(), nv.end(),
@@ -5617,12 +5622,12 @@ void PianoRoll::enterValue( NoteVector* nv )
 	if( m_noteEditMode == NoteEditMode::Volume )
 	{
 		bool ok;
-		int new_val;
-		new_val = QInputDialog::getInt(	this, "Piano roll: note velocity",
+		double new_val;
+		new_val = QInputDialog::getDouble(	this, "Piano roll: note velocity",
 					tr( "Please enter a new value between %1 and %2:" ).
 						arg( MinVolume ).arg( MaxVolume ),
 					(*nv)[0]->getVolume(),
-					MinVolume, MaxVolume, 1, &ok );
+					MinVolume, MaxVolume, 2, &ok );
 
 		if( ok )
 		{

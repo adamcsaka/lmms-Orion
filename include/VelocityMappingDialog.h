@@ -28,14 +28,17 @@
 
 #include "InstrumentTrack.h"
 
+class QComboBox;
+class QSpinBox;
 class QTableWidget;
 
 namespace lmms::gui
 {
 
-//! Editor for the per-track velocity mappings. Any automatable control of the
-//! track or its instrument can be bound to the played velocity with its own
-//! minimum/maximum range, like a keyboard-shortcut step list.
+//! Editor for the per-track control mappings. Any automatable control anywhere
+//! in the project can be bound to a trigger source: the note's velocity,
+//! panning, key, length or detuning, or a MIDI CC / pitch bend / channel
+//! pressure. Several mappings can drive one control additively.
 class VelocityMappingDialog : public QDialog
 {
 	Q_OBJECT
@@ -47,6 +50,8 @@ public:
 private:
 	jo_id_t resolvedId( const InstrumentTrack::VelocityMapping& mapping ) const;
 	void addRow( const InstrumentTrack::VelocityMapping& mapping = {} );
+	void fillSourceCombo( QComboBox* combo,
+		InstrumentTrack::MappingTriggerType type ) const;
 
 	InstrumentTrack* m_track;
 	QList<AutomatableModel*> m_models;

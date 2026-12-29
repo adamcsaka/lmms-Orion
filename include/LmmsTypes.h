@@ -33,7 +33,10 @@ namespace lmms
 
 using bar_t         = std::int32_t;
 using tick_t        = std::int32_t;
-using volume_t      = std::uint8_t;
+// Note volume is kept at float precision internally (0-200 scale); it is
+// rounded to integers only at MIDI boundaries (note-on velocity, MIDI file
+// export), and the LMMS project format preserves the fraction.
+using volume_t      = float;
 using panning_t     = std::int8_t;
 
 using sample_t      = float;         // standard sample-type

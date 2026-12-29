@@ -323,9 +323,28 @@ public:
 	//! Randomizes all automatable parameters (synth knobs, sliders, panning, and effects; pitch optionally)
 	void randomizeParameters(bool randomizePitch = false);
 
-	//! Maps a note velocity onto one automatable control.
+	//! Source of a velocity mapping's trigger value.
+	enum class MappingTriggerType
+	{
+		NoteVelocity,       //!< Note velocity, normalized 0-1
+		NotePanning,        //!< Note panning, -100..100 normalized to 0-1
+		NoteKey,            //!< Note key, 0-127 normalized to 0-1
+		NoteLength,         //!< Note length, one bar = 1.0
+		NoteDetuning,       //!< Note detuning, -MaxDetuning..MaxDetuning normalized to 0-1
+		MidiCC,             //!< MIDI control change (midiChannel/midiController)
+		PitchBend,          //!< MIDI pitch bend, 0-16383 normalized to 0-1
+		ChannelPressure,    //!< MIDI channel pressure (aftertouch), 0-127 normalized to 0-1
+	};
+
+	//! Maps a trigger value (note velocity, pitch bend, a MIDI CC, ...)
+	//! onto one automatable control anywhere in the project.
 	struct VelocityMapping
 	{
+		MappingTriggerType triggerType = MappingTriggerType::NoteVelocity;
+		//! MIDI channel 1-16, or 0 = any channel. Only for MidiCC/PitchBend/ChannelPressure.
+		int midiChannel = 0;
+		//! MIDI controller number 0-127. Only for MidiCC.
+		int midiController = 0;
 		jo_id_t targetId = 0;
 		float minValue = 0.0f;
 		float maxValue = 1.0f;
@@ -338,7 +357,15 @@ public:
 	std::vector<VelocityMapping>& velocityMappings() { return m_velocityMappings; }
 	const std::vector<VelocityMapping>& velocityMappings() const { return m_velocityMappings; }
 
-	//! Applies every enabled velocity mapping for the given MIDI velocity.
+	//! Applies every enabled mapping matching the given trigger. When
+	//! several mappings hit the same control in one call, their offsets
+	//! (value - minValue) are summed. \a midiChannel is 1-16 (0 = any) and
+	//! \a midiController the CC number, for MidiCC triggers.
+	void applyVelocityMappings( float normalizedValue, MappingTriggerType triggerType,
+		int midiChannel = 0, int midiController = 0 );
+
+	//! Backward-compatible overload: applies NoteVelocity mappings from a
+	//! MIDI velocity (0-127).
 	void applyVelocityMappings( int velocity );
 
 	//! Renders the current arpeggio settings over \a sourceClip's notes into a

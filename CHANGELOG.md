@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.7.2] - 2026-12-29
+
+> Arpeggio & per-note curves milestone: arp slices follow their own source note's pitch bend and volume curves (live and baked), SoundFont notes follow volume/panning curves while playing, velocity mappings grow into project-wide control mappings with MIDI CC sources, note volumes get float precision, and the bar/beat/tick display becomes scrollable with a loop context menu.
+
+### Added
+- **Control mappings (VMAP):** the velocity-mapping window now has a *Source* column: note velocity, note panning, note key, note length (1 bar = 100%), note pitch bend, MIDI CC, MIDI pitch bend, or MIDI channel pressure. MIDI mappings match by channel (0 = any) and controller number, and listen on the track's MIDI input — including the internal MIDI CC rack knobs — so any learned CC can drive them. Mappings work without a configured MIDI port. Several mappings targeting the same control add up instead of overwriting each other.
+- **Project-wide mapping targets:** the *Target* list now contains every automatable control in the whole project (all tracks, instruments, effects and mixer channels) in a searchable, sorted combo box.
+- **Fractional note volumes:** the note volume scale is float-based internally (0-200 with decimals). The piano-roll drag, wheel and typed entry keep fractions, per-note volume curves are no longer rounded to integers, and the LMMS project stores the precise value (`volf` attribute; `vol` stays an integer for older versions). MIDI output and MIDI-file export still round to the 0-127 MIDI-1.0 standard.
+- **Scrollable bar/beat/tick display:** in BAR/BEAT/TICK mode the main-window time display can be scrolled (bar field = ±1 bar, beat = ±1 beat, tick = ±1 tick), double-click opens a "bar.beat.tick" jump dialog, and right-click offers jump, "Set loop begin/end here", a loop on/off toggle and an "Automatic loop fit" switch (loop points are only editable after turning automatic fitting off). Loop-point changes now repaint the timeline immediately.
+
+### Fixed
+- **Arpeggio slices ignored their source notes' curves:** every arp slice now carries the pitch bend, volume and panning curves, velocity, panning, clip position and clip offset of the source note it was built from. In Sort mode the slice takes them from the chord note it plays (previously every slice inherited the first-triggered note's curves, so one note's pitch bend bent *all* slices and others' bends were lost).
+- **Arp curves were frozen at slice start:** slices now follow their source note's detuning/volume/panning curves live during the whole arp step, not only the value sampled when the slice started.
+- **Arp slice lifetime:** arpeggio slices own their detuning value instead of aliasing the parent's (which left a dangling pointer after the parent finished and could corrupt the sub-note list); sub-note lists are now mutated under the recursive processing lock; `currentDetuning()` is null-safe.
+- **Break arpeggio to new track lost all curves:** the baked notes now receive the source note's detuning/volume/panning curve sliced to each step, with exact boundary nodes so the curve continues instead of jumping to 0. Sort mode now bakes one shared series per note group starting together (like live playback) instead of restarting the full pattern per note. The new track's arpeggio and chord/stacking functions are turned off so the baked clip is not arpeggiated a second time.
+- **SoundFont volume and panning curves were inaudible:** Sf2Player now applies the per-note volume curve to its FluidSynth voices live (as an offset on the voices' volume-envelope sustain attenuation, pure gain without changing the soundfont's filter/tone) and follows the panning curve after note-on. Previously only the note-on velocity/panning ever reached FluidSynth.
+- **Velocity mappings needed a MIDI port:** the mappings are driven from the note data directly, so they work on tracks without any MIDI device attached; the velocity source now follows velocity-sensitivity and randomization.
+
+### Notes
+- The failed v16.8 experiment was discarded; v16.7.2 is built on the v16.7.1 tag (its patch is kept as `C:\lmms\16.8-draft.patch`).
+- The Windows package keeps the full LADSPA pack (including SWH): the SWH DLLs are synced from the portable package during deployment, as in v16.7.1.
+
+---
+
 ## [v16.7.1] - 2026-12-21
 
 > Effects workflow milestone: every effect window can jump to its rack, FX groups carry their LFOs, control shortcuts and nested modulation, and horizontal bar sliders drag smoothly.

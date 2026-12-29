@@ -28,6 +28,8 @@
 
 #include <QColor>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -236,7 +238,9 @@ public:
 
 	int midiVelocity( int midiBaseVelocity ) const
 	{
-		return std::min(MidiMaxVelocity, getVolume() * midiBaseVelocity / DefaultVolume);
+		const int velocity = static_cast<int>( std::lround(
+			getVolume() * midiBaseVelocity / static_cast<float>( DefaultVolume ) ) );
+		return std::clamp( velocity, 0, MidiMaxVelocity );
 	}
 
 	inline panning_t getPanning() const

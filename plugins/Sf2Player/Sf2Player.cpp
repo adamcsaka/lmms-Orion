@@ -127,7 +127,8 @@ public:
 	explicit FluidVoice(fluid_voice_t* voice) :
 		m_voice{voice},
 		m_id{fluid_voice_get_id(voice)},
-		m_coarseTune{fluid_voice_gen_get(voice, GEN_COARSETUNE)}
+		m_coarseTune{fluid_voice_gen_get(voice, GEN_COARSETUNE)},
+		m_sustainBase{fluid_voice_gen_get(voice, GEN_VOLENVSUSTAIN)}
 	{ }
 
 	//! Get a pointer to the referenced voice.
@@ -135,6 +136,12 @@ public:
 
 	//! Get the original coarse tuning of the referenced voice.
 	float coarseTune() const noexcept { return m_coarseTune; }
+
+	//! Get the volume-envelope sustain attenuation (centibels) captured for
+	//! this voice. Refreshed by noteOn() after the envelope override has
+	//! been applied, so live volume-curve updates can offset it.
+	float sustainBase() const noexcept { return m_sustainBase; }
+	void setSustainBase(float value) noexcept { m_sustainBase = value; }
 
 	//! Test whether this object still refers to the original voice.
 	bool isValid() const
@@ -146,6 +153,7 @@ private:
 	fluid_voice_t* m_voice;
 	unsigned int m_id;
 	float m_coarseTune;
+	float m_sustainBase;
 };
 
 struct Sf2PluginData
@@ -153,6 +161,10 @@ struct Sf2PluginData
 	int midiNote;
 	int lastPanning;
 	float lastVelocity;
+	//! Note volume (velocity-scaled, 0-200 scale) captured at note-on. Live
+	//! volume-curve values are applied relative to this via the voices'
+	//! volume-envelope sustain attenuation.
+	float noteOnVolume = 0.0f;
 	// The soundfonts I checked used at most two voices per note, so space for
 	// four should be safe. This may need to be increased if a soundfont with
 	// more voices per note is found.
@@ -714,6 +726,7 @@ void Sf2Instrument::playNote( NotePlayHandle * _n, SampleFrame* )
 		pluginData->midiNote = midiNote;
 		pluginData->lastPanning = 0;
 		pluginData->lastVelocity = _n->midiVelocity( baseVelocity );
+		pluginData->noteOnVolume = _n->velocityScaledVolume();
 		pluginData->isNew = true;
 		pluginData->offset = _n->offset();
 		pluginData->noteOffSent = false;
@@ -737,13 +750,40 @@ void Sf2Instrument::playNote( NotePlayHandle * _n, SampleFrame* )
 		m_playingNotesMutex.unlock();
 	}
 
-	// Update the pitch of all the voices
+	// Update pitch, volume and panning of all the voices from the note's
+	// live per-note curves. FluidSynth has no per-voice gain, so the volume
+	// curve is applied as an offset on each voice's volume-envelope sustain
+	// attenuation (pure gain, no filter change), relative to the volume
+	// captured at note-on.
 	if (const auto data = static_cast<Sf2PluginData*>(_n->m_pluginData)) {
 		const auto detuning = _n->currentDetuning();
+
+		const float curveRatio = data->noteOnVolume > 0.001f
+			? _n->velocityScaledVolume() / data->noteOnVolume
+			: 1.0f;
+		const float curveAttenCb = curveRatio > 0.001f
+			? std::clamp(-200.f * std::log10(curveRatio), -1200.f, 1200.f)
+			: 1200.f;
+
+		constexpr static auto maxBalance = 1441.f;
+		const auto panning = _n->getPanning();
+		const auto panFactor = 1.f - std::abs(panning) / static_cast<float>(PanningRight);
+		const auto balance = std::copysign(
+			panFactor <= 0 ? maxBalance : std::min(-200.f * std::log10(panFactor), maxBalance),
+			panning
+		);
+
 		for (const auto& voice : data->fluidVoices) {
 			if (voice.isValid()) {
 				fluid_voice_gen_set(voice.get(), GEN_COARSETUNE, voice.coarseTune() + detuning);
 				fluid_voice_update_param(voice.get(), GEN_COARSETUNE);
+
+				const float sustain = std::clamp(voice.sustainBase() + curveAttenCb, -1200.f, 1200.f);
+				fluid_voice_gen_set(voice.get(), GEN_VOLENVSUSTAIN, sustain);
+				fluid_voice_update_param(voice.get(), GEN_VOLENVSUSTAIN);
+
+				fluid_voice_gen_set(voice.get(), GEN_CUSTOM_BALANCE, balance);
+				fluid_voice_update_param(voice.get(), GEN_CUSTOM_BALANCE);
 			}
 		}
 	}
@@ -819,6 +859,14 @@ void Sf2Instrument::noteOn( Sf2PluginData * n )
 			fluid_voice_update_param(v, GEN_FILTERFC);
 			fluid_voice_gen_set(v, GEN_FILTERQ, m_filterResonance.value());
 			fluid_voice_update_param(v, GEN_FILTERQ);
+		}
+	}
+
+	// Capture the sustain attenuation actually in effect (SoundFont value,
+	// or the override above) as the base for live volume-curve updates.
+	for (auto& voice : n->fluidVoices) {
+		if (voice.isValid()) {
+			voice.setSustainBase(fluid_voice_gen_get(voice.get(), GEN_VOLENVSUSTAIN));
 		}
 	}
 

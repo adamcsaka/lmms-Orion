@@ -142,7 +142,8 @@ public:
 
 	volume_t volume( int midiBaseVelocity ) const
 	{
-		return (volume_t)( velocity() * DefaultVolume / midiBaseVelocity );
+		return static_cast<volume_t>( velocity() * DefaultVolume
+			/ static_cast<float>( midiBaseVelocity ) );
 	}
 
 	const void* sourcePort() const
