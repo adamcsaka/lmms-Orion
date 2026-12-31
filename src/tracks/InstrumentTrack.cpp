@@ -807,7 +807,7 @@ void InstrumentTrack::enforcePolyphonyLimit( int maxVoices )
 		}
 	}
 
-	while( m_processHandles.size() > static_cast<size_t>(maxVoices) )
+	while( m_processHandles.size() > static_cast<qsizetype>(maxVoices) )
 	{
 		NotePlayHandle* oldest = m_processHandles.front();
 		m_processHandles.pop_front();

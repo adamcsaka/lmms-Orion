@@ -22,6 +22,7 @@
 
 #include "ShortcutsDialog.h"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QGroupBox>
