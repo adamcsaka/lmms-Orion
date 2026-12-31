@@ -130,7 +130,7 @@ set(ENV{PATH} "${QTBIN}:$ENV{PATH}")
 # 24.04) the bare "qmake" name may resolve to Qt5, which makes the plugin
 # deploy the wrong Qt libraries into the AppImage. Link the Qt version used
 # for this build under both names in a dedicated directory placed first.
-set(QMAKE_BIN_DIR "${CMAKE_CURRENT_BINARY_DIR}/.qt-qmake-bin")
+set(QMAKE_BIN_DIR "${CPACK_BINARY_DIR}/.qt-qmake-bin")
 file(MAKE_DIRECTORY "${QMAKE_BIN_DIR}")
 file(CREATE_LINK "${CPACK_QMAKE_EXECUTABLE}" "${QMAKE_BIN_DIR}/qmake" SYMBOLIC)
 file(CREATE_LINK "${CPACK_QMAKE_EXECUTABLE}" "${QMAKE_BIN_DIR}/qmake6" SYMBOLIC)
