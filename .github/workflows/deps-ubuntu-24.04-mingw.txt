@@ -14,6 +14,7 @@ libglx-dev
 liblist-moreutils-perl
 libmpc3
 libopengl-dev
+libltdl-dev
 libxml-perl
 libxml2-utils
 make
