@@ -1867,6 +1867,12 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 					m_midiCCModel[i]->loadSettings(node.toElement(), "cc" + QString::number(i));
 				}
 			}
+			// velocity mappings are loaded above from the same element;
+			// without this branch the compat fallback below would try to
+			// instantiate "velocitymappings" as an instrument plugin.
+			else if( node.nodeName() == "velocitymappings" )
+			{
+			}
 			// compat code - if node-name doesn't match any known
 			// one, we assume that it is an instrument-plugin
 			// which we'll try to load

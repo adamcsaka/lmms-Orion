@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.7.5] - 2026-12-31
+
+> VMAP reachability milestone: every automatable control can now be bound to a track's VMAP straight from its right-click menu, and project load no longer warns about a phantom "velocitymappings" plugin.
+
+### Added
+- **"Connect to VMAP…" on every control:** right-clicking any knob, slider, fader, button or other automatable model now offers "Connect to VMAP…". Pick the instrument track whose mapping should drive the control and the VMAP editor opens with a ready-made row for it (trigger defaults to note velocity, range preset to the control's min/max). Works from instrument windows, effect racks, mixer channels and dialogs alike.
+
+### Fixed
+- **Phantom "velocitymappings" plugin warning on project load:** the `<velocitymappings>` track element fell through to the legacy "unknown element = instrument plugin" branch, producing "The plugin \"velocitymappings\" wasn't found" on every load of a project containing mappings. The element is now recognised explicitly and skipped during instrument resolution.
+- **Song Editor clips rounded up to whole bars:** auto-resize fitted pattern clips to the exact last note end (fractional steps) but rounded song clips up to the next bar. Song clips now use the same precise `beatClipLength()` fit, so the clip size follows the notes with the same precision as in the Pattern Editor.
+
+---
+
 ## [v16.7.4] - 2026-12-29
 
 > Reliability & sound-design milestone: VMAP lanes are reachable like the scalar lanes and survive save/load, the SoundFont player follows per-note volume curves properly and gains modulation-envelope + vibrato shaping, and every column of the shortcut manager is resizable.

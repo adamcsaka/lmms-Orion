@@ -106,7 +106,8 @@ namespace
 
 
 
-VelocityMappingDialog::VelocityMappingDialog( InstrumentTrack* track, QWidget* parent ) :
+VelocityMappingDialog::VelocityMappingDialog( InstrumentTrack* track, QWidget* parent,
+	AutomatableModel* presetTarget ) :
 	QDialog( parent ),
 	m_track( track )
 {
@@ -184,6 +185,17 @@ VelocityMappingDialog::VelocityMappingDialog( InstrumentTrack* track, QWidget* p
 
 	for( const auto& mapping : track->velocityMappings() )
 	{
+		addRow( mapping );
+	}
+	if( presetTarget != nullptr )
+	{
+		// Pre-fill a row bound to the control the user right-clicked, with
+		// the trigger range mapped onto the control's full range.
+		InstrumentTrack::VelocityMapping mapping;
+		mapping.targetId = presetTarget->id();
+		mapping.minValue = presetTarget->minValue<float>();
+		mapping.maxValue = presetTarget->maxValue<float>();
+		presetTarget->setSaveJournalId( true );
 		addRow( mapping );
 	}
 	if( m_table->rowCount() == 0 )

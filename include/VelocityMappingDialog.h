@@ -43,7 +43,10 @@ class VelocityMappingDialog : public QDialog
 {
 	Q_OBJECT
 public:
-	explicit VelocityMappingDialog( InstrumentTrack* track, QWidget* parent = nullptr );
+	//! \a presetTarget, when given, adds a ready-made row bound to that
+	//! model (used by the "Connect to VMAP" control context menus).
+	explicit VelocityMappingDialog( InstrumentTrack* track,
+		QWidget* parent = nullptr, AutomatableModel* presetTarget = nullptr );
 
 	void accept() override;
 
