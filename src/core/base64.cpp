@@ -41,7 +41,10 @@ QVariant decode(const QString& b64, QMetaType::Type forceType)
 	base64::decode(b64, &dst, &dsize);
 	QByteArray ba( dst, dsize );
 	QBuffer buf( &ba );
-	buf.open( QBuffer::ReadOnly );
+	if( !buf.open( QBuffer::ReadOnly ) )
+	{
+		return QVariant();
+	}
 	QDataStream in( &buf );
 	QVariant ret;
 	in >> ret;

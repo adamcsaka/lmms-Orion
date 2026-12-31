@@ -45,6 +45,10 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 			# Qt6 deprecations are widespread while the port is in progress;
 			# keep them visible as warnings without failing the build.
 			"-Wno-error=deprecated-declarations"
+			# Newer Qt releases mark many functions (QFile::open and friends)
+			# nodiscard; the codebase intentionally ignores results it handles
+			# downstream, so keep these as warnings instead of errors.
+			"-Wno-error=unused-result"
 		)
 	endif()
 elseif(MSVC)
