@@ -1200,6 +1200,8 @@ void AutomationEditor::mouseMoveEvent(QMouseEvent * mouseEvent )
 				}
 			break;
 			}
+			default:
+				break;
 		}
 	}
 	else // If the mouse Y position is above the AutomationEditor viewport

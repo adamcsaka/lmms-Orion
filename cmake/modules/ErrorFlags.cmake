@@ -42,6 +42,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	if(USE_WERROR)
 		list(APPEND COMPILE_ERROR_FLAGS
 			"-Werror" # Treat warnings as errors
+			# Qt6 deprecations are widespread while the port is in progress;
+			# keep them visible as warnings without failing the build.
+			"-Wno-error=deprecated-declarations"
 		)
 	endif()
 elseif(MSVC)

@@ -277,7 +277,7 @@ jobs:
         id: cache-deps
         uses: actions/cache@v6
         with:
-          key: vcpkg-mingw${{ matrix.arch }}-${{ hashFiles('vcpkg-mingw/vcpkg.json') }}
+          key: vcpkg-mingw${{ matrix.arch }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: |
             vcpkg-mingw${{ matrix.arch }}-
           path: build/vcpkg_installed
@@ -297,9 +297,7 @@ jobs:
       - name: Configure
         run: |
           export VCPKG_ROOT=${VCPKG_INSTALLATION_ROOT}
-          export VCPKG_MANIFEST_DIR=$GITHUB_WORKSPACE/vcpkg-mingw
           echo "VCPKG_ROOT=${VCPKG_ROOT}" >> "$GITHUB_ENV"
-          echo "VCPKG_MANIFEST_DIR=${VCPKG_MANIFEST_DIR}" >> "$GITHUB_ENV"
           ccache --zero-stats
           cmake -S . \
                 -B build \
