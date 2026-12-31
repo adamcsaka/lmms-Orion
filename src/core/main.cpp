@@ -42,7 +42,7 @@
 
 #ifdef LMMS_BUILD_WIN32
 #include <windows.h>
-#include <DbgHelp.h>
+#include <dbghelp.h>
 #endif
 
 #ifdef LMMS_HAVE_PROCESS_H

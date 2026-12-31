@@ -277,6 +277,12 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
+      - name: Fix case-sensitive Windows header includes
+        # The tap-plugins submodule uses <Windows.h>, but mingw-w64 headers
+        # are lowercase and the Linux filesystem is case-sensitive.
+        run: |
+          sed -i 's/#include <Windows\.h>/#include <windows.h>/' \
+            plugins/LadspaEffect/tap/tap-plugins/tap_platform.h
       - name: Set up environment
         run: |
           echo "CMAKE_BUILD_PARALLEL_LEVEL=$(nproc)" | tee -a "$GITHUB_ENV"
