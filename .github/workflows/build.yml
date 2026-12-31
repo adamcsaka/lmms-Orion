@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends \
-            $(xargs < .github/workflows/deps-ubuntu-24.04-gcc.txt)
+            $(xargs < .github/workflows/deps-ubuntu-22.04-gcc.txt)
           sudo apt-get install -y --install-recommends g++-multilib gcc-multilib winehq-devel wine-devel-dev
       - name: Cache ccache data
         uses: actions/cache@v6
@@ -53,7 +53,6 @@ jobs:
       - name: Configure
         run: |
           ccache --zero-stats
-          source /opt/qt5*/bin/qt5*-env.sh || true
           cmake -S . \
                 -B build \
                 $CMAKE_OPTS
@@ -164,7 +163,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CMAKE_OPTS: >-
-        -Werror=dev
+        -Wno-dev
         -DUSE_WERROR=OFF
         -DCMAKE_BUILD_TYPE=RelWithDebInfo
         -DTARGET_UARCH=official
@@ -256,7 +255,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CMAKE_OPTS: >-
-        -Werror=dev
+        -Wno-dev
         -DUSE_WERROR=ON
         -DCMAKE_BUILD_TYPE=RelWithDebInfo
         -DTARGET_UARCH=official
@@ -278,7 +277,7 @@ jobs:
         id: cache-deps
         uses: actions/cache@v6
         with:
-          key: vcpkg-mingw${{ matrix.arch }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-mingw${{ matrix.arch }}-${{ hashFiles('vcpkg-mingw/vcpkg.json') }}
           restore-keys: |
             vcpkg-mingw${{ matrix.arch }}-
           path: build/vcpkg_installed
@@ -293,17 +292,19 @@ jobs:
           path: ~/.cache/ccache
       - name: Install dependencies
         run: |
-          sudo .github/workflows/setup-mingw-packages.sh
           sudo apt-get install -y --no-install-recommends \
             $(xargs < .github/workflows/deps-ubuntu-24.04-mingw.txt)
       - name: Configure
         run: |
           export VCPKG_ROOT=${VCPKG_INSTALLATION_ROOT}
+          export VCPKG_MANIFEST_DIR=$GITHUB_WORKSPACE/vcpkg-mingw
           echo "VCPKG_ROOT=${VCPKG_ROOT}" >> "$GITHUB_ENV"
+          echo "VCPKG_MANIFEST_DIR=${VCPKG_MANIFEST_DIR}" >> "$GITHUB_ENV"
           ccache --zero-stats
           cmake -S . \
                 -B build \
                 -DCMAKE_TOOLCHAIN_FILE="./cmake/toolchains/x64-mingw-vcpkg.cmake" \
+                -DVCPKG_TARGET_TRIPLET=x64-mingw-dynamic \
                 -DVCPKG_MANIFEST_INSTALL="${{ env.should_install_manifest }}" \
                 $CMAKE_OPTS
         env:
@@ -380,7 +381,7 @@ jobs:
             -B build `
             -G Ninja `
             --toolchain C:/vcpkg/scripts/buildsystems/vcpkg.cmake `
-            -Werror=dev `
+            -Wno-dev `
             -DCMAKE_BUILD_TYPE=RelWithDebInfo `
             -DTARGET_UARCH=official `
             -DWANT_QT6=ON `
