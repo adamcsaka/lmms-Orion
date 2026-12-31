@@ -109,9 +109,11 @@ endif()
 if(CPACK_SUIL_MODULES)
 	set(SUIL_MODULES_TARGET "${APP}/usr/lib/suil-0/")
 	file(MAKE_DIRECTORY "${SUIL_MODULES_TARGET}")
-	# Qt5-hosted suil modules cannot work in a Qt6-only build and would
-	# drag libQt5* dependencies into the AppDir; ship only non-Qt5 modules.
-	list(FILTER CPACK_SUIL_MODULES EXCLUDE REGEX "qt5")
+	# The build is Qt6-only, but the distro suil modules are built against
+	# Qt5 and GTK3. Neither Qt5 nor GTK3 libraries are shipped, so modules
+	# requiring them cannot have their dependencies resolved by linuxdeploy
+	# and are useless in this build anyway; ship only the rest.
+	list(FILTER CPACK_SUIL_MODULES EXCLUDE REGEX "qt5|gtk3")
 	file(COPY ${CPACK_SUIL_MODULES} DESTINATION "${SUIL_MODULES_TARGET}")
 	list(APPEND DEPLOY_DEPS --deploy-deps-only "${APP}/usr/lib/suil-0/")
 endif()
@@ -174,6 +176,10 @@ execute_process(COMMAND "${LINUXDEPLOY_BIN}"
 	--plugin qt
 	${DEPLOY_DEPS}
    	--exclude-library "*libgallium*"
+	# The binary is Qt6-only; never bundle Qt5 libraries. Excluding them
+	# also keeps linuxdeploy from failing on unresolvable Qt5 dependencies
+	# of stray plugins (e.g. distro suil/gtk bridges).
+	--exclude-library "*libQt5*"
 	--verbosity ${VERBOSITY}
 	WORKING_DIRECTORY "${CPACK_CURRENT_BINARY_DIR}"
 	${OUTPUT_QUIET}

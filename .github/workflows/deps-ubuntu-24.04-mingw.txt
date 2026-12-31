@@ -11,10 +11,12 @@ gcc-mingw-w64-x86-64-posix
 libc6-dev
 libegl-dev
 libglx-dev
+libice-dev
 liblist-moreutils-perl
 libmpc3
 libopengl-dev
 libltdl-dev
+libsm-dev
 libx11-dev
 libx11-xcb-dev
 libxcb1-dev

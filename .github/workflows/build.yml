@@ -129,6 +129,10 @@ jobs:
           cd build/tests
           ctest --output-on-failure -j2
       - name: Package
+        # Temporary: verbose linuxdeploy output to diagnose the
+        # "Could not find dependency: libQt5Widgets.so.5" AppDir error.
+        env:
+          CPACK_DEBUG: "1"
         run: |
           cmake --build build --target package
       - name: Upload artifacts
@@ -308,6 +312,10 @@ jobs:
         env:
           should_install_manifest:
             ${{ steps.cache-deps.outputs.cache-hit == 'true' && 'NO' || 'YES' }}
+          # vcpkg builds qtbase host tools (moc/uic/...) for x64-linux, but
+          # reuses the mingw cross pkg-config, which cannot see the host
+          # multiarch .pc files. Expose them so X11 feature checks succeed.
+          PKG_CONFIG_PATH: /usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
       - name: Build
         run: cmake --build build
       - name: Package
