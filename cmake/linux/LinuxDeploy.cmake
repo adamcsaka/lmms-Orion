@@ -109,6 +109,9 @@ endif()
 if(CPACK_SUIL_MODULES)
 	set(SUIL_MODULES_TARGET "${APP}/usr/lib/suil-0/")
 	file(MAKE_DIRECTORY "${SUIL_MODULES_TARGET}")
+	# Qt5-hosted suil modules cannot work in a Qt6-only build and would
+	# drag libQt5* dependencies into the AppDir; ship only non-Qt5 modules.
+	list(FILTER CPACK_SUIL_MODULES EXCLUDE REGEX "qt5")
 	file(COPY ${CPACK_SUIL_MODULES} DESTINATION "${SUIL_MODULES_TARGET}")
 	list(APPEND DEPLOY_DEPS --deploy-deps-only "${APP}/usr/lib/suil-0/")
 endif()
