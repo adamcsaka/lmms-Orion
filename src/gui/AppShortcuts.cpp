@@ -158,7 +158,7 @@ AppShortcuts::Entry AppShortcuts::makeEntry( QAction* action,
 	if( base.isEmpty() ) { base = cleanActionText( action->text() ); }
 	if( base.isEmpty() ) { base = QStringLiteral( "action" ); }
 
-	const QString path = widgetPathId( action->parentWidget() );
+	const QString path = widgetPathId( qobject_cast<QWidget*>( action->parent() ) );
 	e.id = path.isEmpty() ? base : path + QLatin1Char( '/' ) + base;
 
 	// disambiguate duplicate ids within one scan
@@ -173,7 +173,7 @@ AppShortcuts::Entry AppShortcuts::makeEntry( QAction* action,
 	e.title = cleanActionText( action->text() );
 	if( e.title.isEmpty() ) { e.title = action->objectName(); }
 
-	e.owner = widgetContextPath( action->parentWidget() );
+	e.owner = widgetContextPath( qobject_cast<QWidget*>( action->parent() ) );
 
 	const auto it = m_records.constFind( e.id );
 	if( it != m_records.constEnd() )
