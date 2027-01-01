@@ -230,7 +230,6 @@ inline float waveValue( int wave, double phase, float dt, uint32_t& rng )
 			return sawWave( phase, dt );
 		case 2: // square (difference of two band-limited saws)
 		{
-			const float adt = std::fabs( dt );
 			const double p2 = phase + 0.5;
 			return sawWave( p2, dt ) - sawWave( phase, dt );
 		}

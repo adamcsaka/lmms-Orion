@@ -6,6 +6,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [v16.7.5] - 2026-12-31
+
+> VMAP reachability milestone: every automatable control can now be bound to a track's VMAP straight from its right-click menu, and project load no longer warns about a phantom "velocitymappings" plugin.
+
+### Added
+- **"Connect to VMAP…" on every control:** right-clicking any knob, slider, fader, button or other automatable model now offers "Connect to VMAP…". Pick the instrument track whose mapping should drive the control and the VMAP editor opens with a ready-made row for it (trigger defaults to note velocity, range preset to the control's min/max). Works from instrument windows, effect racks, mixer channels and dialogs alike.
+
+### Fixed
+- **Phantom "velocitymappings" plugin warning on project load:** the `<velocitymappings>` track element fell through to the legacy "unknown element = instrument plugin" branch, producing "The plugin \"velocitymappings\" wasn't found" on every load of a project containing mappings. The element is now recognised explicitly and skipped during instrument resolution.
+- **Song Editor clips rounded up to whole bars:** auto-resize fitted pattern clips to the exact last note end (fractional steps) but rounded song clips up to the next bar. Song clips now use the same precise `beatClipLength()` fit, so the clip size follows the notes with the same precision as in the Pattern Editor.
+
+---
+
+## [v16.7.4] - 2026-12-29
+
+> Reliability & sound-design milestone: VMAP lanes are reachable like the scalar lanes and survive save/load, the SoundFont player follows per-note volume curves properly and gains modulation-envelope + vibrato shaping, and every column of the shortcut manager is resizable.
+
+### Added
+- **VMAP lanes in the piano-roll cycle:** left-clicking the note-edit mode box now cycles through *all* editable lanes — velocity, panning, detuning and every enabled VMAP lane — so mappings are selectable the same way as the built-in lanes (right-click menu still lists everything).
+- **Per-note values for MIDI-sourced VMAP lanes:** CC, pitch-bend and channel-pressure mappings are now editable in the piano roll like the note-attribute lanes. Each note can carry a stepped 0-100 % override (drag, mouse wheel or typed entry); notes without an override are drawn as a dim tick and keep following the live MIDI source. Overrides are stored on the note (`<triggervalue>` elements) and applied once per note-on in `NotePlayHandle`, so they survive save/load, copy/paste, split and clone like any other note property.
+- **SoundFont modulation envelope & vibrato:** the "SoundFont shaping" dialog gained a modulation-envelope section (ADSR override, optional routing to filter cutoff and pitch in cents) and a vibrato section (rate/delay/depth). Rate 0 keeps the SoundFont's own vibrato; all new controls are saved in the project.
+- **All shortcut columns resizable:** every column of both trees in the Keyboard Shortcuts dialog (control shortcuts and application shortcuts) can now be resized by dragging the header edges.
+
+### Fixed
+- **VMAP targets lost on project load:** models saved as plain attributes carry no journal id, so mappings pointing at non-automated controls silently broke after every reload. Targets of VMAP mappings are now always serialized with their journal id (element form), resolved right after project load on all tracks (song + pattern store), and the VMAP dialog no longer silently retargets or drops rows whose target cannot be resolved — they show "(unresolved target)" and keep the stored id.
+- **SoundFont ignored per-note volume curves outside the sustain stage:** the volume curve was applied through the volume-envelope sustain level, which has no effect during attack, decay and release. It is now applied via the voice's initial-attenuation generator (`GEN_ATTENUATION`), a pure gain that covers the whole note lifetime.
+
+---
+
+## [v16.7.3] - 2026-12-29
+
+> Piano-roll editing milestone: VMAP lanes in the note-edit selector, curve-aware X/Y flips, equal-part note splitting, resizable shortcut commands, and a fast-display mode for smoother painting.
+
+### Added
+- **VMAP lanes in the Piano Roll:** the note-edit selector (the box under the keyboard, right-click for the menu) now lists every configured control mapping (VMAP) of the track next to Note Velocity / Note Panning / Note Detuning, labelled `VMAP: <source> → <target>`. Selecting a lane lets you drag on notes (or use the mouse wheel / double-click value entry) to edit the note attribute that feeds the mapping — velocity, panning, key, length or detuning. Mappings triggered by MIDI sources (CC, pitch bend, channel pressure) are listed but disabled, since they cannot be edited per note. Lanes refresh whenever the clip or track changes.
+- **Note Detuning lane:** a dedicated bottom lane for the per-note detuning value (drag, wheel and typed entry set a flat detuning curve on the selected notes).
+- **Split notes into equal parts:** `C` splits the selected notes into 2 equal pieces, `V` into the count chosen in the new toolbar spinner (2-12, default 3). Works on the current selection (all notes when nothing is selected is *not* implied — only selected notes are split). Per-note detuning/volume/panning curves are sliced to each piece with interpolated boundary values, so bends and fades continue correctly across the cuts. One undo step per gesture.
+- **X/Y flip also flips note curves (toggleable, on by default):** flipping notes horizontally (X) now time-mirrors their detuning/volume/panning curves inside the note span (previously the curves only moved with the note), and flipping vertically (Y) inverts the curve values. The note-tools menu has a "Mirror also flips pitch/volume curves" checkbox to switch this off.
+- **Resizable Application Shortcuts commands:** the Command column in the Keyboard Shortcuts dialog is now user-resizable and wraps text, so long command names stay readable.
+- **Fast note display:** a "Fast note display (smoother)" toggle in the piano-roll note tools skips note names and per-note parameter curves while painting (persisted in the config). Combined with cheaper off-screen culling in the paint loop, dragging and zooming stays fluid on large projects.
+
+### Fixed
+- The note-edit mode box no longer crashes when a VMAP lane is active (the label lookup used to index past the end of the mode-name table).
+- Left-clicking the note-edit mode box cycles only the scalar lanes (velocity → panning → detuning) instead of falling into the VMAP pseudo-mode.
+
+---
+
+## [v16.7.2] - 2026-12-29
+
+> Arpeggio & per-note curves milestone: arp slices follow their own source note's pitch bend and volume curves (live and baked), SoundFont notes follow volume/panning curves while playing, velocity mappings grow into project-wide control mappings with MIDI CC sources, note volumes get float precision, and the bar/beat/tick display becomes scrollable with a loop context menu.
+
+### Added
+- **Control mappings (VMAP):** the velocity-mapping window now has a *Source* column: note velocity, note panning, note key, note length (1 bar = 100%), note pitch bend, MIDI CC, MIDI pitch bend, or MIDI channel pressure. MIDI mappings match by channel (0 = any) and controller number, and listen on the track's MIDI input — including the internal MIDI CC rack knobs — so any learned CC can drive them. Mappings work without a configured MIDI port. Several mappings targeting the same control add up instead of overwriting each other.
+- **Project-wide mapping targets:** the *Target* list now contains every automatable control in the whole project (all tracks, instruments, effects and mixer channels) in a searchable, sorted combo box.
+- **Fractional note volumes:** the note volume scale is float-based internally (0-200 with decimals). The piano-roll drag, wheel and typed entry keep fractions, per-note volume curves are no longer rounded to integers, and the LMMS project stores the precise value (`volf` attribute; `vol` stays an integer for older versions). MIDI output and MIDI-file export still round to the 0-127 MIDI-1.0 standard.
+- **Scrollable bar/beat/tick display:** in BAR/BEAT/TICK mode the main-window time display can be scrolled (bar field = ±1 bar, beat = ±1 beat, tick = ±1 tick), double-click opens a "bar.beat.tick" jump dialog, and right-click offers jump, "Set loop begin/end here", a loop on/off toggle and an "Automatic loop fit" switch (loop points are only editable after turning automatic fitting off). Loop-point changes now repaint the timeline immediately.
+
+### Fixed
+- **Arpeggio slices ignored their source notes' curves:** every arp slice now carries the pitch bend, volume and panning curves, velocity, panning, clip position and clip offset of the source note it was built from. In Sort mode the slice takes them from the chord note it plays (previously every slice inherited the first-triggered note's curves, so one note's pitch bend bent *all* slices and others' bends were lost).
+- **Arp curves were frozen at slice start:** slices now follow their source note's detuning/volume/panning curves live during the whole arp step, not only the value sampled when the slice started.
+- **Arp slice lifetime:** arpeggio slices own their detuning value instead of aliasing the parent's (which left a dangling pointer after the parent finished and could corrupt the sub-note list); sub-note lists are now mutated under the recursive processing lock; `currentDetuning()` is null-safe.
+- **Break arpeggio to new track lost all curves:** the baked notes now receive the source note's detuning/volume/panning curve sliced to each step, with exact boundary nodes so the curve continues instead of jumping to 0. Sort mode now bakes one shared series per note group starting together (like live playback) instead of restarting the full pattern per note. The new track's arpeggio and chord/stacking functions are turned off so the baked clip is not arpeggiated a second time.
+- **SoundFont volume and panning curves were inaudible:** Sf2Player now applies the per-note volume curve to its FluidSynth voices live (as an offset on the voices' volume-envelope sustain attenuation, pure gain without changing the soundfont's filter/tone) and follows the panning curve after note-on. Previously only the note-on velocity/panning ever reached FluidSynth.
+- **Velocity mappings needed a MIDI port:** the mappings are driven from the note data directly, so they work on tracks without any MIDI device attached; the velocity source now follows velocity-sensitivity and randomization.
+
+### Notes
+- The failed v16.8 experiment was discarded; v16.7.2 is built on the v16.7.1 tag (its patch is kept as `C:\lmms\16.8-draft.patch`).
+- The Windows package keeps the full LADSPA pack (including SWH): the SWH DLLs are synced from the portable package during deployment, as in v16.7.1.
+
+---
+
 ## [v16.7.1] - 2026-12-21
 
 > Effects workflow milestone: every effect window can jump to its rack, FX groups carry their LFOs, control shortcuts and nested modulation, and horizontal bar sliders drag smoothly.

@@ -166,6 +166,7 @@ private:
 	FloatModel m_chordRangeModel;
 
 
+	friend class InstrumentTrack;
 	friend class gui::InstrumentFunctionNoteStackingView;
 
 } ;

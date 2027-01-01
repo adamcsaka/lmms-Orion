@@ -510,6 +510,11 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 
 		// now calculate final key for our arp-note
 		int sub_note_key = 0;
+		// The source note this slice is built from: the slice must follow
+		// this note's pitch bend / volume / panning curves, its velocity
+		// and its clip position. In Free/Sync the source is the triggering
+		// note itself; in Sort mode it is the chord note picked below.
+		const NotePlayHandle* sourceNote = _n;
 		if (arpMode != ArpMode::Sort)
 		{
 			const int chordIdx = std::clamp(static_cast<int>(std::abs(cur_arp_idx) % cur_chord_size), 0, cur_chord_size - 1);
@@ -527,6 +532,7 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 			sub_note_key = cnphv[arpIndex]->key()
 				+ chord_table.chords()[selected_arp][chordIndex]
 				+ octave * KeysPerOctave;
+			sourceNote = cnphv[arpIndex];
 		}
 
 		// range-checking
@@ -546,7 +552,7 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 
 		// Randomize the velocity (volume) of this arp hit independently of the
 		// note's own velocity.
-		volume_t arpVolume = _n->getVolume();
+		volume_t arpVolume = sourceNote->getVolume();
 		const float velocityRandom = m_arpVelocityRandomModel.value();
 		if( velocityRandom > 0.f )
 		{
@@ -566,16 +572,23 @@ void InstrumentFunctionArpeggio::processNote( NotePlayHandle * _n )
 				static_cast<int64_t>( gated_frames ) + lengthJitter ) );
 		}
 
-		// create sub-note-play-handle, only ptr to note is different
-		// and is_arp_note=true
-		Engine::audioEngine()->addPlayHandle(
-				NotePlayHandleManager::acquire( _n->instrumentTrack(),
+		// Create the slice from its source note: it carries the source's
+		// per-note curves (detuning / volume / panning), its clip position
+		// and its clip offset, so each slice keeps bending and changing
+		// volume/panning exactly like the source note it came from. The
+		// slice is parented to the triggering note, which drives the
+		// per-period curve evaluation of all its arp slices.
+		auto* subHandle = NotePlayHandleManager::acquire( _n->instrumentTrack(),
 							noteStart,
 							noteLength,
-							Note( TimePos( 0 ), TimePos( 0 ), sub_note_key, arpVolume,
-									_n->getPanning(), _n->detuning(), _n->volumeAutomation() ),
-							_n, -1, NotePlayHandle::Origin::Arpeggio )
-				);
+							Note( TimePos( 0 ), sourceNote->pos(), sub_note_key, arpVolume,
+									sourceNote->getPanning(), sourceNote->detuning(), sourceNote->volumeAutomation(),
+									sourceNote->panningAutomation() ),
+							_n, -1, NotePlayHandle::Origin::Arpeggio );
+		subHandle->setSongGlobalParentOffset( sourceNote->songGlobalParentOffset() );
+		subHandle->setCurrentDetuning( sourceNote->currentDetuning() );
+		subHandle->updateFrequency();
+		Engine::audioEngine()->addPlayHandle( subHandle );
 
 		// update counters
 		frames_processed += arp_frames;

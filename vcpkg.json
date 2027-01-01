@@ -64,6 +64,23 @@
 		{
 			"name": "zlib",
 			"default-features": false
+		},
+		{
+			"name": "qtbase",
+			"default-features": false,
+			"features": [
+				"gui",
+				"widgets"
+			],
+			"platform": "mingw"
+		},
+		{
+			"name": "qtsvg",
+			"default-features": false,
+			"features": [
+				"widgets"
+			],
+			"platform": "mingw"
 		}
 	]
 }

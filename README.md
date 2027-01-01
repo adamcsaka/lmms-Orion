@@ -18,7 +18,7 @@
 
 **LMMS Orion** is an enhanced, production-ready fork of LMMS (Linux MultiMedia Studio) designed to overcome legacy workflow limitations, modernize the core architecture for 64-bit multi-core Windows environments, and provide professional sequencing, automation, modulation, and sound design tools.
 
-The project is versioned by release milestones: **v1 through v7** built the foundation (toolchain, sequencing, theming), the **v8 / v9 / v10** development lines added workspace, mixer, modulation and instrument features, and the current **v15.x** release series (v15.0 → v15.3) focuses on per-target modulation, mixer workflow, project persistence and release polish. Every release is preserved as an annotated Git tag (`v15.0.0` … `v15.3.0`); `master` always tracks the latest stable development line.
+The project is versioned by release milestones: **v1 through v7** built the foundation (toolchain, sequencing, theming), the **v8 / v9 / v10** development lines added workspace, mixer, modulation and instrument features, the **v15.x** series focused on per-target modulation, mixer workflow, project persistence and release polish, and the current **v16.x** series (v16.0 → v16.7.5) delivers crash-safe autosave/recovery, a dockable control surface, full keyboard-shortcut coverage, per-note curves and VMAP control mappings, SoundFont shaping, and precision piano-roll editing.
 
 For the complete technical ledger see [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -26,7 +26,7 @@ For the complete technical ledger see [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Key Differences & Enhancements from Upstream LMMS
 
-Below is the complete summary of all architectural and feature enhancements introduced across the Orion development milestones, from the beginning to **v15.3**.
+Below is the complete summary of all architectural and feature enhancements introduced across the Orion development milestones, from the beginning to **v16.7.5** (the current release).
 
 ### 🧪 Milestone v15.3 — Project Persistence, Modulation Switch & Mixer QoL
 
@@ -59,6 +59,58 @@ Below is the complete summary of all architectural and feature enhancements intr
 * **MODULATION section in the controller-link dialog:** Right-click any automatable knob/slider/fader → "Link to controller" now shows AMNT (0–400%), PHS (0–360°), SPD (0.01–16×), BASE (-1…+1) and Invert — Ableton/Bitwig-style per-target modulation routing. All changes apply live.
 * **Per-target LFO evolution:** Each connection evaluates the waveform at its own phase — derived from song position for synced LFOs (seek/playback jumps stay sample-accurate) or accumulated locally for free-running LFOs.
 * **Serialization:** Shaping persists as `mod_amount`/`mod_phase`/`mod_speed`/`mod_invert` on each `<connection>` element; old projects load with defaults (100%, 0°, 1×, off) and sound unchanged.
+
+### 🧬 Milestone v16.7 — VMAP Control Mappings, SoundFont Shaping & Piano-Roll Lanes
+
+*(v16.7.2 → v16.7.5)*
+
+* **Control mappings (VMAP):** any automatable control in the project (all tracks, instruments, effects and mixer channels, searchable target list) can be driven by note velocity, note panning, note key, note length, note detuning, MIDI CC, MIDI pitch bend or MIDI channel pressure — including learned CCs from the track's MIDI input or the internal CC rack. Several mappings on one control add up.
+* **Per-note VMAP values in the Piano Roll:** every enabled mapping appears as an editable lane next to velocity/panning/detuning (left-click cycles, right-click menu lists all). Each note can carry a stepped 0–100 % override, drawn as a dim tick when unset; overrides live on the note (`<triggervalue>`) and survive save/load, copy/paste, split and clone.
+* **"Connect to VMAP…" on every control:** right-clicking any knob, slider, fader or button opens the mapping editor with the track picker and a ready-made row for that control.
+* **Arpeggio & per-note curves done right:** every arp slice carries its source note's pitch-bend/volume/panning curves — live during playback and when baking to a new track (Sort mode shares one series per chord). SoundFont notes follow volume/panning curves via FluidSynth attenuation.
+* **SoundFont player shaping:** per-voice ADSR + filter override dialog, plus modulation envelope (ADSR routed to cutoff/pitch) and vibrato — all saved per project; per-note volume applied through `GEN_ATTENUATION` so it covers the whole note lifetime.
+* **Piano Roll editing:** curve-aware X/Y flip (toggleable, on by default), `C` splits selected notes in 2, `V` into 2–12 equal parts with sliced curves, "Fast note display" mode for smoother painting.
+* **Shortcuts dialog:** every column of both trees is resizable; application shortcut scan fixed to actually list all commands; conflict takeover and full default listing.
+* **Precision & polish:** song-editor clips fit the last note end exactly (like the pattern editor), fractional note volumes (0–200 float, `volf` attribute), scrollable bar/beat/tick display with loop-point context menu, VMAP targets serialized with journal IDs (no more phantom "velocitymappings plugin" warning on load).
+
+### 🎛️ Milestone v16.6 / v16.5 — Interaction & Performance
+
+* **Effect window owner:** every effect control window titles itself with the owning track and mixer channel (`Equalizer — Track: Bass → Mixer: 3 (Bass)`), so duplicate effects are distinguishable; same info in the context menu.
+* **HiddenDragCursor:** knob/slider/fader/LCD drags hide the cursor and use pure relative movement — endless dragging with zero value jumps at screen edges, multi-monitor or DPI changes.
+* **Native EQ performance:** removed the permanent `QGraphicsOpacityEffect` offscreen rendering, spectrum view at 30 Hz and skipped when hidden, per-band handle updates only — several EQ instances stay responsive.
+* **Precision:** step counts and loop markers reach exact note/clip edges even below one step (0.001 resolution, 6 decimals); loop markers snap magnetically to notes/nodes/clips in every editor; exit-time `SubWindow` crash fixed.
+
+### ⌨️ Milestone v16.1 — Shortcuts, Control Surface & Audio-Thread Performance
+
+* **Keyboard shortcuts for every button:** push buttons, tool buttons, check boxes and radio buttons are shortcut targets; conflicts are resolved by takeover instead of dead-end warnings; the application list shows full window paths, a Default column and Reset-all.
+* **Dockable Control Surface:** floats or docks anywhere, controls packed in a rearrangeable flow layout with drag-to-reorder, filter and per-card shortcut assignment; stays open while editing/playing.
+* **New panels:** Diagnostics window (build info + recent warnings/errors), Undo History (full `ProjectJournal` timeline, double-click to jump), live Profiling view (audio CPU per stage), autosave/recovery status in the status bar.
+* **Shared grid & zoom:** Song Editor, Pattern Editor, Piano Roll and Automation Editor share editing grid and horizontal zoom with per-window link toggles.
+* **Group & track workflow:** collapsed groups mute/solo as one, "Send group to new Mixer Channel", undoable pattern-track deletion.
+* **Audio-thread performance:** automation buffers reused instead of rebuilt per tick, MIDI note mutex removed (atomic bookkeeping), thread-local scratch buffers, documented locking discipline; startup deferral for sidebar/plugin browsers.
+* **Sanitizer CI:** ASan+UBSan (blocking) and TSan (informational) Linux builds.
+* **Removed:** Carla and ZynAddSubFX are gone completely — sources, submodules, CMake options, packaging hooks and the FLTK dependency.
+
+### 🎹 Milestone v16.1.2 — Instrument Shaping & Generators
+
+* **SoundFont shaping dialog:** per-voice envelope (ADSR) and filter (cutoff/resonance) overrides applied to FluidSynth voices, saved per project.
+* **Velocity sensitivity & randomization:** `VEL` (-100…100) and `VRND` controls on every instrument track, audible in internal instruments and MIDI out.
+* **Arpeggiator humanize:** `HUMAN` knob randomizes note onsets/lengths in every mode; `VELO` randomizes hit volume; "Bake arpeggio to new track" renders the current settings with the whole instrument.
+* **Project bundles keep SoundFonts:** `.sf2`/`.sf3` files are copied into `resources/` on bundle save.
+* **Piano-roll note colours:** semitone palette + full-range rainbow mode, user-assignable colours, per-note colours saved in projects.
+* **VMAP button:** the original velocity-mapping dialog (precursor of v16.7's full VMAP system).
+* **Effect rack:** "Reset effect settings" and per-side processing (Both / Left only / Right only, saved with project).
+* **24 individually colourable UI areas** in the theme editor's Element Styles.
+* **Track humanize:** timing/velocity/length humanization per instrument track with Grid/Swing/Triplet reference.
+* **Seeded melody generator:** deterministic melody generation in the Piano Roll from key/scale, density and feel; seed stored on the clip for exact reproduction.
+* **Loop auto-fit toggle** per editor; exact automatic step counts to the last note end (6 decimals) across all editors and MIDI export.
+
+### 🛡️ Milestone v16.0 — Stability & Crash-Safe Recovery
+
+* **Double-free/crash fix:** undoable track deletion could destroy the same track twice (detached track destructor → journal checkpoint → re-entrant deletion). Pending deletions are now reset before teardown and re-entrancy is suppressed; instruments are double-free proofed.
+* **Unconditional autosave:** "Allow autosave while playing" now only changes cadence — autosave can never stop completely; the recovery file is written at startup and cleaned on clean exit.
+* **Recovery from interrupted saves:** startup promotes `recover.mmp.new`/`.bak` when `recover.mmp` is missing and shows the file's timestamp in the recovery prompt.
+* **Offline render fix:** core-only render mode uses `QGuiApplication` so plugin icon/pixmap creation can't fail-fast headless exports.
 
 ### 🧩 Milestone v10 — Undo Coverage, Swing, ModularSynth & Performance
 
@@ -155,16 +207,16 @@ powershell -ExecutionPolicy Bypass -File C:\lmms\lmms-repo\build-only.ps1
 
 ### Portable Package Generation
 ```powershell
-powershell -ExecutionPolicy Bypass -File C:\lmms\lmms-repo\deploy-v15.3.ps1
+powershell -ExecutionPolicy Bypass -File C:\lmms\lmms-repo\deploy-v16.7.5.ps1
 ```
 The deploy script outputs a self-contained portable distribution to:
-`C:\Users\ahsoka\Downloads\LMMS-Orion-v15.3` (+ `LMMS-Orion-v15.3.zip`)
+`C:\Users\ahsoka\Downloads\LMMS-Orion-v16.7.5` (+ `LMMS-Orion-v16.7.5.zip`)
 
 ---
 
 ## Releases
 
-Every release is tagged (`v15.0.0` → `v15.3.0`) and published via the [Release LMMS Orion](.github/workflows/release.yml) GitHub Actions workflow, producing Windows x64 (portable ZIP & installer), Linux x86_64 (AppImage) and macOS artifacts with zero local CPU load. See the [Releases](../../releases) page for binaries.
+Every release is tagged (latest: `v16.7.5`) and published via the [Release LMMS Orion](.github/workflows/release.yml) GitHub Actions workflow, producing Windows x64 (portable ZIP & installer), Linux x86_64 (AppImage) and macOS artifacts with zero local CPU load. See the [Releases](../../releases) page for binaries.
 
 ---
 

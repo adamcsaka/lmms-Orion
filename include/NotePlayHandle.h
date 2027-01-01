@@ -119,7 +119,14 @@ public:
 	}
 
 	//! Get the current per-note detuning for this note
-	float currentDetuning() const { return m_baseDetuning->value(); }
+	float currentDetuning() const { return m_baseDetuning ? m_baseDetuning->value() : 0.0f; }
+
+	//! Overwrite the current per-note detuning value (used to seed arpeggio
+	//! slices from their source note's current curve value)
+	void setCurrentDetuning( float value )
+	{
+		if( m_baseDetuning ) { m_baseDetuning->setValue( value ); }
+	}
 
 	/*! Renders one chunk using the attached instrument into the buffer */
 	void play( SampleFrame* buffer ) override;
@@ -301,6 +308,11 @@ public:
 		m_frequencyNeedsUpdate = true;
 	}
 
+	//! Recomputes this note's frequency from its key and current detuning
+	//! (recurses into sub-notes). Public so the arpeggiator can refresh a
+	//! slice right after seeding its detuning from the source note.
+	void updateFrequency();
+
 private:
 	class BaseDetuning
 	{
@@ -322,8 +334,6 @@ private:
 		float m_value;
 
 	} ;
-
-	void updateFrequency();
 
 	InstrumentTrack* m_instrumentTrack;		// needed for calling
 											// InstrumentTrack::playNote

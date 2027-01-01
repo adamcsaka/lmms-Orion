@@ -29,8 +29,38 @@ permissions:
 #   Vestige - VST2-only bridge, superseded by ModularSynth
 
 jobs:
+  # Creates the GitHub Release immediately so every build job can upload
+  # its assets the moment it finishes, without waiting for the others.
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Determine Tag and Title
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag_name }}" >> $GITHUB_OUTPUT
+            echo "title=${{ github.event.inputs.release_name }}" >> $GITHUB_OUTPUT
+            echo "prerelease=${{ github.event.inputs.prerelease }}" >> $GITHUB_OUTPUT
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+            echo "tag=${TAG}" >> $GITHUB_OUTPUT
+            echo "title=LMMS Orion ${TAG}" >> $GITHUB_OUTPUT
+            echo "prerelease=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.title }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+
   windows:
     name: Build Windows x64
+    needs: create-release
     runs-on: windows-2022
     timeout-minutes: 180
     env:
@@ -123,8 +153,18 @@ jobs:
             build/LMMS-Orion-full-source.tar.gz
             build/lmms-*.exe
 
+      - name: Upload assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          files: |
+            build/LMMS-Orion-win64-portable.zip
+            build/LMMS-Orion-full-source.tar.gz
+            build/lmms-*.exe
+
   linux:
     name: Build Linux x86_64 AppImage
+    needs: create-release
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -188,9 +228,97 @@ jobs:
             build/*.AppImage
             build/*.tar.gz
 
+      - name: Upload assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          files: |
+            build/*.AppImage
+            build/*.tar.gz
+
+  macos:
+    name: Build macOS arm64 DMG
+    needs: create-release
+    runs-on: macos-15
+    timeout-minutes: 240
+    env:
+      CMAKE_OPTS: >-
+        -Wno-dev
+        -DUSE_WERROR=OFF
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        -DTARGET_UARCH=official
+        -DWANT_QT6=ON
+        -DUSE_COMPILE_CACHE=ON
+      CCACHE_MAXSIZE: 0
+      CCACHE_NOCOMPRESS: 1
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Set up environment
+        run: |
+          echo "CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.logicalcpu)" | tee -a "$GITHUB_ENV"
+      - name: Clean up Homebrew download cache
+        run: rm -rf ~/Library/Caches/Homebrew/downloads
+      - name: Restore Homebrew download cache
+        id: cache-homebrew
+        uses: actions/cache/restore@v6
+        with:
+          key: n/a - only restore from restore-keys
+          restore-keys: |
+            homebrew-arm64-
+          path: ~/Library/Caches/Homebrew/downloads
+      - name: Cache ccache data
+        uses: actions/cache@v6
+        with:
+          key: "ccache-release-macos-arm64-${{ github.ref }}-${{ github.run_id }}"
+          restore-keys: |
+            ccache-release-macos-arm64-${{ github.ref }}-
+            ccache-release-macos-arm64-
+          path: ~/Library/Caches/ccache
+      - name: Install Homebrew dependencies
+        run: brew bundle install --verbose
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+      - name: Install dmgbuild
+        run: |
+          pipx install dmgbuild
+          pipx ensurepath
+      - name: Configure
+        run: |
+          ccache --zero-stats
+          mkdir build
+          cmake -S . \
+                -B build \
+                -DCMAKE_OSX_ARCHITECTURES=arm64 \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+                $CMAKE_OPTS
+      - name: Build
+        run: cmake --build build
+      - name: Package
+        run: cmake --build build --target package
+      - name: Upload asset to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          files: build/lmms-*.dmg
+      - name: Save Homebrew download cache
+        if: ${{ steps.cache-homebrew.outputs.cache-matched-key != env.key }}
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ env.key }}
+          path: ~/Library/Caches/Homebrew/downloads
+        env:
+          key: "homebrew-arm64-${{ hashFiles('Brewfile.lock.json') }}"
+
   flatpak:
     name: Build Linux Flatpak bundle
-    needs: linux
+    needs: [create-release, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     # Experimental: a failure here must not block the GitHub Release publish.
@@ -243,47 +371,9 @@ jobs:
           name: flatpak-release
           path: lmms-orion-*.flatpak
 
-  publish-release:
-    name: Publish GitHub Release
-    # Windows x64 (portable ZIP + NSIS installer), Linux x86_64 AppImage and
-    # the experimental Flatpak bundle are the supported release targets.
-    # macOS builds are intentionally not part of the release pipeline.
-    timeout-minutes: 30
-    needs: [windows, linux, flatpak]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release-artifacts
-
-      - name: Flatten and list artifacts
-        run: |
-          mkdir -p final-assets
-          find release-artifacts -type f -exec cp {} final-assets/ \;
-          ls -la final-assets
-
-      - name: Determine Tag and Title
-        id: meta
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag_name }}" >> $GITHUB_OUTPUT
-            echo "title=${{ github.event.inputs.release_name }}" >> $GITHUB_OUTPUT
-            echo "prerelease=${{ github.event.inputs.prerelease }}" >> $GITHUB_OUTPUT
-          else
-            TAG="${GITHUB_REF#refs/tags/}"
-            echo "tag=${TAG}" >> $GITHUB_OUTPUT
-            echo "title=LMMS Orion ${TAG}" >> $GITHUB_OUTPUT
-            echo "prerelease=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Create GitHub Release
+      - name: Upload asset to GitHub Release
         uses: softprops/action-gh-release@v2
+        if: always()
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: ${{ steps.meta.outputs.title }}
-          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
-          generate_release_notes: true
-          files: final-assets/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          files: lmms-orion-*.flatpak

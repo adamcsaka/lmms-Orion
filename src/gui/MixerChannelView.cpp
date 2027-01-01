@@ -571,7 +571,7 @@ void MixerChannelView::updateFxSlotButtons()
 
 void MixerChannelView::onFxSlotClicked(int slot)
 {
-	if (Effect* effect = fxSlotEffect(slot))
+	if (fxSlotEffect(slot) != nullptr)
 	{
 		openFxSlotEffectControls(slot);
 		return;

@@ -42,7 +42,7 @@
 
 #ifdef LMMS_BUILD_WIN32
 #include <windows.h>
-#include <DbgHelp.h>
+#include <dbghelp.h>
 #endif
 
 #ifdef LMMS_HAVE_PROCESS_H
@@ -548,9 +548,11 @@ int main( int argc, char * * argv )
 
 
 			QFile f( QString::fromLocal8Bit( argv[i] ) );
-			f.open( QIODevice::ReadOnly );
-			QString d = qUncompress( f.readAll() );
-			printf( "%s\n", d.toUtf8().constData() );
+			if( f.open( QIODevice::ReadOnly ) )
+			{
+				QString d = qUncompress( f.readAll() );
+				printf( "%s\n", d.toUtf8().constData() );
+			}
 
 			return EXIT_SUCCESS;
 		}
@@ -564,9 +566,11 @@ int main( int argc, char * * argv )
 			}
 
 			QFile f( QString::fromLocal8Bit( argv[i] ) );
-			f.open( QIODevice::ReadOnly );
-			QByteArray d = qCompress( f.readAll() ) ;
-			fwrite( d.constData(), sizeof(char), d.size(), stdout );
+			if( f.open( QIODevice::ReadOnly ) )
+			{
+				QByteArray d = qCompress( f.readAll() ) ;
+				fwrite( d.constData(), sizeof(char), d.size(), stdout );
+			}
 
 			return EXIT_SUCCESS;
 		}

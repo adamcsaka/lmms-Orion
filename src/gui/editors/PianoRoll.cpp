@@ -60,6 +60,7 @@
 #include <utility>
 
 #include "AutomationEditor.h"
+#include "AutomatableModel.h"
 #include "ActionGroup.h"
 #include "Clipboard.h"
 #include "ComboBox.h"
@@ -80,6 +81,7 @@
 #include "PatternStore.h"
 #include "PianoView.h"
 #include "PositionLine.h"
+#include "ProjectJournal.h"
 #include "VelocityMappingDialog.h"
 #include "SharedEditorSettings.h"
 #include "SimpleTextFloat.h"
@@ -244,18 +246,16 @@ PianoRoll::PianoRoll() :
 {
 	loadSemitoneColors();
 
+	m_printNoteLabels = ConfigManager::inst()->value( "ui", "printnotelabels" ).toInt() != 0;
+	m_fastNoteDisplay = ConfigManager::inst()->value( "ui", "pianorollfastdisplay" ).toInt() != 0;
+
 	// gui names of edit modes
 	m_nemStr.push_back( tr( "Note Velocity" ) );
 	m_nemStr.push_back( tr( "Note Panning" ) );
+	m_nemStr.push_back( tr( "Note Detuning" ) );
 
 	m_noteEditMenu = new QMenu( this );
-	m_noteEditMenu->clear();
-	for (auto i = std::size_t{0}; i < m_nemStr.size(); ++i)
-	{
-		auto act = new QAction(m_nemStr.at(i), this);
-		connect( act, &QAction::triggered, [this, i](){ changeNoteEditMode(i); } );
-		m_noteEditMenu->addAction( act );
-	}
+	rebuildNoteEditMenu();
 
 	m_semiToneMarkerMenu = new QMenu( this );
 
@@ -275,6 +275,18 @@ PianoRoll::PianoRoll() :
 	connect(ConfigManager::inst(), &ConfigManager::valueChanged,
 		[this](QString const& cls, QString const& attribute, QString const& value)
 		{
+			if( cls == "ui" && attribute == "printnotelabels" )
+			{
+				m_printNoteLabels = value.toInt() != 0;
+				update();
+				return;
+			}
+			if( cls == "ui" && attribute == "pianorollfastdisplay" )
+			{
+				m_fastNoteDisplay = value.toInt() != 0;
+				update();
+				return;
+			}
 			if (!(cls == "midi" && attribute == "autoquantize"))
 			{
 				return;
@@ -547,7 +559,10 @@ void PianoRoll::showVolTextFloat(volume_t vol, const QPoint &pos, int timeout)
 {
 	//! \todo display velocity for MIDI-based instruments
 	// possibly dBFS values too? not sure if it makes sense for note volumes...
-	showTextFloat( tr("Velocity: %1%").arg( vol ), pos, timeout );
+	const QString volText = std::fabs( vol - std::lround( vol ) ) < 0.005f
+		? QString::number( static_cast<int>( std::lround( vol ) ) )
+		: QString::number( vol, 'f', 1 );
+	showTextFloat( tr("Velocity: %1%").arg( volText ), pos, timeout );
 }
 
 
@@ -977,6 +992,9 @@ void PianoRoll::setCurrentMidiClip( MidiClip* newMidiClip )
 
 	// set new data
 	m_midiClip = newMidiClip;
+	if (newMidiClip) {
+		refreshVmapLanes(newMidiClip->instrumentTrack());
+	}
 	m_currentPosition = 0;
 	m_currentNote = nullptr;
 	m_startKey = INITIAL_START_KEY;
@@ -1090,6 +1108,377 @@ void PianoRoll::updateLoopAutoFitRange()
 
 
 
+
+namespace
+{
+
+//! Slices an inline per-note parameter curve (detuning/volume/panning) to
+//! the window [a, b) expressed in ticks relative to the original note's
+//! start. Nodes are shifted by -a and boundary values are interpolated so
+//! each segment starts and ends at the correct level. When \a keepTail is
+//! true every node at/after \a is kept (the last segment also owns the
+//! curve tail that reaches beyond the note length).
+void sliceParameterClip( AutomationClip* clip, int a, int b, bool keepTail )
+{
+	if( clip == nullptr ) { return; }
+	auto& map = clip->getTimeMap();
+	if( map.isEmpty() ) { return; }
+
+	struct NodeData { int pos; AutomationNode node; };
+	std::vector<NodeData> src;
+	src.reserve( map.size() );
+	for( auto it = map.begin(); it != map.end(); ++it )
+	{
+		src.push_back( { it.key(), it.value() } );
+	}
+
+	// Read the boundary values from the original curve before clearing.
+	const float vStart = clip->valueAt( TimePos( a ) );
+	const float vEnd = keepTail ? 0.0f : clip->valueAt( TimePos( b ) );
+	const int cutEnd = keepTail ? std::numeric_limits<int>::max() : b;
+
+	map.clear();
+	map[0] = AutomationNode( clip, vStart, vStart, 0 );
+	for( const auto& nd : src )
+	{
+		if( nd.pos <= a || nd.pos >= cutEnd ) { continue; }
+		AutomationNode node = nd.node;
+		node.setPos( nd.pos - a );
+		map[nd.pos - a] = node;
+	}
+	if( !keepTail && b > a )
+	{
+		const int endPos = b - a;
+		if( !map.contains( endPos ) )
+		{
+			map[endPos] = AutomationNode( clip, vEnd, vEnd, endPos );
+		}
+	}
+}
+
+//! Per-note parameter curve types that follow a note when it is split.
+const std::array<Note::ParameterType, 3> kSplitParameterTypes {
+	Note::ParameterType::Detuning, Note::ParameterType::Volume,
+	Note::ParameterType::Panning
+};
+
+} // namespace
+
+
+
+
+void PianoRoll::splitSelectedNotes( int parts )
+{
+	parts = std::clamp( parts, 2, 64 );
+	if( !hasValidMidiClip() ) { return; }
+	auto notes = getSelectedNotes();
+	if( notes.empty() ) { return; }
+
+	addEditCheckPoint();
+
+	for( Note* n : notes )
+	{
+		const tick_t lenTicks = n->length().getTicks();
+		const tick_t partLen = lenTicks / parts;
+		if( partLen <= 0 ) { continue; }
+
+		// The first segment stays in the original note; every following
+		// segment becomes a new note.
+		for( int p = 1; p < parts; ++p )
+		{
+			const tick_t segStart = static_cast<tick_t>( p ) * partLen;
+			const bool last = ( p == parts - 1 );
+			// The last segment also takes the remainder ticks.
+			const tick_t segLen = last ? ( lenTicks - segStart ) : partLen;
+			if( segLen <= 0 ) { continue; }
+
+			Note part( *n );
+			part.setPos( n->pos() + segStart );
+			part.setLength( segLen );
+			part.setSelected( true );
+			Note* added = m_midiClip->addNote( part, false );
+			if( added == nullptr ) { continue; }
+
+			// Slice every per-note curve to this segment. The cloned curves
+			// still use ticks relative to the original note start, so the
+			// window is [segStart, segStart + segLen).
+			for( auto pt : kSplitParameterTypes )
+			{
+				sliceParameterClip( added->parameterCurve( pt ),
+					segStart, segStart + segLen, last );
+			}
+		}
+
+		// Shrink the original note to the first segment and slice its
+		// curves to [0, partLen).
+		n->setLength( partLen );
+		for( auto pt : kSplitParameterTypes )
+		{
+			sliceParameterClip( n->parameterCurve( pt ), 0, partLen, false );
+		}
+	}
+
+	m_midiClip->rearrangeAllNotes();
+	m_midiClip->dataChanged();
+	update();
+	getGUI()->songEditor()->update();
+}
+
+void PianoRoll::rebuildNoteEditMenu()
+{
+	m_noteEditMenu->clear();
+	for( std::size_t i = 0; i < m_nemStr.size(); ++i )
+	{
+		auto act = new QAction( m_nemStr.at( i ), this );
+		connect( act, &QAction::triggered, [this, i](){ changeNoteEditMode( i ); } );
+		m_noteEditMenu->addAction( act );
+	}
+
+	if( !m_vmapLanes.empty() )
+	{
+		m_noteEditMenu->addSeparator();
+		for( std::size_t i = 0; i < m_vmapLanes.size(); ++i )
+		{
+			auto act = new QAction( m_vmapLanes[i].label, this );
+			act->setEnabled( m_vmapLanes[i].editable );
+			connect( act, &QAction::triggered, [this, i](){ setNoteEditModeFromVMAPLane( i ); } );
+			m_noteEditMenu->addAction( act );
+		}
+	}
+}
+
+void PianoRoll::refreshVmapLanes( InstrumentTrack* track )
+{
+	m_vmapLanes.clear();
+	m_currentVmapLaneIndex = -1;
+	if( track != nullptr )
+	{
+		track->resolveVelocityMappingTargets();
+		auto* journal = Engine::projectJournal();
+		const auto& mappings = track->velocityMappings();
+		for( int i = 0; i < static_cast<int>( mappings.size() ); ++i )
+		{
+			const auto& m = mappings[i];
+			if( m.targetId == 0 || !m.enabled ) { continue; }
+
+			using MTT = InstrumentTrack::MappingTriggerType;
+			QString sourceKey;
+			switch( m.triggerType )
+			{
+			case MTT::MidiCC:
+				sourceKey = tr( "MIDI CC %1" ).arg( m.midiController );
+				break;
+			case MTT::NoteVelocity: sourceKey = tr( "Velocity" ); break;
+			case MTT::NotePanning: sourceKey = tr( "Note Panning" ); break;
+			case MTT::NoteKey: sourceKey = tr( "Note Key" ); break;
+			case MTT::NoteLength: sourceKey = tr( "Note Length" ); break;
+			case MTT::NoteDetuning: sourceKey = tr( "Detuning" ); break;
+			case MTT::PitchBend: sourceKey = tr( "Pitch Bend" ); break;
+			case MTT::ChannelPressure: sourceKey = tr( "Channel Pressure" ); break;
+			}
+
+			// Resolve the target model for a readable label.
+			QString targetName;
+			if( journal != nullptr )
+			{
+				for( const auto id : { m.targetId,
+					ProjectJournal::idFromSave( m.targetId ),
+					ProjectJournal::idToSave( m.targetId ) } )
+				{
+					if( auto* object = journal->journallingObject( id ) )
+					{
+						if( auto* model = dynamic_cast<AutomatableModel*>( object ) )
+						{
+							targetName = model->displayName();
+							break;
+						}
+					}
+				}
+			}
+			if( targetName.isEmpty() )
+			{
+				targetName = tr( "control #%1" ).arg( m.targetId );
+			}
+
+			// Every trigger type is editable per note: note attributes live
+			// in note fields, MIDI sources (CC, pitch bend, channel
+			// pressure) in per-note overrides stored on the note.
+			VmapLane lane;
+			lane.mappingIndex = i;
+			lane.label = tr( "VMAP: %1 \u2192 %2" ).arg( sourceKey, targetName );
+			lane.targetId = m.targetId;
+			lane.sourceKey = sourceKey;
+			lane.triggerType = static_cast<int>( m.triggerType );
+			lane.midiController = m.midiController;
+			lane.editable = true;
+			m_vmapLanes.push_back( lane );
+		}
+	}
+
+	// Fall back to the volume lane when the clip changed and the selected
+	// VMAP lane no longer exists.
+	if( m_noteEditMode == NoteEditMode::VMAP && currentVmapLane() == nullptr )
+	{
+		m_noteEditMode = NoteEditMode::Volume;
+	}
+
+	rebuildNoteEditMenu();
+	update();
+}
+
+const PianoRoll::VmapLane* PianoRoll::currentVmapLane() const
+{
+	if( m_noteEditMode != NoteEditMode::VMAP
+		|| m_currentVmapLaneIndex < 0
+		|| m_currentVmapLaneIndex >= static_cast<int>( m_vmapLanes.size() ) )
+	{
+		return nullptr;
+	}
+	return &m_vmapLanes[m_currentVmapLaneIndex];
+}
+
+void PianoRoll::setMirrorNoteCurves( bool mirror )
+{
+	m_mirrorNoteCurves = mirror;
+	update();
+	getGUI()->songEditor()->update();
+}
+
+void PianoRoll::setNoteEditModeFromVMAPLane( int laneIndex )
+{
+	if( laneIndex < 0 || laneIndex >= static_cast<int>( m_vmapLanes.size() ) ) { return; }
+	m_currentVmapLaneIndex = laneIndex;
+	m_noteEditMode = NoteEditMode::VMAP;
+	repaint();
+}
+
+QString PianoRoll::noteEditModeLabel() const
+{
+	if( m_noteEditMode == NoteEditMode::VMAP )
+	{
+		if( const VmapLane* lane = currentVmapLane() )
+		{
+			return lane->label + QStringLiteral( ":" );
+		}
+		return tr( "VMAP:" );
+	}
+	const int idx = static_cast<int>( m_noteEditMode );
+	if( idx >= 0 && idx < static_cast<int>( m_nemStr.size() ) )
+	{
+		return m_nemStr.at( idx ) + QStringLiteral( ":" );
+	}
+	return QString();
+}
+
+float PianoRoll::noteDetuningValue( const Note* note ) const
+{
+	if( note == nullptr || note->detuning() == nullptr ) { return 0.0f; }
+	AutomationClip* clip = note->detuning()->automationClip();
+	return clip != nullptr ? clip->valueAt( TimePos( 0 ) ) : 0.0f;
+}
+
+void PianoRoll::setNoteDetuningValue( Note* note, float detuning )
+{
+	if( note == nullptr ) { return; }
+	note->createDetuning();
+	AutomationClip* clip = note->detuning()->automationClip();
+	if( clip == nullptr ) { return; }
+	// A flat curve: one node at the note start with the dragged value.
+	clip->clear();
+	clip->putValue( TimePos( 0 ), detuning, false );
+}
+
+bool PianoRoll::noteHasTriggerValue( const Note* note, const VmapLane* lane ) const
+{
+	if( note == nullptr || lane == nullptr ) { return false; }
+	using MTT = InstrumentTrack::MappingTriggerType;
+	switch( static_cast<MTT>( lane->triggerType ) )
+	{
+	case MTT::MidiCC:
+	case MTT::PitchBend:
+	case MTT::ChannelPressure:
+	{
+		const int key = InstrumentTrack::noteTriggerStorageKey(
+			static_cast<MTT>( lane->triggerType ), lane->midiController );
+		return note->triggerValue( key ).has_value();
+	}
+	default:
+		return true;
+	}
+}
+
+float PianoRoll::noteTriggerValue( const Note* note, const VmapLane* lane ) const
+{
+	if( note == nullptr || lane == nullptr ) { return 0.5f; }
+	using MTT = InstrumentTrack::MappingTriggerType;
+	switch( static_cast<MTT>( lane->triggerType ) )
+	{
+	case MTT::NoteVelocity:
+		return note->getVolume() / static_cast<float>( MaxVolume );
+	case MTT::NotePanning:
+		return ( note->getPanning() - PanningLeft )
+			/ static_cast<float>( PanningRight - PanningLeft );
+	case MTT::NoteKey:
+		return note->key() / static_cast<float>( NumKeys - 1 );
+	case MTT::NoteLength:
+		return note->length().getTicks()
+			/ static_cast<float>( TimePos::ticksPerBar() );
+	case MTT::NoteDetuning:
+		return ( noteDetuningValue( note ) + MaxDetuning ) / ( 2.0f * MaxDetuning );
+	case MTT::MidiCC:
+	case MTT::PitchBend:
+	case MTT::ChannelPressure:
+	{
+		const int key = InstrumentTrack::noteTriggerStorageKey(
+			static_cast<MTT>( lane->triggerType ), lane->midiController );
+		if( const auto v = note->triggerValue( key ) )
+		{
+			return *v;
+		}
+		return 0.5f;
+	}
+	default:
+		return 0.5f;
+	}
+}
+
+void PianoRoll::setNoteTriggerValue( Note* note, const VmapLane* lane, float value01 )
+{
+	if( note == nullptr || lane == nullptr ) { return; }
+	const float v = std::clamp( value01, 0.0f, 1.0f );
+	using MTT = InstrumentTrack::MappingTriggerType;
+	switch( static_cast<MTT>( lane->triggerType ) )
+	{
+	case MTT::NoteVelocity:
+		note->setVolume( v * MaxVolume );
+		break;
+	case MTT::NotePanning:
+		note->setPanning( PanningLeft
+			+ v * static_cast<float>( PanningRight - PanningLeft ) );
+		break;
+	case MTT::NoteKey:
+		note->setKey( static_cast<int>( std::lround( v * ( NumKeys - 1 ) ) ) );
+		break;
+	case MTT::NoteLength:
+		note->setLength( std::max<tick_t>( 1,
+			static_cast<tick_t>( std::lround( v * TimePos::ticksPerBar() ) ) ) );
+		break;
+	case MTT::NoteDetuning:
+		setNoteDetuningValue( note, v * 2.0f * MaxDetuning - MaxDetuning );
+		break;
+	case MTT::MidiCC:
+	case MTT::PitchBend:
+	case MTT::ChannelPressure:
+	{
+		const int key = InstrumentTrack::noteTriggerStorageKey(
+			static_cast<MTT>( lane->triggerType ), lane->midiController );
+		note->setTriggerValue( key, v );
+		break;
+	}
+	default:
+		break;
+	}
+}
 
 void PianoRoll::hideMidiClip( MidiClip* clip )
 {
@@ -1625,10 +2014,41 @@ void PianoRoll::flipHorizontally(const NoteVector& notes)
 		n->setPos(newPos);
 	}
 
+	if( m_mirrorNoteCurves )
+	{
+		mirrorParameterCurves( notes, true );
+	}
+
 	m_midiClip->rearrangeAllNotes();
 	m_midiClip->dataChanged();
 	update();
 	getGUI()->songEditor()->update();
+}
+
+void PianoRoll::mirrorParameterCurves( const NoteVector& notes, bool horizontal )
+{
+	for( Note* n : notes )
+	{
+		if( n == nullptr ) { continue; }
+		for( auto pt : kSplitParameterTypes )
+		{
+			AutomationClip* clip = n->parameterCurve( pt );
+			if( clip == nullptr || clip->getTimeMap().isEmpty() ) { continue; }
+			if( horizontal )
+			{
+				// Mirror the curve in time inside the span it occupies:
+				// the note length plus any tail drawn past the note end.
+				const int lenTicks = n->length().getTicks();
+				const int lastKey = clip->getTimeMap().lastKey();
+				const int span = std::max( lenTicks, lastKey );
+				if( span > 0 ) { clip->flipX( 0, span ); }
+			}
+			else
+			{
+				clip->flipY();
+			}
+		}
+	}
 }
 
 void PianoRoll::invertVertically()
@@ -1657,6 +2077,11 @@ void PianoRoll::invertVertically(const NoteVector& notes)
 	{
 		int newKey = std::clamp(centerSum - n->key(), 0, 127);
 		n->setKey(newKey);
+	}
+
+	if( m_mirrorNoteCurves )
+	{
+		mirrorParameterCurves( notes, false );
 	}
 
 	m_midiClip->rearrangeAllNotes();
@@ -1886,6 +2311,24 @@ void PianoRoll::keyPressEvent(QKeyEvent* ke)
 			if (hasValidMidiClip() && m_action == Action::None && (ke->modifiers() == Qt::NoModifier || ke->modifiers() == Qt::ShiftModifier || ke->modifiers() == Qt::AltModifier))
 			{
 				invertVertically();
+				ke->accept();
+				return;
+			}
+			break;
+
+		case Qt::Key_C:
+			if (hasValidMidiClip() && m_action == Action::None && ke->modifiers() == Qt::NoModifier)
+			{
+				splitSelectedNotes(2);
+				ke->accept();
+				return;
+			}
+			break;
+
+		case Qt::Key_V:
+			if (hasValidMidiClip() && m_action == Action::None && ke->modifiers() == Qt::NoModifier)
+			{
+				splitSelectedNotes(m_splitCount);
 				ke->accept();
 				return;
 			}
@@ -2454,11 +2897,41 @@ void PianoRoll::mousePressEvent(QMouseEvent * me )
 		{
 			if( me->buttons() == Qt::LeftButton )
 			{
-				// clicked in the box below the keys to the left of note edit area
-				m_noteEditMode = (NoteEditMode)(((int)m_noteEditMode)+1);
-				if( m_noteEditMode == NoteEditMode::Count )
+				// clicked in the box below the keys to the left of note edit
+				// area: cycle through every editable lane, i.e. the scalar
+				// modes (volume/panning/detuning) plus all editable VMAP lanes
+				std::vector<std::pair<NoteEditMode, int>> lanes;
+				lanes.emplace_back( NoteEditMode::Volume, -1 );
+				lanes.emplace_back( NoteEditMode::Panning, -1 );
+				lanes.emplace_back( NoteEditMode::Detuning, -1 );
+				for( int i = 0; i < static_cast<int>( m_vmapLanes.size() ); ++i )
 				{
-					m_noteEditMode = (NoteEditMode) 0;
+					if( m_vmapLanes[i].editable )
+					{
+						lanes.emplace_back( NoteEditMode::VMAP, i );
+					}
+				}
+
+				int current = 0;
+				for( int i = 0; i < static_cast<int>( lanes.size() ); ++i )
+				{
+					if( lanes[i].first == m_noteEditMode
+						&& ( lanes[i].first != NoteEditMode::VMAP
+							|| lanes[i].second == m_currentVmapLaneIndex ) )
+					{
+						current = i;
+						break;
+					}
+				}
+
+				const auto& next = lanes[( current + 1 ) % lanes.size()];
+				if( next.first == NoteEditMode::VMAP )
+				{
+					setNoteEditModeFromVMAPLane( next.second );
+				}
+				else
+				{
+					changeNoteEditMode( static_cast<int>( next.first ) );
 				}
 				repaint();
 			}
@@ -3087,18 +3560,24 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 			// if middle-click, set to defaults
 			volume_t vol = DefaultVolume;
 			panning_t pan = DefaultPanning;
+			// normalized 0..1 drag position inside the note-edit lane; 0.5
+			// is the "default" used for middle-clicks
+			float dragNorm = 0.5f;
 
 			if( me->buttons() & Qt::LeftButton )
 			{
+				const float laneH = static_cast<float>(
+					noteEditBottom() - noteEditTop() );
+				dragNorm = std::clamp(
+					static_cast<float>( std::max( 0, noteEditBottom() - pos.y() ) )
+						/ laneH, 0.0f, 1.0f );
+
 				vol = std::clamp(static_cast<volume_t>(MinVolume
-					+ static_cast<float>(std::max(0, noteEditBottom() - pos.y()))
-					/ static_cast<float>(noteEditBottom() - noteEditTop())
-					* (MaxVolume - MinVolume)), MinVolume, MaxVolume);
+					+ dragNorm * (MaxVolume - MinVolume)), MinVolume, MaxVolume);
+				// keep the fractional precision from the drag position
 
 				pan = std::clamp(static_cast<panning_t>(PanningLeft
-					+ static_cast<float>(std::max(0, noteEditBottom() - pos.y()))
-					/ static_cast<float>(noteEditBottom() - noteEditTop())
-					* (PanningRight - PanningLeft)), PanningLeft, PanningRight);
+					+ dragNorm * (PanningRight - PanningLeft)), PanningLeft, PanningRight);
 			}
 
 			if( m_noteEditMode == NoteEditMode::Volume )
@@ -3110,6 +3589,21 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 			{
 				m_lastNotePanning = pan;
 				showPanTextFloat(pan, position(me));
+			}
+			else if( m_noteEditMode == NoteEditMode::Detuning )
+			{
+				showTextFloat( QString::number(
+					dragNorm * 2.0f * MaxDetuning - MaxDetuning, 'f', 1 ),
+					position(me) );
+			}
+			else if( m_noteEditMode == NoteEditMode::VMAP )
+			{
+				if( const VmapLane* lane = currentVmapLane() )
+				{
+					showTextFloat( lane->sourceKey
+						+ QStringLiteral( ": %1%" ).arg( dragNorm * 100.0f, 0, 'f', 0 ),
+						position(me) );
+				}
 			}
 
 			// When alt is pressed we only edit the note under the cursor
@@ -3147,6 +3641,18 @@ void PianoRoll::mouseMoveEvent( QMouseEvent * me )
 						MidiEvent evt( MidiMetaEvent, -1, n->key(), panningToMidi( pan ) );
 						evt.setMetaEvent( MidiNotePanning );
 						m_midiClip->instrumentTrack()->processInEvent( evt );
+					}
+					else if( m_noteEditMode == NoteEditMode::Detuning )
+					{
+						setNoteDetuningValue( n,
+							dragNorm * 2.0f * MaxDetuning - MaxDetuning );
+					}
+					else if( m_noteEditMode == NoteEditMode::VMAP )
+					{
+						if( const VmapLane* lane = currentVmapLane() )
+						{
+							setNoteTriggerValue( n, lane, dragNorm );
+						}
 					}
 				}
 				else if( n->isPlaying() && !isSelection() )
@@ -3785,9 +4291,17 @@ int PianoRoll::resizeGripWidth(const Note& note) const
 }
 
 
+void PianoRoll::setFastNoteDisplay( bool fast )
+{
+	m_fastNoteDisplay = fast;
+	ConfigManager::inst()->setValue( "ui", "pianorollfastdisplay",
+		fast ? QStringLiteral( "1" ) : QStringLiteral( "0" ) );
+	update();
+}
+
 void PianoRoll::paintEvent(QPaintEvent * pe )
 {
-	bool drawNoteNames = ConfigManager::inst()->value( "ui", "printnotelabels").toInt();
+	bool drawNoteNames = m_printNoteLabels && !m_fastNoteDisplay;
 
 	QStyleOption opt;
 	opt.initFrom( this );
@@ -4149,7 +4663,7 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 	p.drawText( QRect( 0, keyAreaBottom(),
 					  m_whiteKeyWidth, noteEditBottom() - keyAreaBottom()),
 			   Qt::AlignCenter | Qt::TextWordWrap,
-			   m_nemStr.at(static_cast<int>(m_noteEditMode)) + ":" );
+			   noteEditModeLabel() );
 
 	// set clipping area, because we are not allowed to paint over
 	// keyboard...
@@ -4255,25 +4769,36 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 			int pos_ticks = note->pos();
 			int note_width = len_ticks * m_ppb / TimePos::ticksPerBar();
 
-			int parameterLength = note_width;
-			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume,
-				Note::ParameterType::Panning } )
-			{
-				AutomationClip* aClip = note->parameterCurve( paramType );
-				if ( aClip != nullptr && !aClip->getTimeMap().isEmpty() )
-				{
-					parameterLength = std::max( parameterLength,
-						aClip->getTimeMap().lastKey() * m_ppb / TimePos::ticksPerBar() );
-				}
-			}
-
 			const int x = ( pos_ticks - m_currentPosition ) *
 					m_ppb / TimePos::ticksPerBar();
-			// Skip this note if not in visible area at all
-			// But still draw the note if a parameter curve extends past the end of it.
-			if (!(x + parameterLength >= 0 && x <= width() - m_whiteKeyWidth))
+
+			// Cheap reject first: a note (and its curves, which start at the
+			// note position) that begins right of the viewport is fully
+			// offscreen, so skip it before touching its parameter clips.
+			if( x > width() - m_whiteKeyWidth )
 			{
 				continue;
+			}
+
+			// The parameter-curve tail can reach past the note end, so only
+			// scan the clips when the note body itself is offscreen left.
+			if( x + note_width < 0 )
+			{
+				int parameterLength = note_width;
+				for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume,
+					Note::ParameterType::Panning } )
+				{
+					AutomationClip* aClip = note->parameterCurve( paramType );
+					if ( aClip != nullptr && !aClip->getTimeMap().isEmpty() )
+					{
+						parameterLength = std::max( parameterLength,
+							aClip->getTimeMap().lastKey() * m_ppb / TimePos::ticksPerBar() );
+					}
+				}
+				if( x + parameterLength < 0 )
+				{
+					continue;
+				}
 			}
 
 			// is the note in visible area?
@@ -4329,17 +4854,67 @@ void PianoRoll::paintEvent(QPaintEvent * pe )
 						( (float)( noteEditBottom() - noteEditTop() ) ) / 2.0f,
 						    noteEditLeft() + x , editHandleTop ) );
 			}
+			else if( m_noteEditMode == NoteEditMode::Detuning
+				|| m_noteEditMode == NoteEditMode::VMAP )
+			{
+				// normalized 0..1 value shown as a fill bar like velocity
+				float norm = 0.5f;
+				bool hasValue = true;
+				if( m_noteEditMode == NoteEditMode::Detuning )
+				{
+					norm = ( noteDetuningValue( note ) + MaxDetuning )
+						/ ( 2.0f * MaxDetuning );
+				}
+				else if( const VmapLane* lane = currentVmapLane() )
+				{
+					norm = noteTriggerValue( note, lane );
+					hasValue = noteHasTriggerValue( note, lane );
+				}
+				norm = std::clamp( norm, 0.0f, 1.0f );
+
+				if( !hasValue )
+				{
+					// MIDI-sourced lane without a per-note override: a dim
+					// tick at the bottom marks "follows the live source".
+					QColor unsetColor = m_noteColor;
+					unsetColor.setAlpha( 110 );
+					p.setPen( QPen( unsetColor, NOTE_EDIT_LINE_WIDTH ) );
+					editHandleTop = noteEditBottom();
+					p.drawLine( QLineF( noteEditLeft() + x + 0.5,
+								noteEditBottom() - 4.0 + 0.5,
+								noteEditLeft() + x + 0.5, noteEditBottom() + 0.5 ) );
+				}
+				else
+				{
+					QColor color = m_barColor.lighter(
+						30 + static_cast<int>( norm * 90.0f ) );
+					if( note->selected() )
+					{
+						color = m_selectedNoteColor;
+					}
+					p.setPen( QPen( color, NOTE_EDIT_LINE_WIDTH ) );
+
+					editHandleTop = noteEditBottom() - norm *
+						( noteEditBottom() - noteEditTop() );
+
+					p.drawLine( QLineF( noteEditLeft() + x + 0.5, editHandleTop + 0.5,
+								noteEditLeft() + x + 0.5, noteEditBottom() + 0.5 ) );
+				}
+			}
 			editHandles << QPoint ( x + noteEditLeft(),
 						editHandleTop );
 
 			bool drewParameterInfo = false;
-			for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume,
-				Note::ParameterType::Panning } )
+			if( !m_fastNoteDisplay )
 			{
-				if( note->hasParameterInfo( paramType ) )
+				for ( auto paramType : { Note::ParameterType::Detuning, Note::ParameterType::Volume,
+					Note::ParameterType::Panning } )
 				{
-					drawParameterInfo(p, note, x + m_whiteKeyWidth, noteYPos(note->key()), paramType);
-					drewParameterInfo = true;
+					if( note->hasParameterInfo( paramType ) )
+					{
+						drawParameterInfo(p, note, x + m_whiteKeyWidth, noteYPos(note->key()), paramType);
+						drewParameterInfo = true;
+					}
 				}
 			}
 			if( drewParameterInfo )
@@ -4627,7 +5202,8 @@ void PianoRoll::wheelEvent(QWheelEvent * we )
 			{
 				for ( Note * n : nv )
 				{
-					volume_t vol = qBound<int>( MinVolume, n->getVolume() + step, MaxVolume );
+					volume_t vol = std::clamp( n->getVolume() + step,
+						static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) );
 					n->setVolume( vol );
 				}
 				bool allVolumesEqual = std::all_of( nv.begin(), nv.end(),
@@ -4661,6 +5237,30 @@ void PianoRoll::wheelEvent(QWheelEvent * we )
 					// show the pan hover-text only if all notes have the same
 					// panning
 					showPanTextFloat(nv[0]->getPanning(), pos, 1000);
+				}
+				// Emit MIDI clip has changed
+				m_midiClip->dataChanged();
+			}
+			else if( m_noteEditMode == NoteEditMode::Detuning )
+			{
+				for ( Note * n : nv )
+				{
+					setNoteDetuningValue( n,
+						std::clamp( noteDetuningValue( n ) + step,
+							-MaxDetuning, MaxDetuning ) );
+				}
+				m_midiClip->dataChanged();
+			}
+			else if( m_noteEditMode == NoteEditMode::VMAP )
+			{
+				if( const VmapLane* lane = currentVmapLane() )
+				{
+					for ( Note * n : nv )
+					{
+						setNoteTriggerValue( n, lane,
+							noteTriggerValue( n, lane ) + step * 0.02f );
+					}
+					m_midiClip->dataChanged();
 				}
 			}
 			update();
@@ -5617,12 +6217,12 @@ void PianoRoll::enterValue( NoteVector* nv )
 	if( m_noteEditMode == NoteEditMode::Volume )
 	{
 		bool ok;
-		int new_val;
-		new_val = QInputDialog::getInt(	this, "Piano roll: note velocity",
+		double new_val;
+		new_val = QInputDialog::getDouble(	this, "Piano roll: note velocity",
 					tr( "Please enter a new value between %1 and %2:" ).
 						arg( MinVolume ).arg( MaxVolume ),
 					(*nv)[0]->getVolume(),
-					MinVolume, MaxVolume, 1, &ok );
+					MinVolume, MaxVolume, 2, &ok );
 
 		if( ok )
 		{
@@ -5652,6 +6252,45 @@ void PianoRoll::enterValue( NoteVector* nv )
 			m_lastNotePanning = new_val;
 		}
 
+	}
+	else if( m_noteEditMode == NoteEditMode::Detuning )
+	{
+		bool ok;
+		double new_val;
+		new_val = QInputDialog::getDouble(	this, "Piano roll: note detuning",
+					tr( "Please enter a new value between %1 and %2:" ).
+						arg( -MaxDetuning ).arg( MaxDetuning ),
+					noteDetuningValue( ( *nv )[0] ),
+					-MaxDetuning, MaxDetuning, 2, &ok );
+
+		if( ok )
+		{
+			for ( Note * n : *nv )
+			{
+				setNoteDetuningValue( n, new_val );
+			}
+		}
+	}
+	else if( m_noteEditMode == NoteEditMode::VMAP )
+	{
+		if( const VmapLane* lane = currentVmapLane() )
+		{
+			bool ok;
+			double new_val;
+			new_val = QInputDialog::getDouble(	this, "Piano roll: VMAP source value",
+						tr( "%1 - please enter a value between 0 and 100:" ).arg( lane->sourceKey ),
+						noteTriggerValue( ( *nv )[0], lane ) * 100.0,
+						0.0, 100.0, 1, &ok );
+
+			if( ok )
+			{
+				for ( Note * n : *nv )
+				{
+					setNoteTriggerValue( n, lane,
+						static_cast<float>( new_val / 100.0 ) );
+				}
+			}
+		}
 	}
 }
 
@@ -6424,6 +7063,36 @@ PianoRollWindow::PianoRollWindow() :
 	noteToolsButton->addAction(flipHorizAction);
 	noteToolsButton->addAction(flipVertAction);
 
+	// X/Y mirror also flips the notes' pitch/volume curves (toggle).
+	auto mirrorCurvesAction = new QAction(tr("Mirror also flips pitch/volume curves"), noteToolsButton);
+	mirrorCurvesAction->setCheckable(true);
+	mirrorCurvesAction->setChecked(m_editor->mirrorNoteCurves());
+	connect(mirrorCurvesAction, &QAction::toggled, m_editor, &PianoRoll::setMirrorNoteCurves);
+	noteToolsButton->addAction(mirrorCurvesAction);
+
+	// Performance toggle: skips note names and parameter curves while
+	// painting, for smoother interaction on large projects.
+	auto fastDisplayAction = new QAction(tr("Fast note display (smoother)"), noteToolsButton);
+	fastDisplayAction->setCheckable(true);
+	fastDisplayAction->setChecked(m_editor->fastNoteDisplay());
+	connect(fastDisplayAction, &QAction::toggled, m_editor, &PianoRoll::setFastNoteDisplay);
+	noteToolsButton->addAction(fastDisplayAction);
+
+	// Split selected notes into N equal parts: C = 2 parts, V = 3 parts
+	// (or the custom count chosen in the spinner next to it).
+	auto splitCombo = new QComboBox(notesActionsToolBar);
+	splitCombo->setToolTip(tr("Split count used by the V key (C always splits in 2)."));
+	for (int i = 2; i <= 12; ++i)
+	{
+		splitCombo->addItem(QString::number(i), i);
+	}
+	splitCombo->setCurrentIndex(1); // default: 3 parts for V
+	connect(splitCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+		this, [this, splitCombo](int) {
+			m_editor->m_splitCount = splitCombo->currentData().toInt();
+		});
+	notesActionsToolBar->addWidget(splitCombo);
+
 	// Note colouring: a mode selector plus per-note colour actions.
 	auto colorModeCombo = new QComboBox(notesActionsToolBar);
 	colorModeCombo->addItem(tr("Note color: Default"));
@@ -6444,6 +7113,7 @@ PianoRollWindow::PianoRollWindow() :
 		{
 			VelocityMappingDialog dialog(clip->instrumentTrack(), this);
 			dialog.exec();
+			m_editor->refreshVmapLanes( clip->instrumentTrack() );
 		}
 	});
 	notesActionsToolBar->addWidget(vmapButton);
@@ -6774,6 +7444,15 @@ void PianoRollWindow::flipHorizontally()
 void PianoRollWindow::invertVertically()
 {
 	if (m_editor) { m_editor->invertVertically(); }
+}
+
+
+
+
+void PianoRollWindow::refreshVmapLanes()
+{
+	if( m_editor == nullptr || m_editor->currentMidiClip() == nullptr ) { return; }
+	m_editor->refreshVmapLanes( m_editor->currentMidiClip()->instrumentTrack() );
 }
 
 

@@ -86,7 +86,10 @@ public:
 	FileInfo(QString filePath)
 		: m_file(filePath)
 	{
-		m_file.open(QFile::ReadOnly);
+		if( !m_file.open(QFile::ReadOnly) )
+		{
+			throw std::runtime_error("Cannot open file");
+		}
 		m_map = m_file.map(0, m_file.size());
 		if (m_map == nullptr) {
 			throw std::runtime_error("Cannot map file");

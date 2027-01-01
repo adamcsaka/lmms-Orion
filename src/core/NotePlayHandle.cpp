@@ -35,6 +35,8 @@
 #include "PanningHelper.h"
 #include "lmms_math.h"
 
+#include <set>
+
 namespace lmms
 {
 
@@ -97,10 +99,24 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 	}
 	else
 	{
-		m_baseDetuning = parent->m_baseDetuning;
+		if( m_origin == Origin::Arpeggio )
+		{
+			// Arpeggio slices are built from a source note (in Sort mode a
+			// different note than the parent) and must follow that source
+			// note's pitch bend, so each slice owns its detuning value
+			// instead of aliasing the parent's. Note-stacking children keep
+			// sharing the parent's value, as before.
+			m_baseDetuning = new BaseDetuning( detuning().get() );
+		}
+		else
+		{
+			m_baseDetuning = parent->m_baseDetuning;
+		}
 
+		parent->lock();
 		parent->m_subNotes.push_back( this );
 		parent->m_hadChildren = true;
+		parent->unlock();
 
 		m_patternTrack = parent->m_patternTrack;
 
@@ -122,12 +138,44 @@ NotePlayHandle::NotePlayHandle( InstrumentTrack* instrumentTrack,
 				1.f + fastRand( -randomPercent, randomPercent ) * 0.01f );
 		}
 
-		// Drive the user-configured velocity mappings of this track once per
-		// played note (not again for arpeggio/chord children).
-		if( !hasParent() && m_instrumentTrack->midiPort() )
+		// Drive the user-configured note-triggered mappings of this track
+		// once per played note (not again for arpeggio/chord children), no
+		// MIDI port needed. Velocity follows the sensitivity/random-shaped
+		// note volume, so the mapping tracks what is actually heard.
+		if( !hasParent() )
 		{
+			using MTT = InstrumentTrack::MappingTriggerType;
 			m_instrumentTrack->applyVelocityMappings(
-				midiVelocity( m_instrumentTrack->midiPort()->baseVelocity() ) );
+				velocityScaledVolume() / static_cast<float>( MaxVolume ),
+				MTT::NoteVelocity );
+			m_instrumentTrack->applyVelocityMappings(
+				( static_cast<float>( getPanning() ) - PanningLeft )
+					/ static_cast<float>( PanningRight - PanningLeft ),
+				MTT::NotePanning );
+			m_instrumentTrack->applyVelocityMappings(
+				static_cast<float>( key() ) / static_cast<float>( NumKeys - 1 ),
+				MTT::NoteKey );
+			m_instrumentTrack->applyVelocityMappings(
+				static_cast<float>( length() ) / static_cast<float>( TimePos::ticksPerBar() ),
+				MTT::NoteLength );
+			m_instrumentTrack->applyVelocityMappings(
+				( currentDetuning() + MaxDetuning ) / ( 2.0f * MaxDetuning ),
+				MTT::NoteDetuning );
+
+			// Per-note overrides for MIDI-sourced mappings (CC, pitch bend,
+			// channel pressure) drawn in the piano roll. A note without a
+			// stored value keeps following the live MIDI source.
+			std::set<std::pair<int, int>> appliedMidiTriggers;
+			for( const auto& [key, value] : triggerValues() )
+			{
+				const auto tt = InstrumentTrack::triggerTypeFromStorageKey( key );
+				const int cc = InstrumentTrack::triggerControllerFromStorageKey( key );
+				if( !appliedMidiTriggers.emplace( static_cast<int>( tt ), cc ).second )
+				{
+					continue;
+				}
+				m_instrumentTrack->applyVelocityMappings( value, tt, 0, cc );
+			}
 		}
 	}
 	
@@ -168,7 +216,15 @@ NotePlayHandle::~NotePlayHandle()
 	}
 	else if( m_parent )
 	{
+		if( m_origin == Origin::Arpeggio )
+		{
+			delete m_baseDetuning;
+			m_baseDetuning = nullptr;
+		}
+
+		m_parent->lock();
 		m_parent->m_subNotes.removeOne( this );
+		m_parent->unlock();
 	}
 
 	if( m_pluginData != nullptr && m_instrumentTrack )
@@ -702,7 +758,11 @@ void NotePlayHandle::updateFrequency()
 		m_unpitchedFrequency = DefaultBaseFreq * std::exp2(pitch);
 	}
 
-	for (auto it : m_subNotes)
+	NotePlayHandleList subs;
+	lock();
+	subs = m_subNotes;
+	unlock();
+	for (auto it : subs)
 	{
 		it->updateFrequency();
 	}
@@ -713,6 +773,22 @@ void NotePlayHandle::updateFrequency()
 
 void NotePlayHandle::processTimePos(const TimePos& time, float pitchValue, bool isRecording)
 {
+	// Arpeggio slices follow the pitch bend of the source note they were
+	// built from (their own helper, pos and clip offset), evaluated at the
+	// same song time. Note-stacking children are not recursed into: they
+	// share this note's detuning object (see updateFrequency()).
+	NotePlayHandleList subs;
+	lock();
+	subs = m_subNotes;
+	unlock();
+	for (auto* sub : subs)
+	{
+		if( sub->origin() == Origin::Arpeggio )
+		{
+			sub->processTimePos( time, pitchValue, false );
+		}
+	}
+
 	if (!detuning() || time < songGlobalParentOffset() + pos()) { return; }
 
 	if (isRecording && m_origin == Origin::MidiInput)
@@ -735,18 +811,30 @@ void NotePlayHandle::processTimePos(const TimePos& time, float pitchValue, bool 
 
 void NotePlayHandle::processVolumePos( const TimePos& time )
 {
+	// Arpeggio slices follow their source note's volume curve live (see
+	// processTimePos()); stacking children keep their spawn-time volume.
+	NotePlayHandleList subs;
+	lock();
+	subs = m_subNotes;
+	unlock();
+	for (auto* sub : subs)
+	{
+		if( sub->origin() == Origin::Arpeggio )
+		{
+			sub->processVolumePos( time );
+		}
+	}
+
 	if ( !volumeAutomation() || time < songGlobalParentOffset() + pos() ) { return; }
 
 	// Remember where this buffer starts, so the gain can be ramped across it.
 	m_previousVolume = getVolume();
 
 	const float curve = volumeAutomation()->automationClip()->valueAt( time - songGlobalParentOffset() - pos() );
-	const auto newVolume = static_cast<volume_t>( qBound(
-		static_cast<int>( MinVolume ),
-		static_cast<int>( std::lround( curve ) ),
-		static_cast<int>( MaxVolume ) ) );
+	const volume_t newVolume = std::clamp( curve,
+		static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) );
 
-	if ( newVolume != getVolume() )
+	if ( !approximatelyEqual( newVolume, getVolume() ) )
 	{
 		// Update the audio-path volume only (the virtual override would send a
 		// MIDI event on every change).
@@ -769,6 +857,20 @@ void NotePlayHandle::processVolumePos( const TimePos& time )
 
 void NotePlayHandle::processPanningPos( const TimePos& time )
 {
+	// Arpeggio slices follow their source note's panning curve live (see
+	// processTimePos()); stacking children keep their spawn-time panning.
+	NotePlayHandleList subs;
+	lock();
+	subs = m_subNotes;
+	unlock();
+	for (auto* sub : subs)
+	{
+		if( sub->origin() == Origin::Arpeggio )
+		{
+			sub->processPanningPos( time );
+		}
+	}
+
 	if ( !panningAutomation() || time < songGlobalParentOffset() + pos() ) { return; }
 
 	const float curve = panningAutomation()->automationClip()->valueAt( time - songGlobalParentOffset() - pos() );

@@ -22,8 +22,14 @@
  *
  */
 
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
+#include <QVBoxLayout>
 
 #include "AutomatableModelView.h"
 #include "AutomationClip.h"
@@ -31,10 +37,18 @@
 #include "ControllerConnectionDialog.h"
 #include "ControllerConnection.h"
 #include "embed.h"
+#include "Engine.h"
 #include "GuiApplication.h"
+#include "InstrumentTrack.h"
 #include "KeyboardShortcuts.h"
 #include "MainWindow.h"
+#include "PatternStore.h"
+#include "PianoRoll.h"
+#include "Song.h"
 #include "StringPairDrag.h"
+#include "Track.h"
+#include "TrackContainer.h"
+#include "VelocityMappingDialog.h"
 #include "Clipboard.h"
 
 #include "AutomationEditor.h"
@@ -124,6 +138,11 @@ void AutomatableModelView::addDefaultActions( QMenu* menu )
 							AutomatableModel::tr("Connect to controller..."),
 							amvSlots, SLOT(execConnectionDialog()));
 	}
+
+	menu->addSeparator();
+	menu->addAction( embed::getIconPixmap( "controller" ),
+						AutomatableModel::tr( "Connect to VMAP…" ),
+						amvSlots, SLOT(execVmapDialog()));
 }
 
 
@@ -239,6 +258,76 @@ void AutomatableModelViewSlots::execConnectionDialog()
 		{
 			removeConnection();
 		}
+	}
+}
+
+
+
+
+void AutomatableModelViewSlots::execVmapDialog()
+{
+	AutomatableModel* model = m_amv->modelUntyped();
+	if( model == nullptr )
+	{
+		return;
+	}
+
+	// Collect every instrument track in the song and the pattern store so
+	// the user can pick which track's VMAP should drive this control.
+	QList<InstrumentTrack*> tracks;
+	auto collect = [&tracks]( TrackContainer* container )
+	{
+		if( container == nullptr ) { return; }
+		for( Track* t : container->tracks() )
+		{
+			if( auto* it = dynamic_cast<InstrumentTrack*>( t ) )
+			{
+				tracks.append( it );
+			}
+		}
+	};
+	collect( Engine::getSong() );
+	collect( Engine::patternStore() );
+
+	if( tracks.isEmpty() )
+	{
+		QMessageBox::information( getGUI()->mainWindow(),
+			AutomatableModel::tr( "Connect to VMAP" ),
+			AutomatableModel::tr( "The project has no instrument tracks to bind a mapping to." ) );
+		return;
+	}
+
+	QDialog pickDialog( getGUI()->mainWindow() );
+	pickDialog.setWindowTitle( AutomatableModel::tr( "Connect to VMAP" ) );
+	auto* pickLayout = new QVBoxLayout( &pickDialog );
+	pickLayout->addWidget( new QLabel( AutomatableModel::tr(
+		"Bind \"%1\" to a trigger source of which instrument track?" )
+		.arg( model->displayName() ), &pickDialog ) );
+	auto* trackCombo = new QComboBox( &pickDialog );
+	for( auto* t : tracks )
+	{
+		trackCombo->addItem( t->name() );
+	}
+	pickLayout->addWidget( trackCombo );
+	auto* pickButtons = new QDialogButtonBox(
+		QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &pickDialog );
+	connect( pickButtons, &QDialogButtonBox::accepted, &pickDialog, &QDialog::accept );
+	connect( pickButtons, &QDialogButtonBox::rejected, &pickDialog, &QDialog::reject );
+	pickLayout->addWidget( pickButtons );
+
+	if( pickDialog.exec() != QDialog::Accepted )
+	{
+		return;
+	}
+
+	auto* track = tracks.at( trackCombo->currentIndex() );
+	VelocityMappingDialog vmapDialog( track, getGUI()->mainWindow(), model );
+	vmapDialog.exec();
+
+	// Refresh the VMAP lanes in the piano roll's note-edit selector.
+	if( auto* pr = getGUI()->pianoRoll() )
+	{
+		pr->refreshVmapLanes();
 	}
 }
 

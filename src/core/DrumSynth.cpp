@@ -198,8 +198,11 @@ std::size_t DrumSynth::GetPrivateProfileString(const char* sec,
 	// Use QFile to handle unicode file name on Windows
 	// Previously we used ifstream directly
 	QFile f(file);
-	f.open(QIODevice::ReadOnly);
-	QByteArray dat = f.readAll().constData();
+	QByteArray dat;
+	if( f.open(QIODevice::ReadOnly) )
+	{
+		dat = f.readAll().constData();
+	}
 	is.str(string(dat.constData(), dat.size()));
 
 	// If buffer[0] isn't overwritten after reading file, default value

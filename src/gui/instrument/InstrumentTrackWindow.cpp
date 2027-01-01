@@ -67,6 +67,7 @@
 #include "LeftRightNav.h"
 #include "MainWindow.h"
 #include "MixerChannelLcdSpinBox.h"
+#include "PianoRoll.h"
 #include "PianoView.h"
 #include "PluginFactory.h"
 #include "PluginView.h"
@@ -314,6 +315,11 @@ InstrumentTrackWindow::InstrumentTrackWindow(InstrumentTrackView* _itv)
 		{
 			VelocityMappingDialog dialog( m_track, this );
 			dialog.exec();
+			// Refresh the VMAP lanes in the piano roll's note-edit selector.
+			if( auto* pr = gui::getGUI()->pianoRoll() )
+			{
+				pr->refreshVmapLanes();
+			}
 		}
 	});
 	extraLayout->addWidget(velocityMapButton, 0, Qt::AlignBottom);

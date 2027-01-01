@@ -97,6 +97,9 @@ public:
 public slots:
 	void execConnectionDialog();
 	void removeConnection();
+	//! Opens the VMAP editor with this view's model pre-selected as the
+	//! mapping target, after picking the instrument track to bind it to.
+	void execVmapDialog();
 
 private slots:
 	/// Copy the model's value to the clipboard.

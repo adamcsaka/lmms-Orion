@@ -1419,6 +1419,27 @@ void Song::loadProject( const QString & fileName )
 	// resolve all IDs so that autoModels are automated
 	AutomationClip::resolveAllIDs();
 
+	// Resolve VMAP mapping targets now that every journalling object
+	// (and its saved id) exists, and flag the targets so their ids are
+	// written back on the next save.
+	for( Track* t : tracks() )
+	{
+		if( auto* it = dynamic_cast<InstrumentTrack*>( t ) )
+		{
+			it->resolveVelocityMappingTargets();
+		}
+	}
+	if( Engine::patternStore() )
+	{
+		for( Track* t : Engine::patternStore()->tracks() )
+		{
+			if( auto* it = dynamic_cast<InstrumentTrack*>( t ) )
+			{
+				it->resolveVelocityMappingTargets();
+			}
+		}
+	}
+
 
 	Engine::audioEngine()->doneChangeInModel();
 

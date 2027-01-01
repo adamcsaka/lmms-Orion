@@ -26,7 +26,7 @@
 #define LMMS_PLAY_HANDLE_H
 
 #include <QList>
-#include <QMutex>
+#include <QRecursiveMutex>
 
 #include "lmms_export.h"
 
@@ -161,7 +161,7 @@ private:
 	Type m_type;
 	f_cnt_t m_offset;
 	QThread* m_affinity;
-	QMutex m_processingLock;
+	QRecursiveMutex m_processingLock;
 	SampleFrame* m_playHandleBuffer;
 	bool m_bufferReleased;
 	bool m_usesBuffer;

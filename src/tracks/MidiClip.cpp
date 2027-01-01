@@ -180,16 +180,10 @@ void MidiClip::updateLength()
 			return;
 		}
 
-		tick_t max_length = TimePos::ticksPerBar();
-		if (max_note_tick > 0)
-		{
-			max_length = std::max<tick_t>(max_length, max_note_tick);
-		}
-
-		// The clip container may stay bar-aligned for the arrangement, but the
-		// step count is not rounded to it: it comes from the exact note end.
-		changeLength( TimePos( max_length ).nextFullBar() *
-							TimePos::ticksPerBar() );
+		// Song clips get the same exact fit as pattern clips: the length
+		// follows the last note end (or the configured step count) with
+		// fractional precision instead of being rounded up to bars.
+		changeLength( beatClipLength() );
 		setStartTimeOffset(TimePos(0));
 		updatePatternTrack();
 	}

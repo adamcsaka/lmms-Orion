@@ -79,16 +79,19 @@ void Timeline::setLoopAutoFitRange(const TimePos& begin, const TimePos& end)
 void Timeline::setLoopBegin(TimePos begin)
 {
 	std::tie(m_loopBegin, m_loopEnd) = std::minmax(begin, TimePos{m_loopEnd});
+	emit loopPointsChanged();
 }
 
 void Timeline::setLoopEnd(TimePos end)
 {
 	std::tie(m_loopBegin, m_loopEnd) = std::minmax(TimePos{m_loopBegin}, end);
+	emit loopPointsChanged();
 }
 
 void Timeline::setLoopPoints(TimePos begin, TimePos end)
 {
 	std::tie(m_loopBegin, m_loopEnd) = std::minmax(begin, end);
+	emit loopPointsChanged();
 }
 
 void Timeline::setLoopEnabled(bool enabled)

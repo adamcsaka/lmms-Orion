@@ -71,7 +71,11 @@ void AudioEngineProfiler::setOutputFile( const QString& outputFile )
 {
 	m_outputFile.close();
 	m_outputFile.setFileName( outputFile );
-	m_outputFile.open( QFile::WriteOnly | QFile::Truncate );
+	// On failure the file stays closed and writePeriod() skips the output.
+	if( !m_outputFile.open( QFile::WriteOnly | QFile::Truncate ) )
+	{
+		return;
+	}
 }
 
 } // namespace lmms

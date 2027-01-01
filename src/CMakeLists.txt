@@ -154,8 +154,9 @@ if(LMMS_HAVE_LIBRT)
 endif()
 
 if(WIN32)
-	# For MiniDumpWriteDump in the crash handler
-	list(APPEND EXTRA_LIBRARIES Dbghelp)
+	# For MiniDumpWriteDump in the crash handler. Lowercase so the mingw
+	# cross-linker finds libdbghelp.a on the case-sensitive Linux host.
+	list(APPEND EXTRA_LIBRARIES dbghelp)
 endif()
 
 if(LMMS_HAVE_PORTAUDIO)

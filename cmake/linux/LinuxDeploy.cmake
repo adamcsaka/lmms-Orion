@@ -109,6 +109,11 @@ endif()
 if(CPACK_SUIL_MODULES)
 	set(SUIL_MODULES_TARGET "${APP}/usr/lib/suil-0/")
 	file(MAKE_DIRECTORY "${SUIL_MODULES_TARGET}")
+	# The build is Qt6-only, but the distro suil modules are built against
+	# Qt5 and GTK3. Neither Qt5 nor GTK3 libraries are shipped, so modules
+	# requiring them cannot have their dependencies resolved by linuxdeploy
+	# and are useless in this build anyway; ship only the rest.
+	list(FILTER CPACK_SUIL_MODULES EXCLUDE REGEX "qt5|gtk3")
 	file(COPY ${CPACK_SUIL_MODULES} DESTINATION "${SUIL_MODULES_TARGET}")
 	list(APPEND DEPLOY_DEPS --deploy-deps-only "${APP}/usr/lib/suil-0/")
 endif()
@@ -130,7 +135,7 @@ set(ENV{PATH} "${QTBIN}:$ENV{PATH}")
 # 24.04) the bare "qmake" name may resolve to Qt5, which makes the plugin
 # deploy the wrong Qt libraries into the AppImage. Link the Qt version used
 # for this build under both names in a dedicated directory placed first.
-set(QMAKE_BIN_DIR "${CMAKE_CURRENT_BINARY_DIR}/.qt-qmake-bin")
+set(QMAKE_BIN_DIR "${CPACK_BINARY_DIR}/.qt-qmake-bin")
 file(MAKE_DIRECTORY "${QMAKE_BIN_DIR}")
 file(CREATE_LINK "${CPACK_QMAKE_EXECUTABLE}" "${QMAKE_BIN_DIR}/qmake" SYMBOLIC)
 file(CREATE_LINK "${CPACK_QMAKE_EXECUTABLE}" "${QMAKE_BIN_DIR}/qmake6" SYMBOLIC)
@@ -161,7 +166,6 @@ file(COPY "${APP}/usr/share/icons/hicolor/256x256/apps/${lmms}.png" DESTINATION 
 
 # Inform linuxdeploy-plugin-qt about wayland plugin
 set(ENV{EXTRA_PLATFORM_PLUGINS} "libqwayland-generic.so")
-set(ENV{EXTRA_QT_MODULES} "waylandcompositor")
 
 # Call linuxdeploy
 message(STATUS "Calling ${LINUXDEPLOY_BIN} --appdir \"${APP}\" ... [... libraries].")
@@ -171,6 +175,10 @@ execute_process(COMMAND "${LINUXDEPLOY_BIN}"
 	--plugin qt
 	${DEPLOY_DEPS}
    	--exclude-library "*libgallium*"
+	# The binary is Qt6-only; never bundle Qt5 libraries. Excluding them
+	# also keeps linuxdeploy from failing on unresolvable Qt5 dependencies
+	# of stray plugins (e.g. distro suil/gtk bridges).
+	--exclude-library "*libQt5*"
 	--verbosity ${VERBOSITY}
 	WORKING_DIRECTORY "${CPACK_CURRENT_BINARY_DIR}"
 	${OUTPUT_QUIET}

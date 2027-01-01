@@ -24,9 +24,14 @@
 #include "InstrumentTrack.h"
 
 #include <chrono>
+#include <map>
+#include <vector>
 
 #include "AudioEngine.h"
 #include "AutomationClip.h"
+#include "DetuningHelper.h"
+#include "PanningHelper.h"
+#include "VolumeHelper.h"
 #include "ConfigManager.h"
 #include "ControllerConnection.h"
 #include "AudioBusHandle.h"
@@ -468,6 +473,15 @@ void InstrumentTrack::processInEvent( const MidiEvent& event, const TimePos& tim
 			// updatePitch() is connected to m_pitchModel::dataChanged() which will send out
 			// MidiPitchBend events
 			m_pitchModel.setValue( m_pitchModel.minValue() + event.pitchBend() * m_pitchModel.range() / MidiMaxPitchBend );
+			applyVelocityMappings(
+				std::clamp( static_cast<float>( event.pitchBend() ) / static_cast<float>( MidiMaxPitchBend ), 0.0f, 1.0f ),
+				MappingTriggerType::PitchBend, event.channel() + 1 );
+			break;
+
+		case MidiChannelPressure:
+			applyVelocityMappings(
+				std::clamp( static_cast<float>( event.channelPressure() ) / 127.0f, 0.0f, 1.0f ),
+				MappingTriggerType::ChannelPressure, event.channel() + 1 );
 			break;
 
 		case MidiControlChange:
@@ -507,6 +521,11 @@ void InstrumentTrack::processInEvent( const MidiEvent& event, const TimePos& tim
 			{
 				silenceAllNotes();
 			}
+			// Drive MIDI CC mappings (the MIDI CC rack sends internal CC
+			// events through here too, so its knobs can be mapping sources).
+			applyVelocityMappings(
+				std::clamp( static_cast<float>( event.controllerValue() ) / 127.0f, 0.0f, 1.0f ),
+				MappingTriggerType::MidiCC, event.channel() + 1, event.controllerNumber() );
 			break;
 
 		case MidiMetaEvent:
@@ -788,7 +807,7 @@ void InstrumentTrack::enforcePolyphonyLimit( int maxVoices )
 		}
 	}
 
-	while( m_processHandles.size() > static_cast<size_t>(maxVoices) )
+	while( m_processHandles.size() > static_cast<qsizetype>(maxVoices) )
 	{
 		NotePlayHandle* oldest = m_processHandles.front();
 		m_processHandles.pop_front();
@@ -1000,7 +1019,7 @@ bool InstrumentTrack::play( const TimePos & _start, const f_cnt_t _frames,
 			{
 				humanizedNote.setVolume( std::clamp(
 					currentNote->getVolume() + fastRandInc( -maxVelocityJitter, maxVelocityJitter ),
-					static_cast<int>( MinVolume ), static_cast<int>( MaxVolume ) ) );
+					static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) ) );
 			}
 
 			f_cnt_t humanizedFrames = noteFrames;
@@ -1108,7 +1127,8 @@ gui::TrackView* InstrumentTrack::createView( gui::TrackContainerView* tcv )
 
 
 
-void InstrumentTrack::applyVelocityMappings( int velocity )
+void InstrumentTrack::applyVelocityMappings( float normalizedValue, MappingTriggerType triggerType,
+	int midiChannel, int midiController )
 {
 	if( m_velocityMappings.empty() )
 	{
@@ -1121,26 +1141,47 @@ void InstrumentTrack::applyVelocityMappings( int velocity )
 		return;
 	}
 
-	const float normalized = std::clamp( velocity / 127.0f, 0.0f, 1.0f );
+	const float value = std::clamp( normalizedValue, 0.0f, 1.0f );
 
+	// Resolve targets once and sum the contributions of every matching
+	// mapping: the first matching mapping sets the base (its minValue), and
+	// each matching mapping (including the first) adds its scaled range, so
+	// several sources can drive one control additively.
+	bool anyMatch = false;
+	std::vector<std::pair<AutomatableModel*, float>> targets;
 	for( auto& mapping : m_velocityMappings )
 	{
-		if( !mapping.enabled || mapping.targetId == 0 )
+		if( !mapping.enabled || mapping.targetId == 0
+			|| mapping.triggerType != triggerType )
 		{
 			continue;
 		}
 
-		JournallingObject* object = journal->journallingObject( mapping.targetId );
-		if( object == nullptr && mapping.targetIsSavedId )
+		// For MIDI triggers, the channel (1-16, 0 = any) and controller
+		// number must match too.
+		if( triggerType == MappingTriggerType::MidiCC )
 		{
-			object = journal->journallingObject( ProjectJournal::idFromSave( mapping.targetId ) );
-			if( object == nullptr )
+			if( mapping.midiChannel != 0 && midiChannel != 0
+				&& mapping.midiChannel != midiChannel )
 			{
-				object = journal->journallingObject( ProjectJournal::idToSave( mapping.targetId ) );
+				continue;
+			}
+			if( mapping.midiController != midiController )
+			{
+				continue;
+			}
+		}
+		else if( triggerType == MappingTriggerType::PitchBend
+			|| triggerType == MappingTriggerType::ChannelPressure )
+		{
+			if( mapping.midiChannel != 0 && midiChannel != 0
+				&& mapping.midiChannel != midiChannel )
+			{
+				continue;
 			}
 		}
 
-		auto* model = dynamic_cast<AutomatableModel*>( object );
+		auto* model = velocityMappingTargetModel( mapping );
 		if( model == nullptr )
 		{
 			continue;
@@ -1153,9 +1194,132 @@ void InstrumentTrack::applyVelocityMappings( int velocity )
 			mapping.targetIsSavedId = false;
 		}
 
-		const float t = mapping.invert ? 1.0f - normalized : normalized;
-		model->setValue( mapping.minValue + ( mapping.maxValue - mapping.minValue ) * t );
+		const float t = mapping.invert ? 1.0f - value : value;
+		const float contribution = ( mapping.maxValue - mapping.minValue ) * t;
+
+		auto it = std::find_if( targets.begin(), targets.end(),
+			[model]( const auto& entry ) { return entry.first == model; } );
+		if( it == targets.end() )
+		{
+			// First source: its minValue is the base of the sum.
+			targets.emplace_back( model, mapping.minValue + contribution );
+		}
+		else
+		{
+			it->second += contribution;
+		}
+		anyMatch = true;
 	}
+
+	if( !anyMatch )
+	{
+		return;
+	}
+
+	for( auto& [model, result] : targets )
+	{
+		model->setValue( std::clamp( result, model->minValue<float>(), model->maxValue<float>() ) );
+	}
+}
+
+
+
+
+AutomatableModel* InstrumentTrack::velocityMappingTargetModel( const VelocityMapping& mapping ) const
+{
+	auto* journal = Engine::projectJournal();
+	if( journal == nullptr )
+	{
+		return nullptr;
+	}
+
+	if( !mapping.targetIsSavedId )
+	{
+		return dynamic_cast<AutomatableModel*>(
+			journal->journallingObject( mapping.targetId ) );
+	}
+
+	// The stored id comes from a project file: the live object may carry
+	// the id with or without the MSB marker depending on how it was loaded.
+	for( const auto id : { mapping.targetId,
+		ProjectJournal::idFromSave( mapping.targetId ),
+		ProjectJournal::idToSave( mapping.targetId ) } )
+	{
+		if( auto* model = dynamic_cast<AutomatableModel*>(
+			journal->journallingObject( id ) ) )
+		{
+			return model;
+		}
+	}
+	return nullptr;
+}
+
+
+
+
+void InstrumentTrack::resolveVelocityMappingTargets()
+{
+	for( auto& mapping : m_velocityMappings )
+	{
+		if( !mapping.targetIsSavedId ) { continue; }
+		if( auto* model = velocityMappingTargetModel( mapping ) )
+		{
+			mapping.targetId = model->id();
+			mapping.targetIsSavedId = false;
+			// Make sure the next save writes this model's journal id even
+			// when it would otherwise be stored as a plain attribute,
+			// which cannot carry an id and would break the mapping.
+			model->setSaveJournalId( true );
+		}
+	}
+}
+
+
+
+
+void InstrumentTrack::applyVelocityMappings( int velocity )
+{
+	applyVelocityMappings( std::clamp( velocity / 127.0f, 0.0f, 1.0f ),
+		MappingTriggerType::NoteVelocity );
+}
+
+
+
+
+int InstrumentTrack::noteTriggerStorageKey( MappingTriggerType triggerType,
+	int midiController )
+{
+	// kind*1024 + controller keeps the three MIDI-sourced triggers in
+	// disjoint ranges and decodable without extra state.
+	switch( triggerType )
+	{
+	case MappingTriggerType::MidiCC:
+		return std::clamp( midiController, 0, 127 );
+	case MappingTriggerType::PitchBend:
+		return 1024;
+	case MappingTriggerType::ChannelPressure:
+		return 2048;
+	default:
+		return -1;
+	}
+}
+
+
+
+
+InstrumentTrack::MappingTriggerType InstrumentTrack::triggerTypeFromStorageKey( int key )
+{
+	if( key >= 2048 ) { return MappingTriggerType::ChannelPressure; }
+	if( key >= 1024 ) { return MappingTriggerType::PitchBend; }
+	return MappingTriggerType::MidiCC;
+}
+
+
+
+
+int InstrumentTrack::triggerControllerFromStorageKey( int key )
+{
+	return key >= 1024 ? 0 : std::clamp( key, 0, 127 );
 }
 
 
@@ -1185,7 +1349,6 @@ MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 	const int repeats = std::max( 1, static_cast<int>( m_arpeggio.m_arpRepeatsModel.value() ) );
 	const int range = std::max( 1, static_cast<int>( m_arpeggio.m_arpRangeModel.value() ) );
 	const int sequenceLength = std::max( 1, chordSize * range * repeats );
-	const int cycleRange = std::max( 1, sequenceLength / repeats );
 	const int cycleSteps = std::max( 0, static_cast<int>( m_arpeggio.m_arpCycleModel.value() ) );
 	const float skipRate = m_arpeggio.m_arpSkipModel.value();
 	const float missRate = m_arpeggio.m_arpMissModel.value();
@@ -1230,6 +1393,11 @@ MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 		settings.removeAttribute( "mixch" );
 		settings.removeAttribute( "midigroup" );
 		newTrack->loadTrackSpecificSettings( settings );
+
+		// The baked clip already contains the arpeggiated notes: do not
+		// arpeggiate (or chordify) them a second time on the new track.
+		newTrack->m_arpeggio.m_arpEnabledModel.setValue( false );
+		newTrack->m_noteStacking.m_chordsEnabledModel.setValue( false );
 	}
 	newTrack->setName( name() + " ARP" );
 
@@ -1242,19 +1410,124 @@ MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 
 	const auto direction = static_cast<InstrumentFunctionArpeggio::ArpDirection>(
 		m_arpeggio.m_arpDirectionModel.value() );
+	const auto arpMode = static_cast<InstrumentFunctionArpeggio::ArpMode>(
+		m_arpeggio.m_arpModeModel.value() );
 
-	for( const Note* sourceNote : sourceClip->notes() )
+	// Slice a per-note curve (detuning/volume/panning) to the step range
+	// [relStart, relEnd] relative to the source note's start, rebased to 0.
+	// The boundary nodes carry the curve values at the slice edges (and an
+	// exact node's in/out values), so the sliced curve moves exactly like
+	// the source note's curve during this step instead of jumping to 0.
+	// Returns nullptr when the source note has no curve, keeping the baked
+	// note's static value.
+	auto sliceCurve = []( const auto& srcHelper, int relStart, int relEnd )
 	{
-		if( sourceNote == nullptr )
+		using HelperType = std::remove_reference_t<decltype( *srcHelper )>;
+		if( !srcHelper || !srcHelper->hasAutomation() )
 		{
-			continue;
+			return std::shared_ptr<HelperType>{};
 		}
 
-		const int noteStart = sourceNote->pos();
-		const int noteEnd = noteStart + std::max( 1, static_cast<int>( sourceNote->length() ) );
+		auto cloned = std::make_shared<HelperType>( *srcHelper );
+		auto* curveClip = cloned->automationClip();
+
+		float startIn = curveClip->valueAt( TimePos( relStart ) );
+		float startOut = startIn;
+		if( const auto startIt = curveClip->getTimeMap().find( TimePos( relStart ) );
+			startIt != curveClip->getTimeMap().end() )
+		{
+			startIn = INVAL( startIt );
+			startOut = OUTVAL( startIt );
+		}
+		const float endVal = curveClip->valueAt( TimePos( relEnd ) );
+
+		struct SliceNode { int pos; float in; float out; };
+		std::vector<SliceNode> interior;
+		for( auto it = curveClip->getTimeMap().begin(); it != curveClip->getTimeMap().end(); ++it )
+		{
+			const int p = POS( it );
+			if( p > relStart && p < relEnd )
+			{
+				interior.push_back( { p, INVAL( it ), OUTVAL( it ) } );
+			}
+		}
+
+		curveClip->clear();
+		curveClip->putValues( TimePos( 0 ), startIn, startOut, false, true );
+		for( const auto& node : interior )
+		{
+			curveClip->putValues( TimePos( node.pos - relStart ), node.in, node.out, false, true );
+		}
+		if( relEnd > relStart )
+		{
+			curveClip->putValues( TimePos( relEnd - relStart ), endVal, endVal, false, true );
+		}
+
+		return cloned;
+	};
+
+	// One arpeggio series to bake. In Free/Sync every source note runs its
+	// own series; in Sort mode the notes starting together form one series
+	// (sorted by key, driven by the first note's length), like live play.
+	struct BakeSeries
+	{
+		std::vector<const Note*> sources;
+		int start = 0;
+		int end = 0;
+		int seqLen = 0;
+	};
+	std::vector<BakeSeries> seriesList;
+	if( arpMode == InstrumentFunctionArpeggio::ArpMode::Sort )
+	{
+		std::map<int, std::vector<const Note*>> groups;
+		for( const Note* n : sourceClip->notes() )
+		{
+			if( n != nullptr )
+			{
+				groups[ static_cast<int>( n->pos() ) ].push_back( n );
+			}
+		}
+		for( auto& groupPair : groups )
+		{
+			auto& group = groupPair.second;
+			BakeSeries s;
+			s.start = groupPair.first;
+			// The live series runs for the triggering (first in clip
+			// order) note's length.
+			s.end = s.start + std::max( 1, static_cast<int>( group.front()->length() ) );
+			std::sort( group.begin(), group.end(), []( const Note* a, const Note* b )
+			{
+				return a->key() < b->key();
+			} );
+			s.sources = group;
+			s.seqLen = std::max( 1, sequenceLength * static_cast<int>( group.size() ) );
+			seriesList.push_back( s );
+		}
+	}
+	else
+	{
+		for( const Note* n : sourceClip->notes() )
+		{
+			if( n == nullptr )
+			{
+				continue;
+			}
+			BakeSeries s;
+			s.sources = { n };
+			s.start = static_cast<int>( n->pos() );
+			s.end = s.start + std::max( 1, static_cast<int>( n->length() ) );
+			s.seqLen = sequenceLength;
+			seriesList.push_back( s );
+		}
+	}
+
+	for( const auto& series : seriesList )
+	{
+		const int seqLen = series.seqLen;
+		const int seqCycleRange = std::max( 1, seqLen / repeats );
 		int step = 0;
 
-		for( int stepStart = noteStart; stepStart < noteEnd; stepStart += stepTicks, ++step )
+		for( int stepStart = series.start; stepStart < series.end; stepStart += stepTicks, ++step )
 		{
 			if( skipRate > 0.f && fastRandInc( 100.f ) <= skipRate )
 			{
@@ -1271,41 +1544,61 @@ MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 			if( dir == InstrumentFunctionArpeggio::ArpDirection::Up
 				|| dir == InstrumentFunctionArpeggio::ArpDirection::Down )
 			{
-				index = step % sequenceLength;
+				index = step % seqLen;
 			}
 			else if( dir == InstrumentFunctionArpeggio::ArpDirection::UpAndDown
 				|| dir == InstrumentFunctionArpeggio::ArpDirection::DownAndUp )
 			{
-				int cycleLength = sequenceLength * 2 - 2 * repeats;
-				if( cycleLength <= 0 ) { cycleLength = sequenceLength; }
+				int cycleLength = seqLen * 2 - 2 * repeats;
+				if( cycleLength <= 0 ) { cycleLength = seqLen; }
 				index = step % cycleLength;
-				if( index >= sequenceLength )
+				if( index >= seqLen )
 				{
-					const int downDiv = std::max( 1, sequenceLength - 1 );
-					index = sequenceLength - ( index % downDiv ) - repeats;
+					const int downDiv = std::max( 1, seqLen - 1 );
+					index = seqLen - ( index % downDiv ) - repeats;
 				}
 			}
 			else
 			{
-				index = fastRand( sequenceLength );
+				index = fastRand( seqLen );
 			}
 
 			index = std::abs( index ) / repeats;
 			if( cycleSteps > 0 && dir != InstrumentFunctionArpeggio::ArpDirection::Random )
 			{
 				index *= cycleSteps + 1;
-				index %= cycleRange;
+				index %= seqCycleRange;
 			}
 			if( dir == InstrumentFunctionArpeggio::ArpDirection::Down
 				|| dir == InstrumentFunctionArpeggio::ArpDirection::DownAndUp )
 			{
-				index = std::max( 0, cycleRange - index - 1 );
+				index = std::max( 0, seqCycleRange - index - 1 );
 			}
 
-			const int chordIndex = std::clamp( std::abs( index ) % chordSize, 0, chordSize - 1 );
-			const int subKey = sourceNote->key()
-				+ ( index / chordSize ) * KeysPerOctave
-				+ chord[chordIndex];
+			// Resolve the source note this slice is built from and its
+			// pitch, mirroring the live arpeggiator.
+			const Note* sourceNote = nullptr;
+			int subKey = 0;
+			if( arpMode == InstrumentFunctionArpeggio::ArpMode::Sort )
+			{
+				const int numSources = std::max( 1, static_cast<int>( series.sources.size() ) );
+				const int totalChordSize = std::max( 1, chordSize * numSources );
+				const auto octaveDiv = std::div( index, totalChordSize );
+				const auto arpDiv = std::div( std::abs( octaveDiv.rem ), numSources );
+				const int srcIdx = std::clamp( arpDiv.rem, 0, numSources - 1 );
+				const int chordIdx = std::clamp( arpDiv.quot, 0, chordSize - 1 );
+				sourceNote = series.sources[static_cast<size_t>( srcIdx )];
+				subKey = sourceNote->key() + chord[chordIdx]
+					+ octaveDiv.quot * KeysPerOctave;
+			}
+			else
+			{
+				sourceNote = series.sources.front();
+				const int chordIndex = std::clamp( std::abs( index ) % chordSize, 0, chordSize - 1 );
+				subKey = sourceNote->key()
+					+ ( index / chordSize ) * KeysPerOctave
+					+ chord[chordIndex];
+			}
 			if( subKey < 0 || subKey >= NumKeys )
 			{
 				continue;
@@ -1318,19 +1611,43 @@ MidiClip* InstrumentTrack::bakeArpeggio( const MidiClip* sourceClip )
 				start += fastRandInc( -humanizeTicks, humanizeTicks );
 				length += fastRandInc( -humanizeTicks, humanizeTicks );
 			}
-			start = std::clamp( start, noteStart, noteEnd - 1 );
-			length = std::clamp( length, 1, noteEnd - start );
+			start = std::clamp( start, series.start, series.end - 1 );
+			length = std::clamp( length, 1, series.end - start );
 
-			volume_t volume = sourceNote->getVolume();
+			// Slice the source note's curves to this step, so the baked
+			// note bends and changes volume/panning exactly like the
+			// live slice would.
+			const int relStart = start - static_cast<int>( sourceNote->pos() );
+			const int relEnd = relStart + length;
+			auto detCurve = sliceCurve( sourceNote->detuning(), relStart, relEnd );
+			auto volCurve = sliceCurve( sourceNote->volumeAutomation(), relStart, relEnd );
+			auto panCurve = sliceCurve( sourceNote->panningAutomation(), relStart, relEnd );
+
+			// The static start values come from the sliced curves when
+			// present (first-period gain and note-on velocity).
+			float baseVolume = static_cast<float>( sourceNote->getVolume() );
+			if( volCurve )
+			{
+				baseVolume = volCurve->automationClip()->valueAt( TimePos( 0 ) );
+			}
+			volume_t volume = static_cast<volume_t>( baseVolume );
 			if( velocityRandom > 0 )
 			{
 				const float factor = 1.f + fastRand( -velocityRandom, velocityRandom ) * 0.01f;
-				volume = static_cast<volume_t>( std::clamp( volume * factor,
+				volume = static_cast<volume_t>( std::clamp( baseVolume * factor,
 					static_cast<float>( MinVolume ), static_cast<float>( MaxVolume ) ) );
 			}
 
+			panning_t bakedPanning = sourceNote->getPanning();
+			if( panCurve )
+			{
+				bakedPanning = static_cast<panning_t>( std::clamp(
+					std::lround( panCurve->automationClip()->valueAt( TimePos( 0 ) ) ),
+					static_cast<long>( PanningLeft ), static_cast<long>( PanningRight ) ) );
+			}
+
 			clip->addNote( Note( TimePos( length ), TimePos( start ), subKey,
-				volume, sourceNote->getPanning() ), false );
+				volume, bakedPanning, detCurve, volCurve, panCurve ), false );
 		}
 	}
 
@@ -1362,6 +1679,9 @@ void InstrumentTrack::saveTrackSpecificSettings(QDomDocument& doc, QDomElement& 
 			QDomElement element = doc.createElement( "mapping" );
 			element.setAttribute( "id", mapping.targetIsSavedId
 				? mapping.targetId : ProjectJournal::idToSave( mapping.targetId ) );
+			element.setAttribute( "trigger", static_cast<int>( mapping.triggerType ) );
+			element.setAttribute( "midich", mapping.midiChannel );
+			element.setAttribute( "midicc", mapping.midiController );
 			element.setAttribute( "min", mapping.minValue );
 			element.setAttribute( "max", mapping.maxValue );
 			element.setAttribute( "invert", mapping.invert ? 1 : 0 );
@@ -1455,6 +1775,10 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 	{
 		VelocityMapping mapping;
 		mapping.targetId = element.attribute( "id" ).toUInt();
+		mapping.triggerType = static_cast<MappingTriggerType>(
+			element.attribute( "trigger", "0" ).toInt() );
+		mapping.midiChannel = element.attribute( "midich", "0" ).toInt();
+		mapping.midiController = element.attribute( "midicc", "0" ).toInt();
 		mapping.minValue = element.attribute( "min" ).toFloat();
 		mapping.maxValue = element.attribute( "max" ).toFloat();
 		mapping.invert = element.attribute( "invert", "0" ).toInt() != 0;
@@ -1542,6 +1866,12 @@ void InstrumentTrack::loadTrackSpecificSettings( const QDomElement & thisElement
 				{
 					m_midiCCModel[i]->loadSettings(node.toElement(), "cc" + QString::number(i));
 				}
+			}
+			// velocity mappings are loaded above from the same element;
+			// without this branch the compat fallback below would try to
+			// instantiate "velocitymappings" as an instrument plugin.
+			else if( node.nodeName() == "velocitymappings" )
+			{
 			}
 			// compat code - if node-name doesn't match any known
 			// one, we assume that it is an instrument-plugin

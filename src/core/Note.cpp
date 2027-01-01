@@ -29,6 +29,7 @@
 
 #include "Note.h"
 #include "DetuningHelper.h"
+#include "LocaleHelper.h"
 #include "VolumeHelper.h"
 #include "PanningHelper.h"
 
@@ -76,6 +77,7 @@ Note::Note( const Note & note ) :
 	m_volumeAutomation(note.m_volumeAutomation),
 	m_panningAutomation(note.m_panningAutomation),
 	m_noteColor(note.m_noteColor),
+	m_triggerValues(note.m_triggerValues),
 	m_type(note.m_type)
 {
 }
@@ -97,6 +99,7 @@ Note& Note::operator=(const Note& note)
 	m_volumeAutomation = note.m_volumeAutomation;
 	m_panningAutomation = note.m_panningAutomation;
 	m_noteColor = note.m_noteColor;
+	m_triggerValues = note.m_triggerValues;
 
 	return *this;
 }
@@ -208,7 +211,13 @@ void Note::quantizePos( const int qGrid )
 void Note::saveSettings( QDomDocument & doc, QDomElement & parent )
 {
 	parent.setAttribute( "key", m_key );
-	parent.setAttribute( "vol", m_volume );
+	// "vol" stays an integer for compatibility with older versions; the
+	// fractional part (internal float precision) goes to "volf" when present.
+	parent.setAttribute( "vol", static_cast<int>( std::lround( m_volume ) ) );
+	if( std::fabs( m_volume - std::lround( m_volume ) ) > 0.0001f )
+	{
+		parent.setAttribute( "volf", QString::number( m_volume, 'f', 3 ) );
+	}
 	parent.setAttribute( "pan", m_panning );
 	parent.setAttribute( "len", m_length );
 	parent.setAttribute( "pos", m_pos );
@@ -230,6 +239,14 @@ void Note::saveSettings( QDomDocument & doc, QDomElement & parent )
 	{
 		m_panningAutomation->saveSettings( doc, parent );
 	}
+
+	for( const auto& [key, value] : m_triggerValues )
+	{
+		QDomElement element = doc.createElement( "triggervalue" );
+		element.setAttribute( "k", key );
+		element.setAttribute( "v", QString::number( value, 'f', 4 ) );
+		parent.appendChild( element );
+	}
 }
 
 
@@ -240,6 +257,10 @@ void Note::loadSettings( const QDomElement & _this )
 	const int oldKey = _this.attribute( "tone" ).toInt() + _this.attribute( "oct" ).toInt() * KeysPerOctave;
 	m_key = std::max(oldKey, _this.attribute("key").toInt());
 	m_volume = _this.attribute( "vol" ).toInt();
+	if( _this.hasAttribute( "volf" ) )
+	{
+		m_volume = std::clamp( LocaleHelper::toFloat( _this.attribute( "volf" ) ), MinVolume, MaxVolume );
+	}
 	m_panning = _this.attribute( "pan" ).toInt();
 	m_length = _this.attribute( "len" ).toInt();
 	m_pos = _this.attribute( "pos" ).toInt();
@@ -277,6 +298,37 @@ void Note::loadSettings( const QDomElement & _this )
 			m_panningAutomation->automationClip()->loadSettings( panningElement );
 		}
 	}
+
+	for( QDomElement element = _this.firstChildElement( "triggervalue" );
+		!element.isNull(); element = element.nextSiblingElement( "triggervalue" ) )
+	{
+		m_triggerValues[element.attribute( "k" ).toInt()] =
+			std::clamp( LocaleHelper::toFloat( element.attribute( "v" ) ), 0.0f, 1.0f );
+	}
+}
+
+
+std::optional<float> Note::triggerValue( int key ) const
+{
+	const auto it = m_triggerValues.find( key );
+	if( it == m_triggerValues.end() ) { return std::nullopt; }
+	return it->second;
+}
+
+
+
+
+void Note::setTriggerValue( int key, float value )
+{
+	m_triggerValues[key] = std::clamp( value, 0.0f, 1.0f );
+}
+
+
+
+
+void Note::clearTriggerValue( int key )
+{
+	m_triggerValues.erase( key );
 }
 
 
