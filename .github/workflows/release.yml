@@ -236,6 +236,86 @@ jobs:
             build/*.AppImage
             build/*.tar.gz
 
+  macos:
+    name: Build macOS arm64 DMG
+    needs: create-release
+    runs-on: macos-15
+    timeout-minutes: 240
+    env:
+      CMAKE_OPTS: >-
+        -Wno-dev
+        -DUSE_WERROR=OFF
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo
+        -DTARGET_UARCH=official
+        -DWANT_QT6=ON
+        -DUSE_COMPILE_CACHE=ON
+      CCACHE_MAXSIZE: 0
+      CCACHE_NOCOMPRESS: 1
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Set up environment
+        run: |
+          echo "CMAKE_BUILD_PARALLEL_LEVEL=$(sysctl -n hw.logicalcpu)" | tee -a "$GITHUB_ENV"
+      - name: Clean up Homebrew download cache
+        run: rm -rf ~/Library/Caches/Homebrew/downloads
+      - name: Restore Homebrew download cache
+        id: cache-homebrew
+        uses: actions/cache/restore@v6
+        with:
+          key: n/a - only restore from restore-keys
+          restore-keys: |
+            homebrew-arm64-
+          path: ~/Library/Caches/Homebrew/downloads
+      - name: Cache ccache data
+        uses: actions/cache@v6
+        with:
+          key: "ccache-release-macos-arm64-${{ github.ref }}-${{ github.run_id }}"
+          restore-keys: |
+            ccache-release-macos-arm64-${{ github.ref }}-
+            ccache-release-macos-arm64-
+          path: ~/Library/Caches/ccache
+      - name: Install Homebrew dependencies
+        run: brew bundle install --verbose
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+      - name: Install dmgbuild
+        run: |
+          pipx install dmgbuild
+          pipx ensurepath
+      - name: Configure
+        run: |
+          ccache --zero-stats
+          mkdir build
+          cmake -S . \
+                -B build \
+                -DCMAKE_OSX_ARCHITECTURES=arm64 \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+                $CMAKE_OPTS
+      - name: Build
+        run: cmake --build build
+      - name: Package
+        run: cmake --build build --target package
+      - name: Upload asset to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          files: build/lmms-*.dmg
+      - name: Save Homebrew download cache
+        if: ${{ steps.cache-homebrew.outputs.cache-matched-key != env.key }}
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ env.key }}
+          path: ~/Library/Caches/Homebrew/downloads
+        env:
+          key: "homebrew-arm64-${{ hashFiles('Brewfile.lock.json') }}"
+
   flatpak:
     name: Build Linux Flatpak bundle
     needs: [create-release, linux]
